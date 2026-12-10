@@ -24,6 +24,7 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
   let app = await launch();
   try {
     let page = await app.firstWindow();
+    const screenshot = (options) => process.env.SUKU_E2E_NO_SHOTS ? Promise.resolve() : page.screenshot(options);
     await page.setViewportSize({ width: 1440, height: 900 });
     const call = (m, ...a) => page.evaluate(([method, args]) => window.suku.call(method, ...args), [m, a]);
     const root = await call('addRoot', lib, 'readonly', 'text');
@@ -93,7 +94,7 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
       }));
       const shellBg = await page.locator('.sidebar').evaluate((el) => getComputedStyle(el).background);
       appearances.push({ layout: JSON.stringify(layout), shellBg });
-      await page.screenshot({ path: path.join(shots, `线索墙-${label}.png`) });
+      await screenshot({ path: path.join(shots, `线索墙-${label}.png`) });
     }
     const sameWall = appearances.every((a) => a.layout === appearances[0].layout);
     const shellThemes = new Set(appearances.map((a) => a.shellBg)).size;
@@ -104,7 +105,7 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
     await setThemeAttr(page, 'standard');
     for (const [id, name] of [['file1', '证物卡'], ['case', '案卷卡']]) {
       const box = await wall.locator(`[data-item="${id}"]`).boundingBox();
-      await page.screenshot({
+      await screenshot({
         path: path.join(shots, `${name}.png`),
         clip: { x: Math.floor(box.x - 17), y: Math.floor(box.y - 17), width: Math.ceil(box.width + 34), height: Math.ceil(box.height + 34) },
       });
@@ -199,7 +200,7 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
     const nudged = await readSaved();
     const adjustedAgain = nudged.edges.find((e) => e.id === 's2')?.meta?.clueBend;
     check('线索墙：拖圆点手柄也可调弧度', adjustedAgain?.x === 8 && adjustedAgain?.y === 32 && manualCurve !== defaultCurve);
-    await page.screenshot({ path: path.join(shots, '线索墙-拖线排版.png') });
+    await screenshot({ path: path.join(shots, '线索墙-拖线排版.png') });
     const editedSnapshot = await exportSnapshot();
     check('线索墙：Word 导出的 PNG 保留拖线调整', !editedSnapshot.equals(snapshot));
     fs.writeFileSync(path.join(shots, '导出画布-手调弧度.png'), editedSnapshot);
@@ -226,7 +227,7 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
     const [toolBar, viewBar, wallBox] = await Promise.all([getBox('.clue-tools'), getBox('.clue-view-tools'), getBox('.skin-clue')]);
     check('线索墙：1100×680 窗口下编辑工具和缩放控件不重叠', toolBar.x + toolBar.width < viewBar.x &&
       viewBar.x + viewBar.width <= wallBox.x + wallBox.width);
-    await page.screenshot({ path: path.join(shots, '线索墙-窄窗口.png') });
+    await screenshot({ path: path.join(shots, '线索墙-窄窗口.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
 
     const perf = await call('createProject', '线索墙拖动测试');

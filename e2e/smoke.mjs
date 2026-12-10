@@ -74,6 +74,7 @@ await page.setViewportSize({ width: 1440, height: 900 }).catch(() => undefined);
 const shooter = themeShooter({ check, app });
 const shot = async (name) => {
   await page.waitForTimeout(350);
+  if (process.env.SUKU_E2E_NO_SHOTS) return;
   await page.screenshot({ path: path.join(shots, `${name}.png`) });
   console.log('shot', name);
   await shooter.shoot(page, name, path.join(shots, `${name}.png`));

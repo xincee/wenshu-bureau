@@ -451,7 +451,9 @@ export async function runMigration({ electron, require, appDir, runDir, check, s
     check('v0.2 升级：升级前的数据库另存 .bak', fs.existsSync(path.join(dataDir, 'suku.db.v1-before-upgrade.bak')));
     check('v0.2 升级：新功能可用（到期日字段、规则、提醒表）', st.fields.some((f) => f.name === '到期日') && Array.isArray(await page.evaluate(() => window.suku.call('listRules'))) && Array.isArray(await page.evaluate(() => window.suku.call('reminders'))));
     await page.waitForTimeout(800);
-    await page.screenshot({ path: path.join(shotsDir, 'v2-23-从v0.1升级后的首页.png') });
+    if (!process.env.SUKU_E2E_NO_SHOTS) {
+      await page.screenshot({ path: path.join(shotsDir, 'v2-23-从v0.1升级后的首页.png') });
+    }
   } finally {
     await app.close().catch(() => undefined);
     if (lib && fs.existsSync(away)) fs.renameSync(away, lib);

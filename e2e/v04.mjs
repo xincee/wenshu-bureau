@@ -66,6 +66,7 @@ export async function runV04({ electron, require, appDir, runDir, check, shotsDi
     }
     const shot = async (name) => {
       await page.waitForTimeout(350);
+      if (process.env.SUKU_E2E_NO_SHOTS) return;
       // Toasts of earlier steps would cover the corner of the picture.
       await page.evaluate(() => document.querySelector('.toasts')?.style.setProperty('visibility', 'hidden'));
       await page.screenshot({ path: path.join(shotsDir, `${name}.png`) });
@@ -557,7 +558,9 @@ export async function runV04({ electron, require, appDir, runDir, check, shotsDi
     await page.getByTestId('kb-detail').waitFor();
     check('升级：升级后的库里知识库可用', e1.sources[0].state === 'ok' && (await page.getByTestId('kb-question').innerText()) === '升级后新建的知识');
     await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(shotsDir, 'kb-18-从v0.2升级后的知识库.png') });
+    if (!process.env.SUKU_E2E_NO_SHOTS) {
+      await page.screenshot({ path: path.join(shotsDir, 'kb-18-从v0.2升级后的知识库.png') });
+    }
   } catch (e) {
     check('知识库 E2E 流程没有中断', false, String(e?.stack ?? e).slice(0, 600));
   } finally {
