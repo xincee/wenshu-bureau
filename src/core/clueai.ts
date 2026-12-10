@@ -7,6 +7,7 @@ import {
   type ClueExtract, type ClueFact, type ClueMeasure, type ClueQuote,
 } from './clue-types';
 import { CONNECT_CLUES, connectSchema, EXTRACT_CLUES, extractSchema } from './clue-prompts';
+import { compareClauses, findClauseLink, type ClauseComparison } from './clause-comparison';
 import type { FileRow } from './store';
 
 export const CLUE_TEXT_BUDGET = 5500;
@@ -136,6 +137,38 @@ export interface ClueCardInput {
   extract: ClueExtract;
 }
 
+type ClauseRow = Extract<ClauseComparison, { kind: 'conflict' | 'difference' }>;
+const documentFor = (card: ClueCardInput) => ({ name: card.file.name, text: card.source.text });
+
+function clauseEdge(from: ClueCardInput, to: ClueCardInput, q1: ClueQuote, q2: ClueQuote, comparison: ClauseRow): BoardEdge {
+  return {
+    id: '', from: from.item.id, to: to.item.id, label: comparison.label, arrow: 'none', color: '', kind: 'relation',
+    meta: { status: 'suggested', suggested: true, relationType: comparison.kind === 'conflict' ? '矛盾冲突' : '对比差异',
+      summary: comparison.summary, quotes: [q1, q2] },
+  };
+}
+
+function sourcedClauseLink(from: ClueCardInput, to: ClueCardInput) {
+  const link = findClauseLink(documentFor(from), documentFor(to));
+  if (!link) return;
+  const q1 = findClueSource(from.source, from.item.id, from.file.id, link.from);
+  const q2 = findClueSource(to.source, to.item.id, to.file.id, link.to);
+  if (q1 && q2) return { link, edge: clauseEdge(from, to, q1, q2, link.comparison) };
+}
+
+export function recheckClueConflict(edge: BoardEdge, from: ClueCardInput, to: ClueCardInput): BoardEdge | null {
+  const reviewed = sourcedClauseLink(from, to);
+  if (reviewed) return reviewed.edge;
+  const [a, b] = edge.meta?.quotes ?? [];
+  if (!a || !b || a.itemId !== from.item.id || b.itemId !== to.item.id) return null;
+  const fromQuote = findClueSource(from.source, from.item.id, from.file.id, a.snippet);
+  const toQuote = findClueSource(to.source, to.item.id, to.file.id, b.snippet);
+  if (!fromQuote || !toQuote) return null;
+  const comparison = compareClauses(documentFor(from), documentFor(to), fromQuote.snippet, toQuote.snippet);
+  return comparison.kind === 'difference' || comparison.kind === 'conflict'
+    ? clauseEdge(from, to, fromQuote, toQuote, comparison) : null;
+}
+
 const samePair = (edge: BoardEdge, a: string, b: string) =>
   (edge.from === a && edge.to === b) || (edge.from === b && edge.to === a);
 
@@ -156,7 +189,7 @@ export async function suggestClueConnections(
   ].map(squash).filter((token) => token.length > 1));
   const a = tokens(anchor);
   const indexed = new Set([...a].slice(0, 10).flatMap((term) => search?.search(term) ?? []));
-  const candidates = cards.filter((c) => c.file.id !== anchor.file.id &&
+  const ranked = cards.filter((c) => c.file.id !== anchor.file.id &&
     !edges.some((e) => samePair(e, anchor.item.id, c.item.id) && e.kind === 'relation' && e.meta?.status !== 'rejected'))
     .map((card) => ({
       card,
@@ -165,11 +198,20 @@ export async function suggestClueConnections(
     }))
     .filter((entry) => entry.score > 0)
     .sort((x, y) => y.score - x.score || x.card.item.id.localeCompare(y.card.item.id)).slice(0, 8).map((entry) => entry.card);
-  if (!candidates.length) return [];
+  if (!ranked.length) return [];
+  const found: BoardEdge[] = [];
+  const fallbacks = ranked.map((card) => sourcedClauseLink(anchor, card));
+  const candidates = ranked.filter((_card, index) => {
+    const fallback = fallbacks[index];
+    if (fallback?.link.comparison.kind !== 'conflict') return true;
+    if (eligibleClueEdge([...edges, ...found], fallback.edge)) found.push(fallback.edge);
+    return false;
+  });
+  if (!candidates.length) return found;
   const quoteLimit = budget < 2500 ? 2 : 5;
   const quoteLength = Math.max(20, Math.min(120, Math.floor(budget / ((candidates.length + 1) * quoteLimit)) - 10));
   const context = (card: ClueCardInput, id: string) => ({
-    id, name: card.file.name, role: card.extract.role,
+    id, name: card.file.name, role: card.extract.role, parties: card.extract.parties,
     quotes: numberedQuotes(card.extract.clues.slice(0, quoteLimit).map((c) => c.snippet.slice(0, quoteLength))),
   });
   const anchorContext = context(anchor, 'anchor');
@@ -178,7 +220,6 @@ export async function suggestClueConnections(
     { role: 'system', content: CONNECT_CLUES },
     { role: 'user', content: JSON.stringify({ relationTypes: RELATION_TYPES, anchor: anchorContext, candidates: candidateContexts }) },
   ], connectSchema(candidateContexts.map((entry) => entry.id)))));
-  const found: BoardEdge[] = [];
   for (const value of Array.isArray(output?.relations) ? output.relations.slice(0, 8) : []) {
     const r = object(value);
     const targetIndex = candidates.findIndex((c, index) => candidateContexts[index].id === r?.toId || c.item.id === r?.toId);
@@ -192,6 +233,17 @@ export async function suggestClueConnections(
     const exactGiven = (quotes: Record<string, string>, quote: ClueQuote) =>
       Object.values(quotes).some((snippet) => squash(snippet).includes(squash(quote.snippet)));
     if (!exactGiven(anchorContext.quotes, q1) || !exactGiven(targetContext.quotes, q2)) continue;
+    if (r.relationType === '矛盾冲突' || r.relationType === '对比差异') {
+      const comparison = compareClauses(documentFor(anchor), documentFor(to), q1.snippet, q2.snippet);
+      const assessed = comparison.kind === 'conflict' || comparison.kind === 'difference'
+        ? clauseEdge(anchor, to, q1, q2, comparison)
+        : r.relationType === '矛盾冲突' ? fallbacks[ranked.indexOf(to)]?.edge : undefined;
+      if (assessed) {
+        if (eligibleClueEdge([...edges, ...found], assessed)) found.push(assessed);
+        continue;
+      }
+      if (r.relationType === '矛盾冲突' || comparison.kind === 'compatible') continue;
+    }
     const reversed = anchor.extract.role === 'option' && to.extract.role !== 'option';
     const polarity = (anchor.extract.role === 'option') !== (to.extract.role === 'option') &&
       (r.polarity === 'supports' || r.polarity === 'against') ? r.polarity : undefined;
@@ -200,9 +252,12 @@ export async function suggestClueConnections(
       label: [...(text(r.label, 40) || r.relationType)].slice(0, 10).join(''),
       arrow: polarity ? 'end' : 'none', color: '', kind: 'relation',
       meta: { status: 'suggested', suggested: true, relationType: r.relationType, confidence: rating, polarity,
-        quotes: reversed ? [q2, q1] : [q1, q2], impact: r.relationType === '矛盾冲突' ? text(r.impact, 300) || undefined : undefined },
+        quotes: reversed ? [q2, q1] : [q1, q2] },
     };
     if (eligibleClueEdge([...edges, ...found], edge)) found.push(edge);
   }
+  const comparable = fallbacks.find((fallback) => fallback?.link.comparison.kind === 'difference'
+    && eligibleClueEdge([...edges, ...found], fallback.edge));
+  if (comparable) found.push(comparable.edge);
   return found;
 }

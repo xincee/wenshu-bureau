@@ -100,7 +100,7 @@ describe('project decision persistence', () => {
 
   it('keeps decision scores intact through real AI pair analysis and creates reminders from the undoable board state', async () => {
     const rootPath = tmpDir();
-    makeTree(rootPath, { 'quote.txt': '报价已包含运费。', 'draft.txt': '报价未包含运费。' });
+    makeTree(rootPath, { 'quote.txt': '订单号：PO-701\n报价已包含运费。', 'draft.txt': '订单号：PO-701\n报价未包含运费。' });
     const before = listing(rootPath);
     const store = await Store.open(null, WASM);
     try {
@@ -120,7 +120,7 @@ describe('project decision persistence', () => {
       const other = beforeAi.items.find((item) => item.id === to)!;
       const reply = { relationType: '矛盾冲突', conclusion: '两份报价的运费口径不同', fromQuote: texts.get(raw.fileId!), toQuote: texts.get(other.fileId!),
         impact: '统一运费口径后再比较单价', scores: { [decision.baselineItemId]: { price: { score: 0 } } }, status: 'confirmed' };
-      const reader = (file: typeof files[number]) => ({ text: texts.get(file.id)! });
+      const reader = (file: typeof files[number]) => ({ text: `订单号：PO-701\n${texts.get(file.id)!}` });
       await expect(analyzePairRelation(store, null, project.id, from, to, {},
         async () => JSON.stringify({ ...reply, fromQuote: '虚构的签名' }), reader)).rejects.toThrow('无法在两端原文');
       expect(getBoard(store, project.id).edges).toHaveLength(0);

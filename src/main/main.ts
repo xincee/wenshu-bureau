@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import zlib from 'node:zlib';
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, shell, Tray } from 'electron';
 import { ContentIndex } from '../core/content';
 import { listReminders, isAttention, ymd } from '../core/reminders';
@@ -11,6 +10,7 @@ import { THEME_WINDOW_BG, type ThemeId } from '../core/theme';
 import { normalizeLocale, type Locale } from '../core/i18n';
 import { Api, type ApiHooks, type LoginItemStatus, type Paths } from './api';
 import { QuickSearchController } from './quickSearch';
+import { APP_ID, makeTrayIcon, useWindowsBranding, WINDOW_ICON } from './branding';
 import { parseInboxArgs, queryShellMenu, setShellMenuEnabled, type ShellMenuStatus } from './shellMenu';
 
 const MIME: Record<string, string> = {
@@ -59,7 +59,6 @@ let e2eShellMenuEnabled = false;
 let e2eLoginItemEnabled = false;
 let lastTrayBadge = -1;
 let trayTimer: NodeJS.Timeout | null = null;
-const APP_ID = 'com.suku.desktop';
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 type EntryConfig = AppConfig & {
@@ -81,95 +80,6 @@ type EntryHooks = ApiHooks & {
   trayRefresh?: () => void;
 };
 
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-    t[i] = c >>> 0;
-  }
-  return t;
-})();
-
-function crc32(buf: Buffer): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-function pngChunk(type: string, data: Buffer): Buffer {
-  const head = Buffer.from(type, 'ascii');
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length, 0);
-  const crcBuf = Buffer.alloc(4);
-  crcBuf.writeUInt32BE(crc32(Buffer.concat([head, data])), 0);
-  return Buffer.concat([len, head, data, crcBuf]);
-}
-
-function makeTrayIcon(hasPending: boolean): Electron.NativeImage {
-  const size = 32;
-  const raw = Buffer.alloc(size * (1 + size * 4));
-  const setPx = (x: number, y: number, r: number, g: number, b: number, a = 255) => {
-    if (x < 0 || x >= size || y < 0 || y >= size) return;
-    const off = y * (1 + size * 4) + 1 + x * 4;
-    raw[off] = r;
-    raw[off + 1] = g;
-    raw[off + 2] = b;
-    raw[off + 3] = a;
-  };
-  for (let y = 0; y < size; y++) {
-    raw[y * (1 + size * 4)] = 0;
-    for (let x = 0; x < size; x++) {
-      const inBox = x >= 2 && x <= 29 && y >= 2 && y <= 29;
-      if (!inBox) continue;
-      const corner = (x <= 4 || x >= 27) && (y <= 4 || y >= 27);
-      if (corner) continue;
-      // Teal-blue gradient tile.
-      const r = Math.round(37 - (y / size) * 18);
-      const g = Math.round(99 + (x / size) * 45);
-      const b = Math.round(235 - (y / size) * 85);
-      setPx(x, y, r, g, b, 255);
-    }
-  }
-  // White stylized "素" bars inside tile.
-  for (let x = 8; x <= 23; x++) {
-    setPx(x, 9, 255, 255, 255);
-    setPx(x, 10, 255, 255, 255);
-    setPx(x, 14, 255, 255, 255);
-    setPx(x, 15, 255, 255, 255);
-  }
-  for (let y = 8; y <= 23; y++) {
-    setPx(15, y, 255, 255, 255);
-    setPx(16, y, 255, 255, 255);
-  }
-  for (let x = 10; x <= 21; x++) {
-    setPx(x, 19, 255, 255, 255);
-    setPx(x, 20, 255, 255, 255);
-  }
-  if (hasPending) {
-    // Attention dot at top-right.
-    for (let dy = -5; dy <= 5; dy++) {
-      for (let dx = -5; dx <= 5; dx++) {
-        const d2 = dx * dx + dy * dy;
-        if (d2 <= 25) {
-          const px = 25 + dx;
-          const py = 7 + dy;
-          if (d2 >= 16) setPx(px, py, 255, 255, 255);
-          else setPx(px, py, 249, 115, 22);
-        }
-      }
-    }
-  }
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  const png = Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', zlib.deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]);
-  return nativeImage.createFromBuffer(png);
-}
-
 /** Hidden window that extracts PDF text / runs OCR at low process priority; closes itself when idle. */
 function ensureOcr() {
   if (process.env.SUKU_NO_OCR) return;
@@ -179,6 +89,8 @@ function ensureOcr() {
     width: 480,
     height: 320,
     title: '文枢 · 文字识别',
+    icon: WINDOW_ICON,
+    skipTaskbar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
   });
   const w = ocrWin;
@@ -209,12 +121,14 @@ function ensureNotifyShortcut() {
     if (fs.existsSync(lnk)) {
       try {
         const cur = shell.readShortcutLink(lnk);
-        ok = cur.target === process.execPath && cur.appUserModelId === APP_ID;
+        ok = cur.target === process.execPath && cur.appUserModelId === APP_ID && cur.icon === process.execPath;
       } catch {
         ok = false;
       }
     }
-    if (!ok) shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'replace' : 'create', { target: process.execPath, appUserModelId: APP_ID, description: '文枢 · Bureau 本地文件与行政工作台' });
+    if (!ok) shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'replace' : 'create', {
+      target: process.execPath, icon: process.execPath, iconIndex: 0, appUserModelId: APP_ID, description: '文枢 · Bureau 本地文件与行政工作台',
+    });
   } catch {
     /* notifications may not show; the in-app reminder centre still works */
   }
@@ -478,11 +392,12 @@ async function createWindow(theme: ThemeId, locale: Locale = 'zh', showOnReady =
     minWidth: 1100,
     minHeight: 680,
     title: locale === 'en' ? 'Bureau · Local Asset & Admin Workspace' : '文枢 · Bureau',
-    icon: path.join(__dirname, 'icon.png'),
+    icon: WINDOW_ICON,
     backgroundColor: THEME_WINDOW_BG[theme],
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
+  useWindowsBranding(w);
   win = w;
   w.once('ready-to-show', () => {
     if (showOnReady) w.show();

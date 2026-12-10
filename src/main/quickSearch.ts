@@ -2,6 +2,7 @@ import path from 'node:path';
 import { BrowserWindow, screen } from 'electron';
 import { THEME_WINDOW_BG, type ThemeId } from '../core/theme';
 import type { Locale } from '../core/i18n';
+import { WINDOW_ICON } from './branding';
 
 const QUICK_WIDTH = 680;
 const QUICK_HEIGHT = 460;
@@ -36,6 +37,7 @@ export class QuickSearchController {
       show: false,
       backgroundColor: THEME_WINDOW_BG[this.theme],
       title: '文枢 · Bureau 快捷搜索',
+      icon: WINDOW_ICON,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,

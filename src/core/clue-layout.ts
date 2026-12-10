@@ -195,7 +195,20 @@ export function applyClueBatch(
     positions.set(item.id, { x: left + (slot % columns) * stepX, y: evidenceTop + row * stepY });
   });
   const active = new Map(items.map((item) => [item.id, item]));
-  const edges = [...board.edges];
+  const revisions = new Map((batch.revisions ?? []).map((revision) => [revision.before.id, revision]));
+  const edges = board.edges.flatMap((edge) => {
+    const revision = revisions.get(edge.id);
+    if (!revision || edge.meta?.status !== 'suggested' || edge.meta.relationType !== '矛盾冲突' || edge.meta.cardId ||
+      edge.from !== revision.before.from || edge.to !== revision.before.to || edge.label !== revision.before.label ||
+      JSON.stringify(edge.meta.quotes) !== JSON.stringify(revision.before.meta?.quotes)) return [edge];
+    const live = [edge.from, edge.to].map((id) => files.get(active.get(id)?.fileId ?? 0));
+    if (live.some((file, index) => !file || clueFingerprint(file) !== revision.fingerprints[index])) return [edge];
+    if (!revision.after?.meta) return [];
+    return [{
+      ...edge, label: revision.after.label, arrow: revision.after.arrow,
+      meta: { ...revision.after.meta, clueBend: edge.meta.clueBend },
+    }];
+  });
   for (const incoming of batch.edges) {
     const meta = incoming.meta;
     const sources = meta?.quotes;

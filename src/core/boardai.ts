@@ -5,6 +5,7 @@ import * as kb from './knowledge';
 import { ask, queryTerms, type TextIndex } from './kbsearch';
 import { findClueSource, type ClueText } from './clueai';
 import { clueFingerprint, type ClueQuote } from './clue-types';
+import { compareClauses, findClauseLink } from './clause-comparison';
 import {
   BOARD_PERSPECTIVES,
   RELATION_TYPES,
@@ -485,7 +486,7 @@ export async function analyzePairRelation(
     const record = item.meta?.clueExtract;
     const clues = record?.fingerprint === clueFingerprint(file) ? record.clues : [];
     const passages = clues.map((row) => row.snippet).slice(0, 4).join('\n') || source.text.trim().slice(0, 900);
-    return { file, source, passages };
+    return { file, source, passages, clauseDoc: { name: file.name, text: source.text } };
   };
   const sourceA = clue ? excerpt(fromItem) : undefined;
   const sourceB = clue ? excerpt(toItem) : undefined;
@@ -505,6 +506,7 @@ export async function analyzePairRelation(
         '请严格按如下 JSON 输出：',
         '{"relationType":"","conclusion":"一句话核心结论（不超过60字）","points":["依据要点1","依据要点2"],"actionHint":"下一步可执行的建议动作（不超过40字）"}',
         clue ? '额外返回 fromQuote 和 toQuote，各逐字引用卡片 A 和 B 给出的原文。没有两端出处时省略分析。对矛盾冲突可在 impact 写简短的影响及待核实事项。' : '',
+        clue ? '只有同一供应商及型号或同一订单、同一条款和口径下互不相容的表述才算矛盾冲突。不同供应商、批次、起算条件、要求与实际报价、明确替代旧版的修订属于普通差异。两句描述同一条件或分别说明不同义务时，不视为冲突。' : '',
         '',
         `【卡片 A (${fromItem.id})】\n${ctxA.text}`,
         sourceA ? `原文 A：\n${sourceA.passages}` : '',
@@ -517,8 +519,10 @@ export async function analyzePairRelation(
 
   const reply = await chatFn(messages);
   const parsed = parseJsonReply(reply);
-  const relationType = normalizeRelationType(parsed?.relationType ?? parsed?.关系类型);
+  let relationType = normalizeRelationType(parsed?.relationType ?? parsed?.关系类型);
   let quotes: ClueQuote[] | undefined;
+  let evidenceSummary = '';
+  let verifiedImpact = '';
   if (sourceA && sourceB) {
     const a = findClueSource(sourceA.source, fromId, sourceA.file.id, parsed?.fromQuote);
     const b = findClueSource(sourceB.source, toId, sourceB.file.id, parsed?.toQuote);
@@ -534,12 +538,35 @@ export async function analyzePairRelation(
       return !live || clueFingerprint(live) !== clueFingerprint(file);
     })) throw new Error('出处已有变化，请重新提取资料');
     quotes = [a, b];
+    const compared = compareClauses(sourceA.clauseDoc, sourceB.clauseDoc, a.snippet, b.snippet);
+    const proposedConflict = relationType === '矛盾冲突';
+    const recovered = proposedConflict && compared.kind !== 'conflict' && !customPrompt
+      ? findClauseLink(sourceA.clauseDoc, sourceB.clauseDoc) : undefined;
+    const review = recovered?.comparison ?? compared;
+    if (recovered) {
+      const from = findClueSource(sourceA.source, fromId, sourceA.file.id, recovered.from);
+      const to = findClueSource(sourceB.source, toId, sourceB.file.id, recovered.to);
+      if (!from || !to) throw new Error('无法定位用于核对的原文');
+      quotes = [from, to];
+    }
+    if (review.kind === 'conflict' || review.kind === 'difference' && (proposedConflict || relationType === '对比差异')) {
+      relationType = review.kind === 'conflict' ? '矛盾冲突' : '对比差异';
+      evidenceSummary = review.summary;
+      if (review.kind === 'conflict' && proposedConflict && !recovered) verifiedImpact = str(parsed?.impact).slice(0, 300);
+    } else if (proposedConflict || relationType === '对比差异') {
+      if (review.kind === 'compatible') {
+        relationType = '互补组合';
+        evidenceSummary = '两条原文的对应条款可以同时成立，可合并参考。';
+      } else if (proposedConflict) {
+        throw new Error('这两条原文没有对应的互斥条款，未生成冲突建议');
+      }
+    }
   }
-  const points = normalizePoints(parsed?.points ?? parsed?.要点, 4);
-  const conclusion = str(parsed?.conclusion ?? parsed?.结论 ?? parsed?.summary).slice(0, 200)
+  const points = evidenceSummary ? [] : normalizePoints(parsed?.points ?? parsed?.要点, 4);
+  const conclusion = evidenceSummary || str(parsed?.conclusion ?? parsed?.结论 ?? parsed?.summary).slice(0, 200)
     || points[0]
     || `${ctxA.title} 与 ${ctxB.title} 存在${relationType}关系`;
-  const actionHint = str(parsed?.actionHint ?? parsed?.建议动作 ?? parsed?.hint).slice(0, 160);
+  const actionHint = evidenceSummary ? '' : str(parsed?.actionHint ?? parsed?.建议动作 ?? parsed?.hint).slice(0, 160);
 
   const cardW = boundCard?.w ?? 280;
   const cardH = boundCard?.h ?? 196;
@@ -592,7 +619,7 @@ export async function analyzePairRelation(
       cardId: card.id,
       perspective,
       suggested: clue,
-      ...(clue ? { status: 'suggested' as const, quotes, impact: str(parsed?.impact).slice(0, 300) || undefined } : {}),
+      ...(clue ? { status: 'suggested' as const, quotes, impact: verifiedImpact || undefined } : {}),
     },
   });
 

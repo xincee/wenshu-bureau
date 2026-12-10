@@ -64,6 +64,7 @@ if (fs.existsSync(path.join(root, 'src/renderer/v5.css'))) {
 // Hazard themes: stylesheet, hexagon grid tiles, bundled fonts with their licence files.
 fs.cpSync(path.join(root, 'src/renderer/theme'), path.join(dist, 'renderer/theme'), { recursive: true });
 fs.copyFileSync(path.join(root, 'build/icon.png'), path.join(dist, 'icon.png'));
+fs.copyFileSync(path.join(root, 'build/icon.ico'), path.join(dist, 'icon.ico'));
 fs.copyFileSync(path.join(root, 'src/ocr/ocr.html'), path.join(dist, 'renderer/ocr.html'));
 fs.copyFileSync(path.join(nm, 'sql.js/dist/sql-wasm.wasm'), path.join(dist, 'sql-wasm.wasm'));
 

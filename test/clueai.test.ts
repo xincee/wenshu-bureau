@@ -67,8 +67,8 @@ describe('clue wall AI', () => {
         fromQuote: '查无此句', toQuote: target.extract.summary },
     ] }));
     const [edge] = await suggestClueConnections(anchor, [target], [], chat);
-    expect(edge).toMatchObject({ from: target.item.id, to: anchor.item.id, meta: { status: 'suggested', polarity: 'against',
-      quotes: [{ fileId: target.file.id }, { fileId: anchor.file.id }] } });
+    expect(edge).toMatchObject({ from: anchor.item.id, to: target.item.id, label: '运费承担冲突',
+      meta: { status: 'suggested', relationType: '矛盾冲突', quotes: [{ fileId: anchor.file.id }, { fileId: target.file.id }] } });
     expect(await suggestClueConnections(anchor, [target], [{ ...edge, meta: { ...edge.meta, status: 'rejected' } }], chat)).toEqual([]);
   });
 

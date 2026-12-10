@@ -3,6 +3,17 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+
+async function until(read, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const result = await read();
+    if (result) return result;
+    await delay(90);
+  }
+  assert.fail('Timed out waiting for the saved board state');
+}
 
 export async function runClueAi({ electron, require, appDir, runDir, shotsDir, check }) {
   const shots = process.env.SUKU_CLUE_AI_SHOTS || shotsDir;
@@ -13,7 +24,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
   const names = fs.readdirSync(fixtures);
   const texts = Object.fromEntries(names.map((name) => [name, fs.readFileSync(path.join(fixtures, name), 'utf8')]));
   Object.assign(texts, {
-    '05-补充报价.txt': '报价日期：2026-11-19\n海川 HC-18 含税单价为 500 元。\n合同签署后 12 天交货。',
+    '05-补充报价.txt': '捷盛 HC-18 报价单\n报价日期：2026-11-19\n捷盛 HC-18 含税单价为 500 元。\n合同签署后 12 天交货。',
     '06-送货确认.txt': '日期：2026-11-20\n发货后 12 天交货。\n海川 HC-18 送达甲方仓库。',
     '07-质量复检.txt': '日期：2026-11-21\n海川 HC-18 复检合格率为 100%。',
     '08-项目纪要.txt': '日期：2026-11-22\n海川 HC-18 项目等待双方书面确认。',
@@ -83,6 +94,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
         const here = input.anchor.name.slice(0, 2);
         const candidate = (a, b) => input.candidates.find((c) => (here === a && c.name.startsWith(b)) || (here === b && c.name.startsWith(a)));
         const conflict = candidate('01', '02');
+        const misleading = candidate('01', '05');
         const verify = candidate('03', '04');
         const edge = (target, relationType, label) => ({
           toId: target.id, relationType, label, confidence: .99,
@@ -90,6 +102,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
         });
         result = { relations: [
           ...(conflict ? [edge(conflict, '矛盾冲突', '运费说法冲突')] : []),
+          ...(misleading ? [edge(misleading, '矛盾冲突', '报价互相矛盾')] : []),
           ...(verify ? [edge(verify, '对比差异', '外观质量记录')] : []),
         ] };
       }
@@ -119,10 +132,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
     const root = await call('addRoot', library, 'readonly', 'off');
     const boardProject = await call('createProject', '海川采购核对');
     await call('updateProject', boardProject.id, { boardSkin: 'clue' });
-    await page.waitForFunction(async (id) => {
-      const files = await window.suku.call('query', { rootId: id, allVersions: true });
-      return files.length === 10;
-    }, root.id, { timeout: 20000 });
+    await until(async () => (await call('query', { rootId: root.id, allVersions: true })).length === 10, 20000);
     const files = await call('query', { rootId: root.id, allVersions: true });
     await call('aiSaveConfig', { enabled: true, model: 'clue-fixture', baseUrl: 'https://example.test/v1' });
     const denied = await call('clueConfig', boardProject.id);
@@ -150,10 +160,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
     }, ids);
     await drop(files.map((f) => f.id));
     await wall.getByTestId('clue-note-group').first().waitFor({ timeout: 90000 });
-    await page.waitForFunction(async (id) => {
-      const board = await window.suku.call('getBoard', id);
-      return board.items.filter((i) => i.meta?.clueExtract).length === 10;
-    }, boardProject.id, { timeout: 12000 });
+    await until(async () => (await call('getBoard', boardProject.id)).items.filter((i) => i.meta?.clueExtract).length === 10);
     const board = await call('getBoard', boardProject.id);
     assert.deepEqual(errors, []);
     check('AI 线索墙：拖入 10 份资料，完成识别分类及增量关联', analyses === 10 && links > 0 && maxCandidates <= 8, `${Date.now() - started}ms`);
@@ -161,6 +168,13 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
       board.items.filter((i) => i.type === 'file').every((i) => i.meta?.clueExtract?.clues.length) &&
       board.edges.some((e) => e.meta?.status === 'confirmed') &&
       board.edges.some((e) => e.meta?.relationType === '矛盾冲突' && e.meta.status === 'suggested' && e.meta.quotes.length === 2));
+    const firstOffer = board.items.find((i) => i.fileName === '01-报价单.txt');
+    const secondOffer = board.items.find((i) => i.fileName === '05-补充报价.txt');
+    const offers = new Set([firstOffer.id, secondOffer.id]);
+    const comparison = board.edges.find((e) => offers.has(e.from) && offers.has(e.to));
+    check('AI 线索墙：跨供应商报价只作对比，同一供应商的互斥运费条款保留冲突', comparison?.meta?.relationType === '对比差异' &&
+      comparison.meta.summary.includes('供应商不同') &&
+      board.edges.filter((e) => e.meta?.relationType === '矛盾冲突').every((e) => e.label === '运费承担冲突'));
     await page.getByTestId('board-fit').click();
     const noteGroup = wall.getByTestId('clue-note-group').filter({ hasText: '价格' });
     const note = wall.getByTestId('board-item-note').filter({ hasText: '480 元' });
@@ -193,21 +207,50 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
     await page.keyboard.press('Escape');
 
     await page.getByTestId('clue-ai-options').click();
-    await modal.getByRole('button', { name: /运费说法冲突/ }).click();
+    await modal.getByRole('button', { name: /运费承担冲突/ }).click();
     check('AI 线索墙：冲突两端的原文可在同一窗口核对', (await modal.locator('blockquote').count()) === 2);
     await shot('04-冲突出处.png');
     await modal.getByRole('button', { name: '驳回', exact: true }).click();
     await modal.locator('textarea').fill('两份文件的报价口径需另行统一');
     await modal.getByRole('button', { name: '驳回', exact: true }).click();
-    await page.waitForFunction(async (id) => (await window.suku.call('getBoard', id)).edges.some((e) => e.meta?.status === 'rejected'), boardProject.id);
+    const rejected = await until(async () => (await call('getBoard', boardProject.id)).edges.find((e) => e.meta?.status === 'rejected'));
     await ready.click();
-    await page.waitForFunction(async (id) => {
-      const state = await window.suku.call('clueJob', id);
+    await until(async () => {
+      const state = await call('clueJob', boardProject.id);
       return state.status === 'done' && !state.batch;
-    }, boardProject.id);
+    });
     const rerun = await call('getBoard', boardProject.id);
     check('AI 线索墙：再次整理不会重建同类已驳回冲突或重复生成便签', rerun.edges.filter((e) => e.meta?.relationType === '矛盾冲突').length === 1 &&
       rerun.items.filter((i) => i.meta?.clueFact).length === board.items.filter((i) => i.meta?.clueFact).length);
+    assert.ok(comparison);
+    const legacy = { ...comparison, label: '旧版误判', meta: {
+      ...comparison.meta, relationType: '矛盾冲突', status: 'suggested', suggested: true, summary: undefined,
+    } };
+    await call('saveBoard', boardProject.id, { ...rerun, edges: rerun.edges.map((e) => e.id === legacy.id ? legacy : e) });
+    await page.reload();
+    await page.getByTestId('nav-project').filter({ hasText: boardProject.name }).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="clue-ai-run"]:enabled'));
+    await ready.click();
+    await until(async () => {
+      const edges = (await call('getBoard', boardProject.id)).edges;
+      return edges.some((e) => e.id === legacy.id && e.meta?.relationType === '对比差异') &&
+        edges.some((e) => e.id === rejected.id && e.meta?.status === 'rejected');
+    });
+    const repaired = (await call('getBoard', boardProject.id)).edges;
+    check('AI 线索墙：重新整理复核旧自动误判，已驳回的冲突保持原样',
+      repaired.some((e) => e.id === legacy.id && e.meta?.relationType === '对比差异') &&
+      repaired.some((e) => e.id === rejected.id && e.meta?.status === 'rejected'));
+    await page.getByTestId('board-undo').click();
+    await until(async () => (await call('getBoard', boardProject.id)).edges.find((e) => e.id === legacy.id)?.label === '旧版误判');
+    await page.getByTestId('board-redo').click();
+    await until(async () => (await call('getBoard', boardProject.id)).edges.find((e) => e.id === legacy.id)?.meta?.relationType === '对比差异');
+    check('AI 线索墙：复核旧建议可撤销和重做', true);
+    await page.getByTestId('clue-ai-options').click();
+    await modal.getByRole('button', { name: /单价差异/ }).first().click();
+    check('AI 线索墙：普通差异显示两份原文和口径说明', await modal.getByText('对比差异', { exact: true }).isVisible()
+      && (await modal.locator('blockquote').count()) === 2 && await modal.getByText(/供应商不同/).isVisible());
+    await shot('07-普通条款差异.png');
+    await page.keyboard.press('Escape');
     await page.getByTestId('clue-ai-options').click();
     await modal.getByRole('checkbox', { name: '显示 AI 便签的虚线分组' }).click();
     await wall.getByTestId('clue-note-group').first().waitFor({ state: 'detached' });
@@ -223,10 +266,10 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
     const question = '海川报价是否满足 500 元预算和 15 天交期？';
     await modal.getByRole('textbox').fill(question);
     await modal.getByRole('button', { name: '按此问题分析' }).click();
-    await page.waitForFunction(async ({ id, question }) => {
-      const result = await window.suku.call('getBoard', id);
+    await until(async () => {
+      const result = await call('getBoard', boardProject.id);
       return result.items.filter((i) => i.meta?.clueExtract?.decisionQuestion === question).length === 10;
-    }, { id: boardProject.id, question }, { timeout: 15000 });
+    });
     check('AI 线索墙：新决策问题保存并送入资料分析', questions.has(question) &&
       (await call('clueConfig', boardProject.id)).settings.decisionQuestion === question);
 

@@ -12,6 +12,11 @@ export interface ClueBatch {
   id: number;
   cards: { itemId: string; x: number; y: number; fresh: boolean; extract: ClueExtract }[];
   edges: import('./projects').BoardEdge[];
+  revisions?: {
+    before: import('./projects').BoardEdge;
+    after: import('./projects').BoardEdge | null;
+    fingerprints: [string, string];
+  }[];
 }
 
 export interface ClueJobState {

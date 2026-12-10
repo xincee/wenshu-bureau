@@ -30,10 +30,12 @@ export function ClueThreadReview({ edge, files, endpoints, onOpen, onClose, onSe
   const [due, setDue] = useState(edge.meta?.conflictTask?.dueDate ?? addDays(ymd(), 1));
   const [taskTitle, setTaskTitle] = useState(edge.meta?.conflictTask?.title ?? edge.label);
   const conflict = edge.meta?.relationType === '矛盾冲突';
+  const difference = edge.meta?.relationType === '对比差异';
   const pending = edge.meta?.status === 'suggested' || (conflict && (!edge.meta?.status || edge.meta.status === 'todo'));
   const quotes = edge.meta?.quotes ?? [];
   return (
-    <Modal width={780} className="clue-reading-modal" title={conflict ? biText('证物冲突', 'Conflicting evidence') : biText('连线出处', 'Thread sources')} onClose={onClose}
+    <Modal width={780} className="clue-reading-modal" title={conflict ? biText('证物冲突', 'Conflicting evidence')
+      : difference ? biText('对比差异', 'Comparison') : biText('连线出处', 'Thread sources')} onClose={onClose}
       footer={!readOnly && pending && <><button className="btn" onClick={() => mode === 'reject' ? onSetStatus('rejected', reason.trim()) : setMode('reject')}
         disabled={mode === 'reject' && !reason.trim()}>{biText('驳回', 'Reject')}</button>
         {conflict && <button className="btn" disabled={mode === 'todo' && (!taskTitle.trim() || !decisionDate(due))}
@@ -55,9 +57,10 @@ export function ClueThreadReview({ edge, files, endpoints, onOpen, onClose, onSe
               : <span>{item.fileName || item.text || biText('出处缺失', 'Source unavailable')}</span>}</div>;
           })}</div></>}
       {edge.meta?.status === 'rejected' && <p>{biText('驳回原因', 'Rejection reason')} · {edge.meta.rejectReason}</p>}
+      {difference && edge.meta?.summary && <p className="muted">{edge.meta.summary}</p>}
       {conflict && quotes.length === 2 && <aside className="clue-conflict-advice">
         <strong>{edge.meta?.impact ? biText('AI 建议 · 需核实', 'AI suggestion · verify') : biText('核对建议', 'Review guidance')}</strong>
-        <p>{edge.meta?.impact || biText('先确认双方针对的是同一事项和口径，再判断差异会影响哪一项评分。', 'Verify that both excerpts cover the same item on the same basis before revisiting any scores.')}</p>
+        <p>{edge.meta?.impact || edge.meta?.summary || biText('先确认双方针对的是同一事项和口径，再判断差异会影响哪一项评分。', 'Verify that both excerpts cover the same item on the same basis before revisiting any scores.')}</p>
         <small>{biText('评分由你填写。', 'Scores are entered by you.')}</small>
       </aside>}
       {mode === 'reject' && <label className="form-row">{biText('驳回原因', 'Reason for rejection')}
@@ -249,7 +252,8 @@ export function ClueOptions({ config, job, pending, onClose, onSave, onRetry, on
       <div className="row gap"><strong>{biText(`${pending.length} 根线待核对`, `${pending.length} threads to review`)}</strong>
         {pending.some((e) => e.meta?.relationType !== '矛盾冲突') && <button className="btn btn-xs" onClick={onConfirmAll}>{biText('确认全部普通关联', 'Confirm ordinary links')}</button>}</div>
       {pending.map((e) => <button key={e.id} className="btn" onClick={() => onOpenThread(e.id)}>
-        <span>{e.label}</span><span>{e.meta?.relationType === '矛盾冲突' ? biText('冲突', 'Conflict') : biText('关联', 'Relation')}</span>
+        <span>{e.label}</span><span>{e.meta?.relationType === '矛盾冲突' ? biText('冲突', 'Conflict')
+          : e.meta?.relationType === '对比差异' ? biText('差异', 'Comparison') : biText('关联', 'Relation')}</span>
       </button>)}
     </div>}
   </Modal>;

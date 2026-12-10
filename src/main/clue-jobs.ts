@@ -1,4 +1,4 @@
-import { analyzeClueFile, suggestClueConnections, type ClueCardInput, type ClueChatFn, type ClueText } from '../core/clueai';
+import { analyzeClueFile, recheckClueConflict, suggestClueConnections, type ClueCardInput, type ClueChatFn, type ClueText } from '../core/clueai';
 import { AiError } from '../core/ai';
 import { clueFingerprint, type ClueJobState } from '../core/clue-types';
 import type { TextIndex } from '../core/kbsearch';
@@ -56,7 +56,7 @@ export class ClueJobs {
     const job: Job = {
       abort: new AbortController(), pending: new Map(visible.map((i) => [i.id, fresh.has(i.id)])), processed: new Set(),
       state: { status: 'running', total: visible.length, completed: 0, failures: [], phase: 'reading',
-        batch: { id: ++this.nextId, cards: previous?.cards ?? [], edges: previous?.edges ?? [] } },
+        batch: { id: ++this.nextId, cards: previous?.cards ?? [], edges: previous?.edges ?? [], revisions: previous?.revisions ?? [] } },
     };
     this.jobs.set(id, job);
     void this.run(id, job);
@@ -82,6 +82,7 @@ export class ClueJobs {
     const signal = job.abort.signal;
     const cache = new Map<string, ClueCardInput>();
     const ready = new Set<string>();
+    const revisions = new Map((batch.revisions ?? []).map((revision) => [revision.before.id, revision]));
     const chat: ClueChatFn = (messages, schema) => this.source.chat(project, signal)(messages, schema);
     try {
       const question = this.source.decisionQuestion(project);
@@ -137,7 +138,23 @@ export class ClueJobs {
           const currentIds = new Set(board.items.map((item) => item.id));
           if (!currentIds.has(id)) continue;
           const related = [...cache.values()].filter((card) => currentIds.has(card.item.id));
-          const edges = await suggestClueConnections(anchor, related, [...board.edges, ...batch.edges],
+          for (const before of board.edges) {
+            const meta = before.meta;
+            if (revisions.has(before.id) || (before.from !== id && before.to !== id) || meta?.status !== 'suggested' ||
+              meta.relationType !== '矛盾冲突' || !meta.suggested || meta.cardId || meta.summary) continue;
+            const from = cache.get(before.from), to = cache.get(before.to);
+            if (!from || !to) continue;
+            const after = recheckClueConflict(before, from, to);
+            const revision = { before, after, fingerprints: [clueFingerprint(from.file), clueFingerprint(to.file)] as [string, string] };
+            (batch.revisions ??= []).push(revision);
+            revisions.set(before.id, revision);
+          }
+          const currentEdges = board.edges.flatMap((edge) => {
+            const revision = revisions.get(edge.id);
+            if (!revision || edge.meta?.status !== 'suggested') return [edge];
+            return revision.after ? [revision.after] : [];
+          });
+          const edges = await suggestClueConnections(anchor, related, [...currentEdges, ...batch.edges],
             chat, this.source.index() ?? undefined, this.source.budget());
           signal.throwIfAborted();
           batch.edges.push(...edges);
