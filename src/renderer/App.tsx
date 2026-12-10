@@ -668,7 +668,7 @@ export function App() {
     <LocaleProvider value={{ locale, isEn: locale === 'en', bi, setLocale }}>
       <div className="app">
         <header className="topbar">
-          <div className="brand"><span className="logo">{bi('文', 'B')}</span>{bi('文枢 · Bureau', 'Bureau')}</div>
+          <div className="brand"><span className="logo"><BrandMark /></span>{bi('文枢 · Bureau', 'Bureau')}</div>
           <span className="hz-telemetry" aria-hidden>
             <span className="hz-tel-cell">SYS</span>
             <span className="hz-tel-cell is-on"><i className="hz-led" />NOMINAL</span>
@@ -1245,12 +1245,21 @@ function SideItem({ icon, dot, label, count, on, onClick, strong, badge, tag, ta
   );
 }
 
+function BrandMark() {
+  const { bi } = useLocale();
+  const [ready, setReady] = useState(false);
+  return <span className={`brand-mark ${ready ? 'ready' : ''}`} aria-hidden="true">
+    <img src="theme/logo.svg" alt="" onLoad={() => setReady(true)} />
+    {ready ? null : bi('文', 'B')}
+  </span>;
+}
+
 function EmptyState({ nav, state, filtered, onAdd, onOnboarding }: { nav: Nav; state: AppState; filtered: boolean; onAdd: () => void; onOnboarding: () => void }) {
   const { bi } = useLocale();
   if (!state.roots.length) {
     return (
       <div className="empty-state big">
-        <div className="empty-logo">{bi('文', 'B')}</div>
+        <div className="empty-logo"><BrandMark /></div>
         <h2>{bi('欢迎使用文枢 · Bureau', 'Welcome to Bureau')}</h2>
         <p>{bi('先关联一个文件夹：文枢会给里面的文件建索引、生成缩略图、按类别归好，原文件不搬动也不复制。', 'Link a folder to start indexing files, generating thumbnails, and organizing by category without moving originals.')}</p>
         <div className="row gap center">

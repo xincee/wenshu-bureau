@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 6 48 48">
+  <g id="bureau-mark" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 25C26 20 20 17 12 17v27c8 0 14 1 20 6 6-5 12-6 20-6V17c-8 0-14 3-20 8Zm0 0v25"/>
+    <path d="M32 11v5"/>
+  </g>
+</svg>

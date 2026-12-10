@@ -7,9 +7,10 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const ver = pkg.version;
-const unpacked = path.join(root, 'out', 'win-unpacked');
+const buildOutput = path.resolve(root, process.env.SUKU_PACKAGE_BUILD_DIR || 'out');
+const unpacked = path.join(buildOutput, 'win-unpacked');
 if (!fs.existsSync(path.join(unpacked, '文枢.exe'))) throw new Error('out/win-unpacked/文枢.exe not found — run electron-builder first');
-const stage = path.join(root, 'out', 'zip-stage');
+const stage = path.join(buildOutput, 'zip-stage');
 // Optional edition label, e.g. SUKU_ZIP_LABEL=EVA版 → 文枢-v0.4.6-EVA版-win-x64.zip with a top-level folder of the same name,
 // so two editions of one version neither overwrite each other's zip nor unpack into the same folder.
 const label = (process.env.SUKU_ZIP_LABEL || '').replace(/[\\/:*?"<>|]/g, '').trim();
@@ -23,7 +24,7 @@ fs.writeFileSync(path.join(stage, folder, '使用说明（先看这里）.txt'),
 // Licence texts of the bundled open-source components (also inside the app as dist/THIRD-PARTY-LICENSES.txt).
 const lic = path.join(root, 'dist', 'THIRD-PARTY-LICENSES.txt');
 if (fs.existsSync(lic)) fs.writeFileSync(path.join(stage, folder, 'THIRD-PARTY-LICENSES.txt'), '﻿' + fs.readFileSync(lic, 'utf8').replace(/\r?\n/g, '\r\n'));
-const outZip = path.join(root, 'release', `${folder}-win-x64.zip`);
+const outZip = path.resolve(root, process.env.SUKU_PACKAGE_RELEASE_DIR || 'release', `${folder}-win-x64.zip`);
 fs.mkdirSync(path.dirname(outZip), { recursive: true });
 fs.rmSync(outZip, { force: true });
 function findPython() {

@@ -55,11 +55,15 @@ fs.copyFileSync(path.join(root, 'src/renderer/index.html'), path.join(dist, 'ren
 fs.copyFileSync(path.join(root, 'src/renderer/quick.html'), path.join(dist, 'renderer/quick.html'));
 fs.copyFileSync(path.join(root, 'src/renderer/styles.css'), path.join(dist, 'renderer/styles.css'));
 fs.copyFileSync(path.join(root, 'src/renderer/knowledge.css'), path.join(dist, 'renderer/knowledge.css'));
+for (const asset of ['clue.css', 'clue-cork.svg']) {
+  fs.copyFileSync(path.join(root, 'src/renderer', asset), path.join(dist, 'renderer', asset));
+}
 if (fs.existsSync(path.join(root, 'src/renderer/v5.css'))) {
   fs.copyFileSync(path.join(root, 'src/renderer/v5.css'), path.join(dist, 'renderer/v5.css'));
 }
 // Hazard themes: stylesheet, hexagon grid tiles, bundled fonts with their licence files.
 fs.cpSync(path.join(root, 'src/renderer/theme'), path.join(dist, 'renderer/theme'), { recursive: true });
+fs.copyFileSync(path.join(root, 'build/icon.png'), path.join(dist, 'icon.png'));
 fs.copyFileSync(path.join(root, 'src/ocr/ocr.html'), path.join(dist, 'renderer/ocr.html'));
 fs.copyFileSync(path.join(nm, 'sql.js/dist/sql-wasm.wasm'), path.join(dist, 'sql-wasm.wasm'));
 
@@ -131,6 +135,9 @@ sections.push(`==== JetBrains Mono (renderer/theme/fonts/JetBrainsMono-Regular.w
 
 ${fs.readFileSync(path.join(fontDir, 'OFL-JetBrainsMono.txt'), 'utf8').trim()}
 `);
+for (const [file, name] of [['MaShanZheng', 'Ma Shan Zheng'], ['ZhiMangXing', 'Zhi Mang Xing'], ['LXGWWenKai', 'Bureau Clue Kai (from LXGW WenKai)']]) {
+  sections.push(`==== ${name}, clue wall subset — OFL-1.1\n\n${fs.readFileSync(path.join(fontDir, `OFL-${file}.txt`), 'utf8').trim()}\n`);
+}
 sections.push(`==== tesseract.js worker bundle (vendor/tesseract/worker.min.js)
 Prebuilt by the tesseract.js project; it contains: buffer (MIT, Feross Aboukhadijeh), ieee754 (BSD-3-Clause, Feross Aboukhadijeh),
 regenerator-runtime (MIT, Facebook), zlib.js (MIT, imaya), wasm-feature-detect (Apache-2.0, Google), idb-keyval (Apache-2.0, Jake Archibald),

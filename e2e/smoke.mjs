@@ -4,19 +4,27 @@ import { _electron as electron } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { runMigration, runV02 } from './v02.mjs';
 import { runV04 } from './v04.mjs';
+import { runClueWall } from './clue.mjs';
 import { runTheme, runThemeRestart, setThemeAttr, themeShooter } from './theme.mjs';
 
 const require = createRequire(import.meta.url);
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const runDir = path.join(appDir, 'e2e-tmp', 'run');
+const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bureau-e2e-'));
+if (process.env.SUKU_E2E_CLUE_ONLY) {
+  await runClueWall({ electron, require, appDir, runDir, shotsDir: runDir, check: (name, pass, detail = '') => {
+    console.log(`${pass ? 'PASS' : 'FAIL'}  ${name} ${detail}`);
+    if (!pass) process.exitCode = 1;
+  } });
+  process.exit(process.exitCode ?? 0);
+}
 // Screenshots of each version go to their own folder (release/shots = v0.1 and release/shots-v0.2 are kept as they are).
-const shots = path.join(appDir, 'release', process.env.SUKU_SHOTS_DIR || 'shots-v0.4');
-fs.rmSync(runDir, { recursive: true, force: true });
+const shots = path.resolve(appDir, 'release', process.env.SUKU_SHOTS_DIR || 'shots-v0.4');
 fs.mkdirSync(shots, { recursive: true });
 const sample = JSON.parse(execFileSync('node', [path.join(appDir, 'scripts/make-sample.mjs'), path.join(runDir, 'sample')]).toString().trim().split('\n').pop());
 const { lib, outside } = sample;
@@ -51,7 +59,7 @@ function dirList(dir) {
 const app = await electron.launch({
   executablePath: require('electron'),
   // SUKU_E2E_ARGS: extra Chromium switches, e.g. --disable-gpu for fully repeatable rasterisation when comparing screenshots.
-  args: ['--no-sandbox', '--disable-dev-shm-usage', ...(process.env.SUKU_E2E_ARGS || '').split(' ').filter(Boolean), process.env.SUKU_APP_PATH || appDir],
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-backgrounding-occluded-windows', ...(process.env.SUKU_E2E_ARGS || '').split(' ').filter(Boolean), process.env.SUKU_APP_PATH || appDir],
   env: { ...process.env, SUKU_E2E: '1', SUKU_DATA_DIR: path.join(runDir, 'data'), LANG: 'zh_CN.UTF-8' },
   timeout: 60000,
 });
@@ -311,6 +319,12 @@ try {
 }
 shooter.report();
 
+try {
+  await runClueWall({ electron, require, appDir, runDir, check, shotsDir: shots });
+} catch (e) {
+  check('线索墙端到端流程', false, String(e?.stack ?? e));
+}
+
 if (!e2eTheme) {
   try {
     await runThemeRestart({ electron, require, appDir, runDir, check });
@@ -336,6 +350,6 @@ if (vaultInfo && process.env.PYKEEPASS_PY) {
 }
 
 const failed = results.filter((r) => !r.ok);
-fs.writeFileSync(path.join(appDir, 'e2e-tmp', 'smoke-results.json'), JSON.stringify(results, null, 2));
+fs.writeFileSync(path.join(runDir, 'smoke-results.json'), JSON.stringify(results, null, 2));
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
 process.exit(failed.length ? 1 : 0);

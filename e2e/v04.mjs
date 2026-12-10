@@ -392,7 +392,7 @@ export async function runV04({ electron, require, appDir, runDir, check, shotsDi
     const t1 = mock.requests[0];
     check('设置：「测试连接」只发一句固定的话，带上填写的 Key', testText.includes('连接成功') && testText.includes('收到') && mock.requests.length === 1 && t1.kind === 'test' && t1.auth === `Bearer ${KEY}` && t1.model === 'mock-model' && t1.url === '/v1/chat/completions' && t1.user === '请只回复两个字：收到', testText);
     await page.getByTestId('ai-save').click();
-    await page.waitForFunction(() => document.querySelector('[data-testid="ai-key"]')?.getAttribute('placeholder')?.includes('已保存'), null, { timeout: 8000 });
+    await page.waitForFunction(() => document.querySelector('[data-testid="ai-key"]')?.getAttribute('placeholder')?.includes('已加密保存'), null, { timeout: 8000 });
     await page.locator('.ai-switch .switch').click();
     await page.getByRole('button', { name: '打开', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('[data-testid="ai-state"]')?.textContent === 'AI 已开启', null, { timeout: 8000 });

@@ -1641,8 +1641,10 @@ export class Api {
     this.store.save();
     return projects.getProject(this.store, p.id)!;
   }
-  updateProject(id: number, patch: { name?: string; description?: string; color?: string }) {
-    return projects.updateProject(this.store, id, patch);
+  updateProject(id: number, patch: projects.ProjectPatch) {
+    const project = projects.updateProject(this.store, id, patch);
+    if (patch.boardSkin !== undefined) this.store.save();
+    return project;
   }
   archiveProject(id: number, archived: boolean) {
     return projects.setArchived(this.store, id, archived);
@@ -1658,7 +1660,16 @@ export class Api {
       const r = roots.get(f.rootId);
       state[f.id] = !r?.online ? 'offline' : fs.existsSync(f.path) ? 'ok' : 'missing';
     }
-    return { ...b, fileState: state };
+    const evidence: Record<number, projects.BoardEvidence> = {};
+    if (b.boardSkin === 'clue') {
+      for (const f of b.files) {
+        if (f.textStatus !== 'ok') continue;
+        const text = this.content?.get(f.id)?.text;
+        const quote = text && projects.boardEvidence(text);
+        if (quote) evidence[f.id] = quote;
+      }
+    }
+    return { ...b, fileState: state, evidence };
   }
   saveBoard(id: number, board: Parameters<typeof projects.saveBoard>[2]) {
     return projects.saveBoard(this.store, id, board);

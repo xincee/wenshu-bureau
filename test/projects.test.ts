@@ -5,10 +5,11 @@ import { unzipSync } from 'fflate';
 import { scanRoot } from '../src/core/indexer';
 import { mentionedFileIds, mentionText, notePlainText, parseInline, parseNote, todoCounts, toggleTodo } from '../src/core/notes';
 import {
-  addFilesToProject, createProject, deleteProject, frameOf, getBoard, getNote, getProject, listProjects, placeCards, projectsForFile, saveBoard, saveNote,
+  addFilesToProject, boardEvidence, createProject, deleteProject, frameOf, getBoard, getNote, getProject, listProjects, placeCards, projectsForFile, saveBoard, saveNote,
   searchProjects, setArchived, updateProject,
 } from '../src/core/projects';
 import { exportProjectDocx } from '../src/core/exportDocx';
+import { backupDbBytes, makeBackup, readBackup } from '../src/core/backup';
 import { KIND_LABEL } from '../src/core/kinds';
 import { Store } from '../src/core/store';
 import { listing, makeTree, tmpDir, WASM } from './helpers';
@@ -31,6 +32,42 @@ async function setup() {
 }
 
 describe('projects', () => {
+  it('upgrades an existing project, preserves its canvas through both appearances and includes appearance in backup', async () => {
+    const { store, root, id } = await setup();
+    const p = createProject(store, '早期项目');
+    const fid = id('报价单');
+    const { itemIds: [card] } = addFilesToProject(store, p.id, [fid]);
+    saveBoard(store, p.id, {
+      items: [...getBoard(store, p.id).items, { id: 'note', type: 'note', x: -44, y: 210, w: 220, h: 120, text: '检查原文', color: 'pink' }],
+      edges: [{ id: 'edge', from: 'note', to: card, label: '核对', arrow: 'both', color: 'blue', kind: 'relation', meta: { relationType: '前置条件' } }],
+      viewport: { x: 130, y: -5, zoom: .75 },
+    });
+    const before = getBoard(store, p.id);
+    const beforeFiles = listing(root);
+    const oldPath = path.join(tmpDir(), 'old.db');
+    store.db.run('ALTER TABLE projects DROP COLUMN board_skin');
+    fs.writeFileSync(oldPath, store.export());
+    const migrated = await Store.open(oldPath, WASM);
+    expect(getBoard(migrated, p.id)).toEqual(before);
+    expect(updateProject(migrated, p.id, { boardSkin: 'clue' }).boardSkin).toBe('clue');
+    expect(getBoard(migrated, p.id)).toEqual({ ...before, boardSkin: 'clue' });
+    const backup = readBackup(makeBackup(migrated.export(), '0.5.0'));
+    const restoredPath = path.join(tmpDir(), 'restored.db');
+    fs.writeFileSync(restoredPath, backupDbBytes(backup));
+    const restored = await Store.open(restoredPath, WASM);
+    expect(getProject(restored, p.id)?.boardSkin).toBe('clue');
+    updateProject(restored, p.id, { boardSkin: 'standard' });
+    expect(getBoard(restored, p.id)).toEqual(before);
+    expect(listing(root)).toEqual(beforeFiles);
+    restored.close();
+    migrated.close();
+  });
+
+  it('only presents literal, located evidence excerpts from the local text index', () => {
+    expect(boardEvidence('\r\n  \r\n  Warranty lasts 24 months.\r\nSource detail')).toEqual({ snippet: 'Warranty lasts 24 months.', line: 3 });
+    expect(boardEvidence('  \r\n ')).toBeNull();
+  });
+
   it('create / rename / unique names / archive / delete (files untouched)', async () => {
     const { store, root, id } = await setup();
     const before = listing(root);

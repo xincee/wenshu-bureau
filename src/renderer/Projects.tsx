@@ -5,14 +5,18 @@ import {
   type DiscoverySuggestion, type EdgeKind, type FileRow, type KbCard, type KbEntry,
   type KbPrefill, type ProjectRec, type Viewport,
 } from './api';
-import { CARD_H, CARD_W, frameOf, KB_CARD_H, KB_CARD_W } from '../core/projects';
+import { CARD_H, CARD_W, frameOf, KB_CARD_H, KB_CARD_W, type BoardSkin, type BoardEvidence } from '../core/projects';
 import { OWNER_LABEL } from '../core/knowledge';
 import { AiModal } from './Ai';
 import { BoardDiscoverPanel, BoardHarvestModal, BoardPerspectiveDialog } from './BoardAiModals';
+import { ClueDefs, ClueEdge, ClueEvidenceCard, ClueLegend } from './ClueBoard';
+import { clueAngle, clueCurve, clueNumber, cluePin, clueTape } from './clue-appearance';
+import { renderClueSnapshot } from './clue-snapshot';
 import { canDrop, DRAG_MIME, idsFromDrop, kbIdsFromDrop, setDragIds, setDragKb } from './dnd';
 import { Thumb } from './Grid';
+import { biText, useLocale } from './i18n';
 import { NoteEditor } from './Notes';
-import { PAPER } from './snapshot-colors';
+import { CLUE, PAPER } from './snapshot-colors';
 import { attempt, catColor, confirmDialog, Icon, Modal, openContextMenu, promptDialog, toast } from './ui';
 
 /**
@@ -89,7 +93,9 @@ function bbox(items: BoardItem[]) {
 export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect, onDeleted, highlightItem, kb }: {
   projectId: number; state: AppState; dataVersion: number; onChanged: () => void; onSelect: (fileId: number) => void; onDeleted: () => void; highlightItem?: string | null; kb?: BoardKb;
 }) {
+  const { locale } = useLocale();
   const [project, setProject] = useState<ProjectRec | null>(null);
+  const [skinBusy, setSkinBusy] = useState(false);
   const [tab, setTab] = useState<'canvas' | 'note' | 'files'>('canvas');
   const [exporting, setExporting] = useState(false);
   const [ai, setAi] = useState<null | 'ask' | 'summary'>(null);
@@ -125,6 +131,23 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
           <button className={tab === 'note' ? 'on' : ''} onClick={async () => { await boardApi.current?.flush(); setTab('note'); }} data-testid="ptab-note"><Icon name="note" size={14} /> 笔记</button>
           <button className={tab === 'files' ? 'on' : ''} onClick={async () => { await boardApi.current?.flush(); setTab('files'); }} data-testid="ptab-files"><Icon name="list" size={14} /> 文件清单（{project.fileCount}）</button>
         </div>
+        {tab === 'canvas' && (
+          <select className="input input-xs board-skin" data-testid="board-skin" value={project.boardSkin} disabled={skinBusy}
+            aria-label={biText('画布外观', 'Board appearance', locale)}
+            onChange={async (event) => {
+              const boardSkin = event.currentTarget.value as BoardSkin;
+              setSkinBusy(true);
+              try {
+                const updated = await attempt(() => api.updateProject(project.id, { boardSkin }));
+                if (updated) setProject((current) => current?.id === updated.id ? { ...current, boardSkin: updated.boardSkin } : current);
+              } finally {
+                setSkinBusy(false);
+              }
+            }}>
+            <option value="standard">{biText('标准画布', 'Standard canvas', locale)}</option>
+            <option value="clue">{biText('线索墙', 'Clue wall', locale)}</option>
+          </select>
+        )}
         <div className="spacer" />
         {state.ai.enabled && (
           <>
@@ -145,10 +168,10 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
           } },
         ])}>⋯</button>
       </div>
-      {tab === 'canvas' && <BoardCanvas key={project.id} projectId={project.id} state={state} dataVersion={dataVersion} onSelect={onSelect} onChanged={() => { void load(); onChanged(); }} apiRef={boardApi} highlightItem={highlightItem} kb={kb} />}
+      {tab === 'canvas' && <BoardCanvas key={project.id} projectId={project.id} skin={project.boardSkin} archived={archived} state={state} dataVersion={dataVersion} onSelect={onSelect} onChanged={() => { void load(); onChanged(); }} apiRef={boardApi} highlightItem={highlightItem} kb={kb} />}
       {tab === 'note' && <NoteEditor projectId={project.id} onSelect={onSelect} onChanged={() => { void load(); onChanged(); }} />}
       {tab === 'files' && <ProjectFiles projectId={project.id} state={state} onSelect={onSelect} />}
-      {exporting && <ExportModal project={project} onClose={() => setExporting(false)} snapshot={() => boardApi.current?.snapshot() ?? renderSnapshotFor(project.id)} />}
+      {exporting && <ExportModal project={project} onClose={() => setExporting(false)} snapshot={() => boardApi.current?.snapshot() ?? renderSnapshotFor(project)} />}
       {ai && (
         <AiModal
           title={ai === 'summary' ? `AI 总结项目「${project.name}」` : `问 AI · 项目「${project.name}」`}
@@ -172,12 +195,15 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
 
 // ================================================================================================ canvas
 
-function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRef, highlightItem, kb }: {
+function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, onChanged, apiRef, highlightItem, kb }: {
   projectId: number; state: AppState; dataVersion: number; onSelect: (id: number) => void; onChanged: () => void;
+  skin: BoardSkin; archived: boolean;
   apiRef: React.MutableRefObject<{ addNote: (text: string, color?: string) => void; snapshot: () => Promise<string | null>; flush: () => Promise<void> } | null>;
   highlightItem?: string | null; kb?: BoardKb;
 }) {
+  const clue = skin === 'clue';
   const [board, setBoard] = useState<Snap>({ items: [], edges: [] });
+  const [evidence, setEvidence] = useState<BoardData['evidence']>({});
   const [kbCards, setKbCards] = useState<Map<number, KbCard>>(new Map());
   const [kbDrawer, setKbDrawer] = useState(false);
   const [files, setFiles] = useState<Map<number, FileRow>>(new Map());
@@ -226,6 +252,7 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
     setFiles(new Map(b.files.map((f) => [f.id, f])));
     setFileState(b.fileState);
     setKbCards(new Map(b.kb.map((k) => [k.id, k])));
+    setEvidence(b.evidence);
     setBoard({ items: b.items, edges: b.edges });
   };
   const reload = async (keepView = true) => {
@@ -245,6 +272,12 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
     void reload(false);
   }, [projectId]);
   useEffect(() => {
+    if (!clue) return;
+    let active = true;
+    void api.getBoard(projectId).then((b) => { if (active) setEvidence(b.evidence); }).catch(() => {});
+    return () => { active = false; };
+  }, [projectId, clue]);
+  useEffect(() => {
     // Library changes (renames, files gone): refresh card info without touching the history.
     // Cards added from elsewhere (detail panel「加到项目」) show up too, as long as nothing here is waiting to be saved.
     if (dataVersion && loaded && saving === 'saved') {
@@ -253,7 +286,7 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
         // (a knowledge entry deleted elsewhere also changes the cards: the links are gone)
         const links = (list: BoardItem[]) => list.map((i) => `${i.id}:${i.kbId ?? ''}`).join(',');
         if (b.items.length !== boardRef.current.items.length || b.edges.length !== boardRef.current.edges.length || links(b.items) !== links(boardRef.current.items)) applyData(b);
-        else { setFiles(new Map(b.files.map((f) => [f.id, f]))); setFileState(b.fileState); setKbCards(new Map(b.kb.map((k) => [k.id, k]))); }
+        else { setFiles(new Map(b.files.map((f) => [f.id, f]))); setFileState(b.fileState); setKbCards(new Map(b.kb.map((k) => [k.id, k]))); if (clue) setEvidence(b.evidence); }
       });
     }
   }, [dataVersion]);
@@ -351,8 +384,11 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
     if (!el) return;
     if (!items.length) return setVp({ x: 60, y: 60, zoom: 1 });
     const b = bbox(items);
-    const zoom = Math.max(0.1, Math.min(1.25, Math.min((el.clientWidth - 80) / b.w, (el.clientHeight - 80) / b.h)));
-    setVp({ zoom, x: (el.clientWidth - b.w * zoom) / 2 - b.x * zoom, y: (el.clientHeight - b.h * zoom) / 2 - b.y * zoom });
+    const legend = clue ? el.querySelector<HTMLElement>('.clue-legend') : null;
+    const bottomInset = clue ? Math.max(76, (legend?.offsetHeight ?? 0) + 29) : 40;
+    const visibleHeight = el.clientHeight - bottomInset + 40;
+    const zoom = Math.max(0.1, Math.min(1.25, Math.min((el.clientWidth - 80) / b.w, (visibleHeight - 80) / b.h)));
+    setVp({ zoom, x: (el.clientWidth - b.w * zoom) / 2 - b.x * zoom, y: (visibleHeight - b.h * zoom) / 2 - b.y * zoom });
   };
   const centerOn = (it: BoardItem) => {
     const el = wrap.current;
@@ -846,7 +882,11 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
       setEditing(null);
       setTimeout(() => centerOn(it), 0);
     },
-    snapshot: () => renderSnapshot(boardRef.current, files),
+    snapshot: async () => {
+      if (!clue) return renderSnapshot(boardRef.current, files);
+      const b = await api.getBoard(projectId);
+      return renderClueSnapshot(boardRef.current, files, b.kb, b.evidence, archived);
+    },
     flush,
   };
 
@@ -855,6 +895,11 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
   const byId = new Map(items.map((i) => [i.id, i]));
   const framesList = useMemo(() => items.filter((i) => i.type === 'frame'), [items]);
   const ordered = [...items].sort((a, b) => (a.type === 'frame' ? 0 : 1) - (b.type === 'frame' ? 0 : 1) || a.z - b.z);
+  const numbers = useMemo(() => {
+    const evidenceIds = items.filter((i) => i.type === 'file' || i.type === 'knowledge').map((i) => i.id).sort();
+    const frameIds = items.filter((i) => i.type === 'frame').map((i) => i.id).sort();
+    return new Map([...evidenceIds.map((id, n) => [id, n + 1] as const), ...frameIds.map((id, n) => [id, n + 1] as const)]);
+  }, [items]);
   const selItems = items.filter((i) => sel.has(i.id));
   const selNonFrame = selItems.filter((i) => i.type !== 'frame');
   const edge = board.edges.find((e) => e.id === selEdge) ?? null;
@@ -1154,77 +1199,99 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
     ]);
   };
 
+  const toolButtons = ([
+    ['select', 'pointer', '选择（V）', 'Select (V)', '选择', 'Select'],
+    ['hand', 'hand', '拖动画面（H，或按住空格）', 'Pan (H or hold Space)', '平移', 'Pan'],
+    ['note', 'note', '便签（N）', 'Note (N)', '便签', 'Note'],
+    ['text', 'text', '文字（T）', 'Text (T)', '文字', 'Text'],
+    ['frame', 'frame', '框 / 分组（F）', 'Frame (F)', '案卷', 'Frame'],
+    ['link', 'link', '连线（L）：从一张卡片拖到另一张', 'Link (L): drag between cards', '连线', 'Link'],
+  ] as const).map(([t, icon, zh, en, compactZh, compactEn]) => {
+    const title = clue ? biText(zh, en) : zh;
+    return <button key={t} className={`pb-tool ${tool === t ? 'on' : ''}`} title={title} aria-label={title}
+      aria-pressed={tool === t} onClick={() => setTool(t)} data-testid={`tool-${t}`}><Icon name={icon} size={16} />{clue && <span>{biText(compactZh, compactEn)}</span>}</button>;
+  });
+  const viewButtons = <>
+    <button className="pb-tool" title={clue ? biText('撤销（Ctrl+Z）', 'Undo (Ctrl+Z)') : '撤销（Ctrl+Z）'} onClick={undo} data-testid="board-undo"><Icon name="undoArrow" size={16} /></button>
+    <button className="pb-tool" title={clue ? biText('重做（Ctrl+Y）', 'Redo (Ctrl+Y)') : '重做（Ctrl+Y）'} onClick={redo} data-testid="board-redo"><Icon name="redo" size={16} /></button>
+    <span className="pb-sep" />
+    <button className="pb-tool" title={clue ? biText('缩小', 'Zoom out') : '缩小'} onClick={() => zoomAt(1 / 1.2)}><Icon name="zoomOut" size={16} /></button>
+    <span className="pb-zoom" data-testid="board-zoom">{Math.round(vp.zoom * 100)}%</span>
+    <button className="pb-tool" title={clue ? biText('放大', 'Zoom in') : '放大'} onClick={() => zoomAt(1.2)}><Icon name="zoomIn" size={16} /></button>
+    <button className="pb-tool" title={clue ? biText('适应画面（0）', 'Fit board (0)') : '适应画面（0）'} onClick={() => fit()} data-testid="board-fit"><Icon name="fit" size={16} /></button>
+  </>;
   return (
     <div className="pb-wrap">
-      <div className="pb-toolbar" data-testid="board-toolbar">
-        {([['select', 'pointer', '选择（V）'], ['hand', 'hand', '拖动画面（H，或按住空格）'], ['note', 'note', '便签（N）'], ['text', 'text', '文字（T）'], ['frame', 'frame', '框 / 分组（F）'], ['link', 'link', '连线（L）：从一张卡片拖到另一张']] as [Tool, string, string][]).map(([t, icon, title]) => (
-          <button key={t} className={`pb-tool ${tool === t ? 'on' : ''}`} title={title} onClick={() => setTool(t)} data-testid={`tool-${t}`}><Icon name={icon} size={16} /></button>
-        ))}
-        <div className="pb-edge-modes" title="选择连线模式后再拖卡片连线">
+      <div className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-testid="board-toolbar">
+        {!clue && toolButtons}
+        <div className="pb-edge-modes" title={clue ? biText('选择连线类型后拖动卡片', 'Choose a thread type, then drag between cards') : '选择连线模式后再拖卡片连线'}>
           <button
             className={`pb-mode-pill ${edgeMode === 'normal' ? 'on' : ''}`}
             onClick={() => setEdgeMode('normal')}
             data-testid="edge-mode-normal"
           >
-            普通连线
+            {clue ? biText('普通', 'Normal') : '普通连线'}
           </button>
           <button
             className={`pb-mode-pill is-relation ${edgeMode === 'relation' ? 'on' : ''}`}
             onClick={() => { setEdgeMode('relation'); setTool('link'); }}
             data-testid="edge-mode-relation"
           >
-            青蓝·两两关联
+            {clue ? biText('关联', 'Relation') : '青蓝·两两关联'}
           </button>
           <button
             className={`pb-mode-pill is-synthesis ${edgeMode === 'synthesis' ? 'on' : ''}`}
             onClick={() => { setEdgeMode('synthesis'); setTool('link'); }}
             data-testid="edge-mode-synthesis"
           >
-            金橙·多点综合
+            {clue ? biText('综合', 'Synthesis') : '金橙·多点综合'}
           </button>
         </div>
         <span className="pb-sep" />
-        <button className="pb-tool" title="撤销（Ctrl+Z）" onClick={undo} data-testid="board-undo"><Icon name="undoArrow" size={16} /></button>
-        <button className="pb-tool" title="重做（Ctrl+Y）" onClick={redo} data-testid="board-redo"><Icon name="redo" size={16} /></button>
+        {!clue && <>{viewButtons}<span className="pb-sep" /></>}
+        <button className={`btn btn-sm ${drawer ? 'btn-on' : clue ? 'btn-primary' : ''}`} onClick={() => { setDrawer(!drawer); setKbDrawer(false); setDiscoverOpen(false); }} data-testid="board-add-files"><Icon name="plus" size={14} /> {clue ? biText('添加文件', 'Add files') : '添加文件'}</button>
+        {kb && <button className={`btn btn-sm ${kbDrawer ? 'btn-on' : ''}`} onClick={() => { setKbDrawer(!kbDrawer); setDrawer(false); setDiscoverOpen(false); }} data-testid="board-add-kb" title={clue ? biText('把知识条目放到线索墙上', 'Pin a knowledge entry') : '把知识库里的条目放到画布上'}><Icon name="book" size={14} /> {clue ? biText('添加知识', 'Add knowledge') : '添加知识'}</button>}
         <span className="pb-sep" />
-        <button className="pb-tool" title="缩小" onClick={() => zoomAt(1 / 1.2)}><Icon name="zoomOut" size={16} /></button>
-        <span className="pb-zoom" data-testid="board-zoom">{Math.round(vp.zoom * 100)}%</span>
-        <button className="pb-tool" title="放大" onClick={() => zoomAt(1.2)}><Icon name="zoomIn" size={16} /></button>
-        <button className="pb-tool" title="适应画面（0）" onClick={() => fit()} data-testid="board-fit"><Icon name="fit" size={16} /></button>
-        <span className="pb-sep" />
-        <button className={`btn btn-sm ${drawer ? 'btn-on' : ''}`} onClick={() => { setDrawer(!drawer); setKbDrawer(false); setDiscoverOpen(false); }} data-testid="board-add-files"><Icon name="plus" size={14} /> 添加文件</button>
-        {kb && <button className={`btn btn-sm ${kbDrawer ? 'btn-on' : ''}`} onClick={() => { setKbDrawer(!kbDrawer); setDrawer(false); setDiscoverOpen(false); }} data-testid="board-add-kb" title="把知识库里的条目放到画布上"><Icon name="book" size={14} /> 添加知识</button>}
-        <span className="pb-sep" />
-        <button className="btn btn-sm" onClick={() => setHarvestModal({ scopeKind: 'board' })} data-testid="board-harvest-open" title="从看板自动梳理提炼知识条目并检查重复与冲突">
-          <Icon name="book" size={14} /> 摘取知识整合
+        <button className="btn btn-sm" onClick={() => setHarvestModal({ scopeKind: 'board' })} data-testid="board-harvest-open" title={clue ? biText('从墙上摘取知识并检查重复和冲突', 'Extract knowledge and check for duplicates or conflicts') : '从看板自动梳理提炼知识条目并检查重复与冲突'}>
+          <Icon name="book" size={14} /> {clue ? biText('摘取知识', 'Extract knowledge') : '摘取知识整合'}
         </button>
-        <button className={`btn btn-sm ${discoverOpen ? 'btn-on' : ''}`} onClick={() => (discoverOpen ? setDiscoverOpen(false) : openDiscover())} data-testid="board-discover-open" title="让 AI 在画布卡片中发现未连线的潜在关联与综合簇">
-          <Icon name="ai" size={14} /> 发现隐藏关联
+        <button className={`btn btn-sm ${discoverOpen ? 'btn-on' : ''}`} onClick={() => (discoverOpen ? setDiscoverOpen(false) : openDiscover())} data-testid="board-discover-open" title={clue ? biText('发现卡片间的潜在关联', 'Find potential links between cards') : '让 AI 在画布卡片中发现未连线的潜在关联与综合簇'}>
+          <Icon name="ai" size={14} /> {clue ? biText('发现关联', 'Discover links') : '发现隐藏关联'}
         </button>
         <span className="pb-sep" />
-        <div className="pb-edge-filters">
+        {clue ? <select className="input input-xs clue-filter" aria-label={biText('筛选连线', 'Filter threads')}
+          value={edgeFilter} onChange={(e) => setEdgeFilter(e.currentTarget.value as typeof edgeFilter)}>
+          <option value="all">{biText('全部连线', 'All threads')}</option>
+          <option value="relation">{biText('仅关联线', 'Relations only')}</option>
+          <option value="synthesis">{biText('仅综合线', 'Synthesis only')}</option>
+        </select> : <div className="pb-edge-filters">
           <button className={`pb-filter-pill ${edgeFilter === 'all' ? 'on' : ''}`} onClick={() => setEdgeFilter('all')} data-testid="edge-filter-all">全部连线</button>
           <button className={`pb-filter-pill is-relation ${edgeFilter === 'relation' ? 'on' : ''}`} onClick={() => setEdgeFilter('relation')} data-testid="edge-filter-relation">仅关联线</button>
           <button className={`pb-filter-pill is-synthesis ${edgeFilter === 'synthesis' ? 'on' : ''}`} onClick={() => setEdgeFilter('synthesis')} data-testid="edge-filter-synthesis">仅综合线</button>
-        </div>
+        </div>}
         <button
           className={`btn btn-sm ${focusChain ? 'btn-on' : ''}`}
           onClick={() => setFocusChain(!focusChain)}
           data-testid="board-focus-chain"
-          title="开启后，选中任意卡片或连线只高亮其上下游链路，其余虚化"
+          title={clue ? biText('聚焦相连的卡片与线', 'Focus connected cards and threads') : '开启后，选中任意卡片或连线只高亮其上下游链路，其余虚化'}
         >
-          <Icon name="eye" size={14} /> 链路聚焦
+          <Icon name="eye" size={14} /> {clue ? biText('链路聚焦', 'Focus links') : '链路聚焦'}
         </button>
         <span className="spacer" />
         <span className="muted small" data-testid="board-status">
-          {counts.files - counts.dangling} 个文件{counts.dangling ? <span className="warn-text"> · 另有 {counts.dangling} 张卡片的文件已不在文枢</span> : null}{counts.kb ? ` · ${counts.kb} 张知识卡` : ''} · {board.edges.length} 条连线 ·{' '}
-          {saving === 'saved' ? '已自动保存' : saving === 'error' ? <span className="warn-text">保存失败</span> : '保存中…'}
+          {clue ? <>
+            {biText(`${items.length} 张卡片 · ${board.edges.length} 根线`, `${items.length} cards · ${board.edges.length} threads`)} ·{' '}
+            <span aria-live="polite" className={saving === 'error' ? 'warn-text' : ''}>{saving === 'saved' ? biText('已保存', 'Saved') : saving === 'error' ? biText('保存失败', 'Save failed') : biText('保存中…', 'Saving…')}</span>
+          </> : <>
+            {counts.files - counts.dangling} 个文件{counts.dangling ? <span className="warn-text"> · 另有 {counts.dangling} 张卡片的文件已不在文枢</span> : null}{counts.kb ? ` · ${counts.kb} 张知识卡` : ''} · {board.edges.length} 条连线 ·{' '}
+            {saving === 'saved' ? '已自动保存' : saving === 'error' ? <span className="warn-text">保存失败</span> : '保存中…'}
+          </>}
         </span>
       </div>
 
       <div
         ref={wrap}
-        className={`pb-canvas tool-${tool} edge-mode-${edgeMode} ${dropHot ? 'drop-hot' : ''}`}
+        className={`pb-canvas ${clue ? 'pb-board skin-clue ' : ''}tool-${tool} edge-mode-${edgeMode} ${dropHot ? 'drop-hot' : ''}`}
         onMouseDown={onBgDown}
         onDragOver={(e) => {
           if (!canDrop(e)) return;
@@ -1333,22 +1400,51 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
         )}
 
         <div className="pb-world" style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
-          <svg className="pb-edges" width="1" height="1" overflow="visible">
+          <svg className="pb-edges" width="1" height="1" overflow="visible"
+            onMouseDown={clue ? (ev) => {
+              const id = (ev.target as Element).closest('[data-clue-edge]')?.getAttribute('data-clue-edge');
+              if (!id) return;
+              ev.stopPropagation();
+              setSelEdge(id);
+              setSel(new Set());
+            } : undefined}
+            onDoubleClick={clue ? async (ev) => {
+              const id = (ev.target as Element).closest('[data-clue-edge]')?.getAttribute('data-clue-edge');
+              const e = boardRef.current.edges.find((x) => x.id === id);
+              if (!e) return;
+              ev.stopPropagation();
+              const l = await promptDialog(biText('连线上的文字', 'Thread label'), biText('例如：依据、改版、发给客户', 'For example: evidence or revision'), e.label);
+              if (l !== null) commit({ ...boardRef.current, edges: boardRef.current.edges.map((x) => x.id === id ? { ...x, label: l } : x) });
+            } : undefined}
+            onClick={clue ? (ev) => {
+              const target = ev.target as Element;
+              if (!target.closest('[data-clue-analyze]')) return;
+              const id = target.closest('[data-clue-edge]')?.getAttribute('data-clue-edge');
+              const e = boardRef.current.edges.find((x) => x.id === id);
+              if (e) {
+                ev.stopPropagation();
+                openPairDialog(byId.get(e.from)!, byId.get(e.to)!, e.id);
+              }
+            } : undefined}
+          >
             <defs>
               <marker id="pb-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style={{ fill: 'var(--pb-arrow)' }} /></marker>
               <marker id="pb-arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style={{ fill: 'var(--pb-arrow-on)' }} /></marker>
               <marker id="pb-arrow-relation" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style={{ fill: 'var(--edge-relation)' }} /></marker>
               <marker id="pb-arrow-synthesis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style={{ fill: 'var(--edge-synthesis)' }} /></marker>
+              {clue && <ClueDefs />}
             </defs>
             {visibleEdges.map((e) => {
               const a = byId.get(e.from);
               const b = byId.get(e.to);
               if (!a || !b) return null;
               const kind: EdgeKind = e.kind ?? 'normal';
-              const p1 = edgePoint(a, center(b));
-              const p2 = edgePoint(b, center(a));
               const on = e.id === selEdge;
               const dimmed = !!focusActiveIds && !(focusActiveIds.has(e.from) && focusActiveIds.has(e.to)) && !on;
+              const showInlineAnalyze = kind === 'relation' && !e.meta?.cardId && a.type !== 'frame' && b.type !== 'frame';
+              if (clue) return <ClueEdge key={e.id} edge={e} from={a} to={b} selected={on} dimmed={dimmed} analyze={showInlineAnalyze} />;
+              const p1 = edgePoint(a, center(b));
+              const p2 = edgePoint(b, center(a));
               const mk = on
                 ? 'url(#pb-arrow-sel)'
                 : kind === 'relation'
@@ -1359,7 +1455,6 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
               const mx = (p1.x + p2.x) / 2;
               const my = (p1.y + p2.y) / 2;
               const dPath = kind === 'synthesis' ? synthPath(p1, p2) : null;
-              const showInlineAnalyze = kind === 'relation' && !e.meta?.cardId && a.type !== 'frame' && b.type !== 'frame';
               return (
                 <g
                   key={e.id}
@@ -1404,13 +1499,15 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
               const srcs = s.sourceItemIds.map((id) => byId.get(id)).filter((x): x is BoardItem => !!x);
               if (srcs.length < 2) return null;
               if (s.kind === 'relation') {
+                const curve = clue ? clueCurve(cluePin(srcs[0]), cluePin(srcs[1]), s.id) : null;
                 const p1 = edgePoint(srcs[0], center(srcs[1]));
                 const p2 = edgePoint(srcs[1], center(srcs[0]));
-                const mx = (p1.x + p2.x) / 2;
-                const my = (p1.y + p2.y) / 2;
+                const mx = curve?.label.x ?? (p1.x + p2.x) / 2;
+                const my = curve?.label.y ?? (p1.y + p2.y) / 2;
                 return (
                   <g key={s.id} className="pb-edge-suggested is-relation" data-testid="suggested-edge" data-discover-kind="relation">
-                    <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} className="pb-edge-line suggested" markerEnd="url(#pb-arrow-relation)" />
+                    {curve ? <path d={curve.d} className="clue-string clue-pending" markerEnd="url(#clue-arrow-pending)" />
+                      : <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} className="pb-edge-line suggested" markerEnd="url(#pb-arrow-relation)" />}
                     <foreignObject x={mx - 120} y={my - 16} width="240" height="32" style={{ overflow: 'visible' }}>
                       <div className="pb-suggest-pill is-relation" onMouseDown={(ev) => ev.stopPropagation()}>
                         <span>{s.relationType || '发现关联'}</span>
@@ -1426,6 +1523,7 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
               return (
                 <g key={s.id} className="pb-edge-suggested is-synthesis" data-testid="suggested-edge" data-discover-kind="synthesis">
                   {srcs.map((src) => {
+                    if (clue) return <path key={src.id} d={clueCurve(cluePin(src), { x: cx, y: cy }).d} className="clue-string clue-pending" />;
                     const p1 = edgePoint(src, { x: cx, y: cy });
                     return <path key={src.id} d={synthPath(p1, { x: cx, y: cy })} className="pb-edge-line suggested" />;
                   })}
@@ -1441,6 +1539,7 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
             })}
             {linkDraft && byId.get(linkDraft.from) && (() => {
               const a = byId.get(linkDraft.from)!;
+              if (clue) return <path d={clueCurve(cluePin(a), linkDraft).d} className="clue-string clue-draft" />;
               const p = edgePoint(a, linkDraft);
               const mk = edgeMode === 'relation' ? 'url(#pb-arrow-relation)' : edgeMode === 'synthesis' ? 'url(#pb-arrow-synthesis)' : 'url(#pb-arrow-sel)';
               return <line x1={p.x} y1={p.y} x2={linkDraft.x} y2={linkDraft.y} className={`pb-edge-line draft mode-${edgeMode}`} markerEnd={mk} />;
@@ -1453,6 +1552,11 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
               file={it.fileId !== null ? files.get(it.fileId) : undefined}
               fstate={it.fileId !== null ? fileState[it.fileId] : undefined}
               kbCard={linked(it)}
+              clue={clue}
+              clueNumberValue={numbers.get(it.id)}
+              clueArchived={archived}
+              clueEvidence={it.fileId === null ? undefined : evidence[it.fileId]}
+              onOpenSource={it.fileId === null ? undefined : () => onSelect(it.fileId!)}
               selected={sel.has(it.id)}
               single={single?.id === it.id}
               editing={editing === it.id}
@@ -1480,6 +1584,17 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
             />
           ))}
         </div>
+        {clue && <>
+          <ClueLegend />
+          <div className="clue-tools" role="toolbar" aria-label={biText('线索墙工具', 'Clue wall tools')}
+            onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+            {toolButtons}
+          </div>
+          <div className="clue-view-tools" role="toolbar" aria-label={biText('视图与历史', 'View and history')}
+            onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+            {viewButtons}
+          </div>
+        </>}
         {box && (
           <div className="pb-box" style={{
             left: Math.min(box.x1, box.x2) * vp.zoom + vp.x, top: Math.min(box.y1, box.y2) * vp.zoom + vp.y,
@@ -1488,9 +1603,15 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
         )}
         {loaded && !items.length && (
           <div className="pb-empty">
-            <div className="empty-logo"><Icon name="board" size={30} /></div>
-            <h3>把这个项目的材料放到画布上</h3>
-            <p>点上面的「添加文件」，或从素材库把文件拖到这里；也可以从文件详情、右键菜单「加到项目」。<br />卡片只是引用原文件，不会复制或移动文件。按 N 加便签，F 加框，L 连线。</p>
+            {clue ? <>
+              <div className="clue-empty-art" aria-hidden="true"><Icon name="board" size={34} /></div>
+              <h3>{biText('把项目资料钉上线索墙', 'Pin project files to the clue wall')}</h3>
+              <p>{biText('把素材库里的文件拖到这里，或点「添加文件」。按 N 写便签，按 L 连线。', 'Drag files here from the library or select Add files. Press N for a note or L to connect cards.')}</p>
+            </> : <>
+              <div className="empty-logo"><Icon name="board" size={30} /></div>
+              <h3>把这个项目的材料放到画布上</h3>
+              <p>点上面的「添加文件」，或从素材库把文件拖到这里；也可以从文件详情、右键菜单「加到项目」。<br />卡片只是引用原文件，不会复制或移动文件。按 N 加便签，F 加框，L 连线。</p>
+            </>}
           </div>
         )}
         {drawer && <LibraryDrawer state={state} onClose={() => setDrawer(false)} onAdd={(ids) => addFiles(ids, viewCenter())} onSelect={onSelect} />}
@@ -1541,15 +1662,18 @@ function BoardCanvas({ projectId, state, dataVersion, onSelect, onChanged, apiRe
 
 function BoardItemView({
   it, file, fstate, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
+  clue, clueNumberValue, clueArchived, clueEvidence, onOpenSource,
   onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
   it: BoardItem; file?: FileRow; fstate?: string; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
+  clue: boolean; clueNumberValue?: number; clueArchived: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
   onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
   onMenu: (e: React.MouseEvent) => void;
 }) {
+  const { locale } = useLocale();
   const [draft, setDraft] = useState(it.text);
   useEffect(() => setDraft(it.text), [it.text, editing]);
   // Editing can also end by clicking elsewhere on the canvas, which unmounts the editor without a blur event:
@@ -1571,8 +1695,13 @@ function BoardItemView({
     if (!collapsed) style.minHeight = it.h;
   } else {
     style.height = it.h;
-    if (it.type === 'note') style.background = NOTE_COLORS[it.color] ?? NOTE_COLORS.yellow;
-    if (it.type === 'frame') style.background = FRAME_COLORS[it.color] ?? FRAME_COLORS.gray;
+    if (it.type === 'note') style.background = clue ? (CLUE.note[it.color] ?? CLUE.note.yellow) : (NOTE_COLORS[it.color] ?? NOTE_COLORS.yellow);
+    if (it.type === 'frame' && !clue) style.background = FRAME_COLORS[it.color] ?? FRAME_COLORS.gray;
+  }
+  if (clue) {
+    const angle = `${clueAngle(it.id)}deg`;
+    if (it.type === 'frame') Object.assign(style, { '--clue-frame-angle': angle });
+    else style.transform = `rotate(${angle})`;
   }
 
   const stop = (e: React.MouseEvent) => e.stopPropagation();
@@ -1699,6 +1828,11 @@ function BoardItemView({
         </div>
       </div>
     );
+  } else if (clue && (it.type === 'file' || it.type === 'knowledge')) {
+    body = <ClueEvidenceCard item={it} file={file} kb={it.type === 'knowledge' ? kbCard : undefined}
+      number={clueNumberValue ?? 1} evidence={clueEvidence} state={fstate} onOpen={onOpenSource}>
+      {file?.thumb === 'ok' && <div className="clue-thumb"><img src={thumbUrl(file.id, file.mtime)} alt="" draggable={false} loading="lazy" /></div>}
+    </ClueEvidenceCard>;
   } else if (it.type === 'file') {
     const dangling = !file;
     body = (
@@ -1740,9 +1874,15 @@ function BoardItemView({
       </div>
     );
   } else if (it.type === 'frame') {
-    body = <div className="pb-frame-title" onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}>{editing ? <input className="input input-xs" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => onText(draft)} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && (e.target as HTMLInputElement).blur()} onMouseDown={stop} /> : it.text || '分组'}</div>;
+    body = <>
+      {clue && <div className="clue-case-head">
+        <span>{biText('案卷', 'Case file', locale)} {clueNumber(clueNumberValue ?? 1)}</span>
+        <b>{clueArchived ? biText('已归档', 'Archived', locale) : biText('侦办中', 'Open', locale)}</b>
+      </div>}
+      <div className="pb-frame-title" onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}>{editing ? <input className="input input-xs" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => onText(draft)} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && (e.target as HTMLInputElement).blur()} onMouseDown={stop} /> : it.text || (clue ? biText('分组', 'Group', locale) : '分组')}</div>
+    </>;
   } else {
-    body = editing ? editor : <div className={`pb-text-body ${it.type === 'text' ? 'label' : ''}`}>{it.text || <span className="muted">{it.type === 'note' ? '双击写点什么' : '双击编辑'}</span>}</div>;
+    body = editing ? editor : <div className={`pb-text-body ${it.type === 'text' ? 'label' : ''}`} title={clue ? it.text : undefined}>{it.text || <span className="muted">{it.type === 'note' ? (clue ? biText('双击写便签', 'Double-click to add a note', locale) : '双击写点什么') : (clue ? biText('双击编辑', 'Double-click to edit', locale) : '双击编辑')}</span>}</div>;
   }
 
   return (
@@ -1750,13 +1890,16 @@ function BoardItemView({
       className={`pb-item pb-${it.type} ${derivedKind ? `pb-derived is-${derivedKind}` : ''} ${selected ? 'sel' : ''} ${dimmed ? 'dimmed' : ''} ${stale ? 'is-stale' : ''} ${collapsed ? 'is-collapsed' : ''} ${it.color === 'ai' && !derivedKind ? 'ai' : ''}`}
       style={style}
       data-item={it.id}
+      data-clue-tape={clue && it.type === 'note' && !derivedKind ? clueTape(it.id) : undefined}
       data-testid={`board-item-${it.type}`}
       data-derived-kind={derivedKind ?? undefined}
       onMouseDown={onDown}
       onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
       onContextMenu={(e) => { e.stopPropagation(); onMenu(e); }}
     >
-      {body}
+      {clue && it.type === 'frame'
+        ? <div className="clue-frame-face"><span aria-hidden="true" className="clue-pin" />{body}</div>
+        : <>{clue && <span aria-hidden="true" className="clue-pin" />}{body}</>}
       {kbCard && it.type !== 'knowledge' && !derivedKind && <span className="pb-kbmark" title={`已在知识库：${kbCard.question}`} data-testid="card-kb-mark"><Icon name="book" size={11} /> 知识</span>}
       {single && !editing && (
         <>
@@ -1960,9 +2103,10 @@ function ExportModal({ project, onClose, snapshot }: { project: ProjectRec; onCl
   );
 }
 
-async function renderSnapshotFor(projectId: number) {
-  const b = await api.getBoard(projectId);
-  return renderSnapshot(b, new Map(b.files.map((f) => [f.id, f])));
+async function renderSnapshotFor(project: ProjectRec) {
+  const b = await api.getBoard(project.id);
+  const files = new Map(b.files.map((f) => [f.id, f]));
+  return b.boardSkin === 'clue' ? renderClueSnapshot(b, files, b.kb, b.evidence, project.status === 'archived') : renderSnapshot(b, files);
 }
 
 /** PNG of the whole canvas (drawn with a 2D canvas: frames, lines, notes, labels and file cards with thumbnails). */

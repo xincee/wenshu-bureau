@@ -365,6 +365,9 @@ button.chip { cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; flex: none; min-width: 196px; }
 .hz-telemetry { display: none; }
 .logo { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, var(--brand-a), var(--brand-b)); color: var(--on-brand); font-size: 16px; }
+.brand-mark { position: relative; width: 72%; height: 72%; display: inline-grid; place-items: center; }
+.brand-mark img { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.brand-mark.ready { background: currentColor; mask: url("theme/logo.svg") center / contain no-repeat; }
 .search { flex: 1; max-width: 720px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; background: var(--search-bg); border: 1px solid transparent; border-radius: 8px; color: var(--muted); }
 .search:focus-within { background: var(--control-bg); border-color: var(--primary); box-shadow: 0 0 0 3px var(--focus-ring); }
 .search input { flex: 1; border: 0; background: transparent; outline: none; color: var(--text); height: 100%; }
@@ -894,6 +897,11 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .project-tabs { border-bottom: 0; align-self: flex-end; }
 .project-tabs button { display: inline-flex; align-items: center; gap: 5px; }
 .project-head > .btn, .project-head > .icon-btn { margin-bottom: 8px; }
+.project-head > .board-skin { width: auto; max-width: 145px; margin-bottom: 8px; flex: none; }
+.pb-toolbar.clue-controls { gap: 7px; padding: 8px 14px; min-height: 44px; }
+.clue-controls .pb-sep { margin: 0 1px; }
+.clue-controls .clue-filter { width: auto; flex: none; }
+.clue-controls [data-testid="board-status"] { font-variant-numeric: tabular-nums; }
 
 .pb-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
 .pb-toolbar, .pb-selbar { display: flex; align-items: center; gap: 4px; padding: 6px 12px; background: var(--bar-bg); border-bottom: 1px solid var(--line); flex: none; }

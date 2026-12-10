@@ -478,6 +478,7 @@ async function createWindow(theme: ThemeId, locale: Locale = 'zh', showOnReady =
     minWidth: 1100,
     minHeight: 680,
     title: locale === 'en' ? 'Bureau · Local Asset & Admin Workspace' : '文枢 · Bureau',
+    icon: path.join(__dirname, 'icon.png'),
     backgroundColor: THEME_WINDOW_BG[theme],
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },

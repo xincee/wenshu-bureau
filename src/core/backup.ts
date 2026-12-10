@@ -7,7 +7,7 @@ export interface BackupFile {
   version: 1;
   createdAt: number;
   app: string;
-  /** SQLite database (index, tags, fields, versions, smart folders, settings, organize logs), base64. */
+  /** Complete SQLite database, including projects, their boards and their board appearance, as base64. */
   db: string;
 }
 

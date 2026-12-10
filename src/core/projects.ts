@@ -18,6 +18,12 @@ import type { FileRow, Store } from './store';
 export type ItemType = 'file' | 'note' | 'text' | 'frame' | 'knowledge';
 export type Arrow = 'end' | 'both' | 'none';
 export type EdgeKind = 'normal' | 'relation' | 'synthesis';
+export type BoardSkin = 'standard' | 'clue';
+
+export interface BoardEvidence {
+  snippet: string;
+  line: number;
+}
 
 export const RELATION_TYPES = ['因果', '对比差异', '互补组合', '矛盾冲突', '前置条件', '可迁移复用'] as const;
 export type RelationType = (typeof RELATION_TYPES)[number];
@@ -106,6 +112,7 @@ export interface Viewport {
 
 export interface Board {
   projectId: number;
+  boardSkin: BoardSkin;
   items: BoardItem[];
   edges: BoardEdge[];
   viewport: Viewport | null;
@@ -120,6 +127,7 @@ export interface ProjectRec {
   name: string;
   description: string;
   status: 'active' | 'archived';
+  boardSkin: BoardSkin;
   color: string;
   createdAt: number;
   updatedAt: number;
@@ -129,6 +137,8 @@ export interface ProjectRec {
   itemCount: number;
   noteUpdatedAt: number | null;
 }
+
+export type ProjectPatch = Partial<Pick<ProjectRec, 'name' | 'description' | 'color' | 'boardSkin'>>;
 
 type Row = Record<string, SqlValue>;
 
@@ -143,6 +153,7 @@ export const KB_CARD_H = 150;
 function mapProject(r: Row): ProjectRec {
   return {
     id: Number(r.id), name: String(r.name), description: String(r.description ?? ''), status: r.status === 'archived' ? 'archived' : 'active',
+    boardSkin: r.board_skin === 'clue' ? 'clue' : 'standard',
     color: String(r.color ?? ''), createdAt: Number(r.created_at ?? 0), updatedAt: Number(r.updated_at ?? 0),
     archivedAt: r.archived_at === null || r.archived_at === undefined ? null : Number(r.archived_at),
     fileCount: Number(r.file_count ?? 0), itemCount: Number(r.item_count ?? 0), noteUpdatedAt: r.note_at === null || r.note_at === undefined ? null : Number(r.note_at),
@@ -184,9 +195,10 @@ export function createProject(store: Store, name: string, description = ''): Pro
   return getProject(store, id)!;
 }
 
-export function updateProject(store: Store, id: number, patch: { name?: string; description?: string; color?: string }): ProjectRec {
+export function updateProject(store: Store, id: number, patch: ProjectPatch): ProjectRec {
   const p = getProject(store, id);
   if (!p) throw new Error('项目不存在');
+  if (patch.boardSkin !== undefined && patch.boardSkin !== 'standard' && patch.boardSkin !== 'clue') throw new Error('Invalid board appearance');
   if (patch.name !== undefined) {
     const n = cleanName(patch.name);
     if (p.status !== 'archived') assertUnique(store, n, id);
@@ -194,7 +206,10 @@ export function updateProject(store: Store, id: number, patch: { name?: string; 
   }
   if (patch.description !== undefined) store.run('UPDATE projects SET description = ? WHERE id = ?', [patch.description.trim(), id]);
   if (patch.color !== undefined) store.run('UPDATE projects SET color = ? WHERE id = ?', [patch.color, id]);
-  store.run('UPDATE projects SET updated_at = ? WHERE id = ?', [Date.now(), id]);
+  if (patch.boardSkin !== undefined) store.run('UPDATE projects SET board_skin = ? WHERE id = ?', [patch.boardSkin, id]);
+  if (patch.boardSkin === undefined || patch.name !== undefined || patch.description !== undefined || patch.color !== undefined) {
+    store.run('UPDATE projects SET updated_at = ? WHERE id = ?', [Date.now(), id]);
+  }
   return getProject(store, id)!;
 }
 
@@ -297,7 +312,7 @@ export function kbCard(store: Store, id: number): KbCard | null {
 }
 
 export function getBoard(store: Store, projectId: number): Board {
-  const p = store.get<Row>('SELECT viewport FROM projects WHERE id = ?', [projectId]);
+  const p = store.get<Row>('SELECT viewport, board_skin FROM projects WHERE id = ?', [projectId]);
   if (!p) throw new Error('项目不存在');
   // A dangling card whose file is back in the index at the same path (re-added after removing a folder) is re-linked.
   for (const r of store.all<Row>("SELECT i.id, f.id AS fid FROM project_items i JOIN files f ON f.path = i.file_path WHERE i.project_id = ? AND i.type = 'file' AND i.file_id IS NULL AND i.file_path <> ''", [projectId])) {
@@ -347,7 +362,14 @@ export function getBoard(store: Store, projectId: number): Board {
   } catch {
     viewport = null;
   }
-  return { projectId, items, edges, viewport, files, kb };
+  return { projectId, boardSkin: p.board_skin === 'clue' ? 'clue' : 'standard', items, edges, viewport, files, kb };
+}
+
+/** Short, literal excerpt from the locally indexed text. Older indexes only contain line breaks. */
+export function boardEvidence(text: string): BoardEvidence | null {
+  const first = /\S[^\r\n]*/.exec(text);
+  if (!first) return null;
+  return { snippet: first[0].trimEnd().slice(0, 160), line: text.slice(0, first.index).split('\n').length };
 }
 
 const num = (v: unknown, def: number, min = -1e7, max = 1e7) => {

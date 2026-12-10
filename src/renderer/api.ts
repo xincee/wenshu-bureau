@@ -10,7 +10,7 @@ import type { KbEntry, KbEntryInput, KbFilter, KbCounts, KbSource, KbSourceInput
 import {
   BOARD_PERSPECTIVES, RELATION_TYPES, computeSourceHash, isDerivedCardStale,
   type Board, type BoardItem, type BoardEdge, type BoardItemMeta, type BoardEdgeMeta, type EdgeKind,
-  type RelationType, type BoardPerspective, type Viewport, type ProjectRec, type ProjectHit, type KbCard,
+  type RelationType, type BoardPerspective, type Viewport, type ProjectRec, type ProjectHit, type KbCard, type BoardEvidence, type ProjectPatch,
 } from '../core/projects';
 import type {
   AnalyzeRelationOpts, AnalyzeSynthesisOpts, BoardCardContext, ConflictResolution, DiscoverySuggestion,
@@ -55,7 +55,7 @@ export type {
 };
 export { BOARD_PERSPECTIVES, RELATION_TYPES, computeSourceHash, isDerivedCardStale };
 export type Confidence = 'high' | 'medium' | 'low';
-export type BoardData = Board & { fileState: Record<number, 'ok' | 'offline' | 'missing'> };
+export type BoardData = Board & { fileState: Record<number, 'ok' | 'offline' | 'missing'>; evidence: Record<number, BoardEvidence> };
 export interface AiRequest { kind: 'ask' | 'summary' | 'extract' | 'classify'; fileIds?: number[]; projectId?: number; question?: string }
 export interface AiPreview {
   host: string; model: string; provider: string;
@@ -334,7 +334,7 @@ export const api = {
   allProjects: () => call<ProjectRec[]>('allProjects'),
   getProject: (id: number) => call<ProjectRec | null>('getProject', id),
   createProject: (name: string, description = '', fileIds: number[] = []) => call<ProjectRec>('createProject', name, description, fileIds),
-  updateProject: (id: number, patch: { name?: string; description?: string; color?: string }) => call<ProjectRec>('updateProject', id, patch),
+  updateProject: (id: number, patch: ProjectPatch) => call<ProjectRec>('updateProject', id, patch),
   archiveProject: (id: number, archived: boolean) => call<ProjectRec>('archiveProject', id, archived),
   deleteProject: (id: number) => call('deleteProject', id),
   getBoard: (id: number) => call<BoardData>('getBoard', id),

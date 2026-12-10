@@ -1,7 +1,7 @@
 {
   "name": "suku",
   "productName": "文枢",
-  "version": "0.4.7",
+  "version": "0.5.0",
   "description": "文枢 · Bureau — 本地优先的文件资产管家、知识库、AI 双色语义看板与公章行政工作台",
   "author": "Suku",
   "license": "UNLICENSED",
@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "start": "npm run build && electron .",
-    "e2e": "node scripts/build.mjs && xvfb-run -a -s '-screen 0 1600x1000x24' node e2e/smoke.mjs",
+    "e2e": "node scripts/build.mjs && node scripts/e2e.mjs",
     "dist:win": "node scripts/build.mjs && electron-builder --win dir --x64 && node scripts/package-zip.mjs"
   },
   "devDependencies": {
@@ -60,6 +60,7 @@
       "en-US"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "dir",
@@ -68,9 +69,10 @@
           ]
         }
       ],
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "linux": {
+      "icon": "build/icon.png",
       "target": [
         "dir"
       ]
