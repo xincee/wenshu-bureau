@@ -21,6 +21,7 @@ fs.cpSync(unpacked, path.join(stage, folder), { recursive: true });
 const readme = fs.readFileSync(path.join(root, 'build', 'README-zip.txt'), 'utf8').replaceAll('文枢-v{{VERSION}}', folder).replaceAll('素库-v{{VERSION}}', folder).replaceAll('{{VERSION}}', ver);
 // UTF-8 with BOM + CRLF so it opens cleanly in Windows Notepad.
 fs.writeFileSync(path.join(stage, folder, '使用说明（先看这里）.txt'), '﻿' + readme.replace(/\r?\n/g, '\r\n'));
+fs.copyFileSync(path.join(root, 'LICENSE'), path.join(stage, folder, 'LICENSE'));
 // Licence texts of the bundled open-source components (also inside the app as dist/THIRD-PARTY-LICENSES.txt).
 const lic = path.join(root, 'dist', 'THIRD-PARTY-LICENSES.txt');
 if (fs.existsSync(lic)) fs.writeFileSync(path.join(stage, folder, 'THIRD-PARTY-LICENSES.txt'), '﻿' + fs.readFileSync(lic, 'utf8').replace(/\r?\n/g, '\r\n'));

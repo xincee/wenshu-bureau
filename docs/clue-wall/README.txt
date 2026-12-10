@@ -13,4 +13,7 @@ fonts/       手写体和楷体：马善政、志莽行、霞鹜文楷，均为 
 关于字体：包里的三个字体只保留了效果图用到的字（为了能在钉钉里发）。正式开发请下载完整版：
   霞鹜文楷 LXGW WenKai：https://github.com/lxgw/LxgwWenKai
   马善政 Ma Shan Zheng、志莽行 Zhi Mang Xing：Google Fonts（fonts.google.com）
-三个都是 SIL OFL 开源许可，可以随软件分发。
+三个字体均采用 SIL Open Font License 1.1。对应的版权声明和许可证：
+../../src/renderer/theme/fonts/OFL-MaShanZheng.txt
+../../src/renderer/theme/fonts/OFL-ZhiMangXing.txt
+../../src/renderer/theme/fonts/OFL-LXGWWenKai.txt

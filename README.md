@@ -3,7 +3,7 @@
 **本地优先的个人文件管家、可溯源个人知识库、AI 双色语义看板与公章行政工作台**  
 **Local-first Desktop File Workbench, Grounded KB, AI Semantic Canvas & E-Seal Admin Registry**
 
-[中文说明](#中文简介) · [English](#english) · [Releases](../../releases)
+[中文说明](#中文简介) · [English](#english) · [Releases](../../releases) · [MIT License](LICENSE)
 
 ---
 
@@ -44,7 +44,7 @@
 
 ### 快速开始（Windows）
 
-- **直接运行便携版**：前往 [**Releases**](../../releases) 下载最新 `文枢-v0.4.7-win-x64.zip`，解压后双击 `文枢.exe` 即可使用。
+- **直接运行便携版**：前往 [**Releases**](../../releases) 下载最新版 Windows x64 ZIP，解压后双击 `文枢.exe` 即可使用。
 - **开启全离线视觉 AI（可选）**：安装 [Ollama](https://ollama.com/) 并执行 `ollama pull qwen2.5vl:7b`，然后在文枢右上角 **设置 → AI 模型 → Ollama 视觉版 (qwen2.5vl:7b) → 检测本机模型 → 保存并开启**。
 
 ---
@@ -67,7 +67,7 @@
 
 ### Quick Start
 
-1. **Portable Windows Build**: Download `文枢-v0.4.7-win-x64.zip` from [**Releases**](../../releases), extract it, and run `文枢.exe`.
+1. **Portable Windows Build**: Download the latest Windows x64 ZIP from [**Releases**](../../releases), extract it, and run `文枢.exe`.
 2. **Offline Local AI (Optional)**: Install [Ollama](https://ollama.com/), run `ollama pull qwen2.5vl:7b`, and configure it under **Settings → AI Model**.
 3. **Build from Source (Node.js 20+)**:
 
@@ -79,6 +79,12 @@ npm start
 ```
 
 ---
+
+## 开源许可 / License
+
+文枢源码采用 [MIT 许可证](LICENSE)。第三方组件与字体适用各自的许可证。Windows 安装包附有 `LICENSE` 与 `THIRD-PARTY-LICENSES.txt`。
+
+WenShu Bureau is available under the [MIT License](LICENSE). Third-party components and fonts are distributed under their own licenses.
 
 ## Project Structure / 项目结构
 
