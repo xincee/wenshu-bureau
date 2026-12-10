@@ -1018,7 +1018,9 @@ export function App() {
                 </div>
               </div>
             ) : nav.kind === 'project' ? (
-              <ProjectView key={nav.id} projectId={nav.id} state={state} dataVersion={dataVersion} onChanged={() => void loadState()} onSelect={(id) => setFocusId(id)} onDeleted={() => { go({ kind: 'home' }); void refreshAll(); }} highlightItem={nav.item} kb={boardKb} />
+              <ProjectView key={nav.id} projectId={nav.id} state={state} dataVersion={dataVersion} onChanged={() => void loadState()} onSelect={(id) => setFocusId(id)}
+                onOpenProject={(id) => { go({ kind: 'project', id }); void loadState(); }}
+                onDeleted={() => { go({ kind: 'home' }); void refreshAll(); }} highlightItem={nav.item} kb={boardKb} />
             ) : nav.kind === 'knowledge' ? (
               <KnowledgeView state={state} dataVersion={dataVersion} focus={kbFocus} onChanged={refreshAll} act={kbAct} privacyMode={privacyMode} onExitPrivacy={() => togglePrivacyMode(false)} />
             ) : nav.kind === 'vault' ? (

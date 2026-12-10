@@ -6,7 +6,7 @@ import {
 import { answerPlain } from './kbmark';
 import { getEntry, type KbOwner } from './knowledge';
 import { mentionedFileIds, notePlainText } from './notes';
-import { cleanConflictTask, cleanPremise, type ConflictTask, type DecisionPremise } from './decision';
+import { cleanConflictTask, cleanPremise, parseDecision, type ConflictTask, type DecisionPremise } from './decision';
 import type { FileRow, Store } from './store';
 
 /**
@@ -155,6 +155,7 @@ export interface ProjectRec {
   createdAt: number;
   updatedAt: number;
   archivedAt: number | null;
+  decisionClosedAt?: number;
   /** Distinct indexed files on the canvas. */
   fileCount: number;
   itemCount: number;
@@ -176,14 +177,27 @@ export const KB_CARD_H = 150;
 function mapProject(r: Row): ProjectRec {
   let settings: unknown;
   try { settings = JSON.parse(String(r.clue_settings ?? '{}')); } catch { /* default settings */ }
+  const closedAt = decisionClosedAt(r.decision_json);
   return {
     id: Number(r.id), name: String(r.name), description: String(r.description ?? ''), status: r.status === 'archived' ? 'archived' : 'active',
     boardSkin: r.board_skin === 'clue' ? 'clue' : 'standard',
     clueSettings: clueSettings(settings),
+    ...(closedAt !== undefined && { decisionClosedAt: closedAt }),
     color: String(r.color ?? ''), createdAt: Number(r.created_at ?? 0), updatedAt: Number(r.updated_at ?? 0),
     archivedAt: r.archived_at === null || r.archived_at === undefined ? null : Number(r.archived_at),
     fileCount: Number(r.file_count ?? 0), itemCount: Number(r.item_count ?? 0), noteUpdatedAt: r.note_at === null || r.note_at === undefined ? null : Number(r.note_at),
   };
+}
+
+function decisionClosedAt(raw: SqlValue | undefined): number | undefined {
+  if (typeof raw !== 'string' || !raw) return;
+  try { return parseDecision(JSON.parse(raw))?.verdict?.at; } catch { return; }
+}
+
+export function assertBoardWritable(store: Store, id: number) {
+  const record = store.get<Row>('SELECT decision_json FROM projects WHERE id = ?', [id]);
+  if (!record) throw new Error('项目不存在');
+  if (decisionClosedAt(record.decision_json) !== undefined) throw new Error('该案件已结案，画布为只读');
 }
 
 export function updateClueSettings(store: Store, id: number, patch: Partial<ClueSettings>): ClueSettings {
@@ -452,7 +466,7 @@ export function saveViewport(store: Store, projectId: number, vp: Viewport | nul
 }
 
 export function saveBoard(store: Store, projectId: number, board: { items: Partial<BoardItem>[]; edges: Partial<BoardEdge>[]; viewport?: Viewport | null }) {
-  if (!store.get('SELECT 1 FROM projects WHERE id = ?', [projectId])) throw new Error('项目不存在');
+  assertBoardWritable(store, projectId);
   if (board.items.length > MAX_ITEMS) throw new Error(`画布上最多 ${MAX_ITEMS} 个卡片`);
   const now = Date.now();
   const created = new Map(store.all<Row>('SELECT id, created_at FROM project_items WHERE project_id = ?', [projectId]).map((r) => [String(r.id), Number(r.created_at)]));
@@ -773,6 +787,7 @@ export function isDerivedCardStale(board: Pick<Board, 'items' | 'files' | 'kb'>,
 
 /** Merge a partial metadata update into a single board item (`collapsed`, `locked`, etc.). */
 export function updateBoardItemMeta(store: Store, projectId: number, itemId: string, patch: Partial<BoardItemMeta>): BoardItem {
+  assertBoardWritable(store, projectId);
   const board = getBoard(store, projectId);
   const idx = board.items.findIndex((i) => i.id === itemId);
   if (idx < 0) throw new Error('卡片不存在');

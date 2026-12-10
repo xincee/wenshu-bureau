@@ -342,6 +342,8 @@ export const api = {
   decisionGet: (id: number) => call<import('../core/decision').Decision | null>('decisionGet', id),
   decisionChange: (id: number, action: import('../core/decision').DecisionAction) =>
     call<import('../core/decision').Decision>('decisionChange', id, action),
+  decisionExport: (id: number) => call<string | null>('decisionExport', id),
+  decisionReopen: (id: number) => call<ProjectRec>('decisionReopen', id),
   clueConfig: (id: number) => call<ClueConfiguration>('clueConfig', id),
   clueSaveSettings: (id: number, patch: Partial<import('../core/clue-types').ClueSettings>) => call<ClueConfiguration>('clueSaveSettings', id, patch),
   clueRun: (id: number, ids?: string[], fresh?: string[]) => call<import('../core/clue-types').ClueJobState>('clueRun', id, ids, fresh),

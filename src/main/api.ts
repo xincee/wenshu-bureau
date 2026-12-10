@@ -4,7 +4,7 @@ import path from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, shell } from 'electron';
 import { ContentIndex, contentJobKind, eligibleExts, extractDocText, normalizeText, parseSpreadsheetPreview, DOC_EXT, OCR_IMAGE_EXT, PDF_EXT } from '../core/content';
 import * as reminders from '../core/reminders';
-import { changeDecision, getDecision } from '../core/decision-project';
+import { changeDecision, getDecision, reopenDecision } from '../core/decision-project';
 import type { DecisionAction } from '../core/decision';
 import * as admin from '../core/admin';
 import { generateAuditCode, nextStampedPath, parsePngDataUrl, sha256Hex, stampPdfBytes, type CrossPageStampOption, type StampPlacement } from '../core/stamp';
@@ -32,7 +32,7 @@ import type { ShellMenuStatus } from './shellMenu';
 import { aiReady, AiError, askMessages, buildContext, chat, extractedPoints, extractMessages, isLoopback, KeyStore, listModels, normalizeAiConfig, summaryMessages, validateAiConfig, type AiConfig, type AiFile, type ChatMessage, type Crypt } from '../core/ai';
 import * as projects from '../core/projects';
 import * as boardai from '../core/boardai';
-import { exportProjectDocx } from '../core/exportDocx';
+import { exportDecisionDocx, exportProjectDocx } from '../core/exportDocx';
 import { notePlainText } from '../core/notes';
 import { prefillFromCards, prefillFromText } from '../core/kbcanvas';
 import {
@@ -1170,7 +1170,9 @@ export class Api {
   }
 
   private requireCluePermission(projectId: number) {
-    if (projects.getProject(this.store, projectId)?.boardSkin === 'clue' && !this.clueConfig(projectId).available) {
+    const project = projects.getProject(this.store, projectId);
+    if (project?.decisionClosedAt !== undefined) throw new Error('该案件已结案，画布为只读');
+    if (project?.boardSkin === 'clue' && !this.clueConfig(projectId).available) {
       throw new Error('请在线索墙的 AI 设置里开启当前项目的 AI 权限');
     }
   }
@@ -1252,7 +1254,8 @@ export class Api {
     let host = '';
     try { host = new URL(c.baseUrl).origin; } catch { /* AI has not yet been configured */ }
     const ready = aiReady(c);
-    const available = ready && project.boardSkin === 'clue' && project.status === 'active' && (local || project.clueSettings.cloudHost === host);
+    const available = ready && project.boardSkin === 'clue' && project.status === 'active' && project.decisionClosedAt === undefined &&
+      (local || project.clueSettings.cloudHost === host);
     return { ready, available, local, host, settings: project.clueSettings };
   }
 
@@ -1857,8 +1860,36 @@ export class Api {
   decisionChange(id: number, action: DecisionAction) {
     const decision = changeDecision(this.store, id, action);
     if (action.kind === 'details') projects.updateClueSettings(this.store, id, { decisionQuestion: decision.question });
+    if (action.kind === 'seal') this.clueJobs.cancel(id);
     this.store.save();
+    if (action.kind === 'seal' || action.kind === 'retrospective') {
+      this.hooks.trayRefresh?.();
+      this.emit({ type: 'reminder-changed' });
+    }
     return decision;
+  }
+  decisionReopen(id: number) {
+    const recreated = reopenDecision(this.store, id);
+    this.store.save();
+    return recreated;
+  }
+  async decisionExport(id: number, target?: string) {
+    const project = projects.getProject(this.store, id);
+    const decision = getDecision(this.store, id);
+    if (!project || !decision?.verdict) throw new Error('请先完成结案');
+    let file = target;
+    if (!file) {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const safe = project.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
+      const result = await dialog.showSaveDialog(win, {
+        title: '导出决策记录', defaultPath: `${safe}-决策记录.docx`, filters: [{ name: 'Word 文档', extensions: ['docx'] }],
+      });
+      if (result.canceled || !result.filePath) return null;
+      file = result.filePath;
+    }
+    const board = projects.getBoard(this.store, id);
+    await fsp.writeFile(file, await exportDecisionDocx(project, decision, board.edges));
+    return file;
   }
   saveViewport(id: number, vp: Parameters<typeof projects.saveViewport>[2]) {
     projects.saveViewport(this.store, id, vp);
@@ -1977,6 +2008,7 @@ export class Api {
     return boardai.harvestBoardKnowledge(this.store, this.content, projectId, scope, send);
   }
   boardHarvestApply(projectId: number, items: boardai.HarvestApplyItem[]) {
+    projects.assertBoardWritable(this.store, projectId);
     const res = boardai.applyBoardHarvest(this.store, projectId, items ?? []);
     this.store.save();
     return res;

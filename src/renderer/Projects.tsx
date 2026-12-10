@@ -13,9 +13,10 @@ import { ClueBendGrip, ClueDefs, ClueEdge, ClueEvidenceCard, ClueLegend } from '
 import { ClueCharts, ClueNoteGroups, clueLocation } from './ClueCharts';
 import { ClueDecision, ClueDocumentReview, ClueOptions, ClueThreadReview } from './ClueReview';
 import { DecisionReasoningPanel, DecisionWorkbench, PremiseEditor } from './DecisionWorkbench';
-import { cleanConflictTask, openConflicts, type ConflictTask, type Decision, type DecisionAction, type DecisionPremise } from '../core/decision';
+import { DecisionLifecycle } from './DecisionLifecycle';
+import { cleanConflictTask, openConflicts, premiseAlerts, type ConflictTask, type Decision, type DecisionAction, type DecisionPremise } from '../core/decision';
 import { ymd } from '../core/calendar';
-import { applyClueBatch, clueNoteGroups, clueNotesToAdd } from '../core/clue-layout';
+import { applyClueBatch, clueCharts, clueNoteGroups, clueNotesToAdd } from '../core/clue-layout';
 import { clueFingerprint, type ClueExtract, type ClueFact, type ClueJobState, type ClueQuote, type ClueRole } from '../core/clue-types';
 import type { ClueConfiguration } from './api';
 import { clueBounds, clueCardAngle, clueCurve, clueNumber, cluePin, clueTape } from './clue-appearance';
@@ -108,8 +109,9 @@ function bbox(items: BoardItem[]) {
   return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
 
-export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect, onDeleted, highlightItem, kb }: {
+export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect, onOpenProject, onDeleted, highlightItem, kb }: {
   projectId: number; state: AppState; dataVersion: number; onChanged: () => void; onSelect: (fileId: number) => void; onDeleted: () => void; highlightItem?: string | null; kb?: BoardKb;
+  onOpenProject: (id: number) => void;
 }) {
   const { locale } = useLocale();
   const [project, setProject] = useState<ProjectRec | null>(null);
@@ -128,6 +130,7 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
   }, [dataVersion]);
   if (!project) return <div className="page"><div className="muted">加载中…</div></div>;
   const archived = project.status === 'archived';
+  const closed = project.decisionClosedAt !== undefined;
   const rename = async () => {
     const n = await promptDialog('项目名称', '名称', project.name);
     if (n && n !== project.name) await attempt(async () => { setProject(await api.updateProject(project.id, { name: n })); onChanged(); }, '已改名');
@@ -142,6 +145,7 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
         <div className="project-title">
           <h2 onDoubleClick={rename} title="双击改名" data-testid="project-name">{project.name}</h2>
           {archived && <span className="mini-badge off">已归档</span>}
+          {closed && <span className="mini-badge off" data-testid="decision-closed">{biText('已结案', 'Case closed', locale)}</span>}
           <button className="link muted" onClick={describe}>{project.description || '+ 添加说明'}</button>
         </div>
         <div className="tabs project-tabs">
@@ -167,7 +171,7 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
           </select>
         )}
         <div className="spacer" />
-        {state.ai.enabled && (
+        {state.ai.enabled && !closed && (
           <>
             <button className="btn btn-sm" onClick={async () => { await boardApi.current?.flush(); setAi('ask'); }} data-testid="project-ai"><Icon name="ai" size={14} /> 问 AI</button>
             <button className="btn btn-sm" onClick={async () => { await boardApi.current?.flush(); setAi('summary'); }} data-testid="project-ai-summary">AI 总结这个项目</button>
@@ -186,7 +190,8 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
           } },
         ])}>⋯</button>
       </div>
-      {tab === 'canvas' && <BoardCanvas key={project.id} projectId={project.id} skin={project.boardSkin} archived={archived} state={state} dataVersion={dataVersion} onSelect={onSelect} onChanged={() => { void load(); onChanged(); }} apiRef={boardApi} highlightItem={highlightItem} kb={kb} />}
+      {tab === 'canvas' && <BoardCanvas key={project.id} projectId={project.id} skin={project.boardSkin} archived={archived} closed={closed}
+        state={state} dataVersion={dataVersion} onSelect={onSelect} onOpenProject={onOpenProject} onChanged={() => { void load(); onChanged(); }} apiRef={boardApi} highlightItem={highlightItem} kb={kb} />}
       {tab === 'note' && <NoteEditor projectId={project.id} onSelect={onSelect} onChanged={() => { void load(); onChanged(); }} />}
       {tab === 'files' && <ProjectFiles projectId={project.id} state={state} onSelect={onSelect} />}
       {exporting && <ExportModal project={project} onClose={() => setExporting(false)} snapshot={() => boardApi.current?.snapshot() ?? renderSnapshotFor(project)} />}
@@ -213,9 +218,9 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
 
 // ================================================================================================ canvas
 
-function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, onChanged, apiRef, highlightItem, kb }: {
+function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, onSelect, onOpenProject, onChanged, apiRef, highlightItem, kb }: {
   projectId: number; state: AppState; dataVersion: number; onSelect: (id: number) => void; onChanged: () => void;
-  skin: BoardSkin; archived: boolean;
+  skin: BoardSkin; archived: boolean; closed: boolean; onOpenProject: (id: number) => void;
   apiRef: React.MutableRefObject<{ addNote: (text: string, color?: string) => void; snapshot: () => Promise<string | null>; flush: () => Promise<void> } | null>;
   highlightItem?: string | null; kb?: BoardKb;
 }) {
@@ -225,10 +230,13 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   const [cluePanel, setCluePanel] = useState<'charts' | 'options' | 'decision' | null>(null);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [decisionOpen, setDecisionOpen] = useState(false);
+  const [lifecycleOpen, setLifecycleOpen] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const decisionRequest = useRef(false);
   const [premiseEditor, setPremiseEditor] = useState<string | null>(null);
   const [showRejected, setShowRejected] = useState(false);
+  const readOnly = closed || !!decision?.verdict;
   const [clueThread, setClueThread] = useState<string | null>(null);
   const [clueDocument, setClueDocument] = useState<ClueExtract | null>(null);
   const [folderPending, setFolderPending] = useState<number[]>([]);
@@ -397,6 +405,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
 
   /** Apply a change: remember the previous board for undo, then autosave. */
   const commit = (next: Snap, before: Snap = boardRef.current) => {
+    if (readOnly) return;
     hist.current.past.push(clone(before));
     if (hist.current.past.length > 100) hist.current.past.shift();
     hist.current.future = [];
@@ -405,6 +414,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     scheduleSave();
   };
   const undo = () => {
+    if (readOnly) return;
     const prev = hist.current.past.pop();
     if (!prev) return toast('没有可以撤销的操作', 'info');
     hist.current.future.push(clone(boardRef.current));
@@ -414,6 +424,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     scheduleSave();
   };
   const redo = () => {
+    if (readOnly) return;
     const nx = hist.current.future.pop();
     if (!nx) return;
     hist.current.past.push(clone(boardRef.current));
@@ -549,7 +560,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     commit({ ...b, items: b.items.map((i) => (i.id === id ? { ...i, text } : i)) });
   };
   const addFiles = async (ids: number[], at?: { x: number; y: number }) => {
-    if (!ids.length) return;
+    if (!ids.length || readOnly) return;
     await flush();
     const before = clone(boardRef.current);
     const r = await attempt(() => api.addToProject(projectId, ids, at ? { x: Math.round(at.x), y: Math.round(at.y) } : undefined));
@@ -571,7 +582,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
 
   useEffect(() => {
     const batch = clueJob.batch;
-    if (!clue || !batch || !clueConfig || !loaded || saving !== 'saved' || claimedClueBatch.current === batch.id || drag.current) return;
+    if (readOnly || !clue || !batch || !clueConfig || !loaded || saving !== 'saved' || claimedClueBatch.current === batch.id || drag.current) return;
     claimedClueBatch.current = batch.id;
     const current = boardRef.current;
     void (async () => {
@@ -610,7 +621,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         await api.clueAcknowledged(projectId, batch.id);
       } catch { claimedClueBatch.current = undefined; }
     })();
-  }, [clue, clueJob, clueConfig, loaded, saving]);
+  }, [clue, clueJob, clueConfig, loaded, saving, readOnly]);
 
   const runClueAi = async (ids?: string[]) => {
     await flush();
@@ -619,6 +630,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   };
 
   const splitClueNotes = (facts: ClueFact[]) => {
+    if (readOnly) return;
     const current = boardRef.current;
     const additions = clueNotesToAdd(current.items, facts, () => newId('cn'));
     setClueDocument(null);
@@ -631,7 +643,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   const markClueEdges = (ids: string[], status: 'confirmed' | 'rejected' | 'todo', detail?: string | ConflictTask) => {
     const reason = status === 'rejected' && typeof detail === 'string' ? detail.trim() : undefined;
     const task = status === 'todo' ? cleanConflictTask(detail) : undefined;
-    if ((status === 'rejected' && !reason) || (status === 'todo' && !task) || archived) return;
+    if ((status === 'rejected' && !reason) || (status === 'todo' && !task) || archived || readOnly) return;
     const wanted = new Set(ids);
     const current = boardRef.current;
     const conflicts = new Set(openConflicts(current).map((edge) => edge.id));
@@ -655,7 +667,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   };
 
   const changeScore = async (action: DecisionAction) => {
-    if (decisionRequest.current || archived) return false;
+    if (decisionRequest.current || (archived || readOnly) && action.kind !== 'retrospective') return false;
     decisionRequest.current = true;
     setDecisionBusy(true);
     try {
@@ -663,17 +675,34 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
       const next = await attempt(() => api.decisionChange(projectId, action));
       if (!next) return false;
       setDecision(next);
+      if (action.kind === 'seal') {
+        setEditing(null);
+        setDrawer(false);
+        setKbDrawer(false);
+        setTool('select');
+        await reload();
+        setClueConfig(await api.clueConfig(projectId));
+      }
       if (action.kind === 'start') await reload();
       if (action.kind === 'details') setClueConfig(await api.clueConfig(projectId));
       onChanged();
       return true;
     } finally { decisionRequest.current = false; setDecisionBusy(false); }
   };
+  const exportDecision = async () => {
+    const file = await attempt(() => api.decisionExport(projectId));
+    if (file) toast(biText('决策记录已导出', 'Decision record exported'), 'ok');
+  };
+  const recreateDecision = async () => {
+    if (decisionRequest.current) return;
+    const next = await attempt(() => api.decisionReopen(projectId));
+    if (next) onOpenProject(next.id);
+  };
 
   // ---------------------------------------------------------------- 知识库
   /** Knowledge cards for entries (from the drawer, a drop, or 「放到画布」). */
   const addKnowledge = async (ids: number[], at?: { x: number; y: number }) => {
-    if (!ids.length) return;
+    if (!ids.length || readOnly) return;
     await flush();
     const before = clone(boardRef.current);
     const r = await attempt(() => api.kbAddToProject(projectId, ids, at ? { x: Math.round(at.x), y: Math.round(at.y) } : undefined));
@@ -873,6 +902,13 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     if (e.button !== 0) return;
     e.stopPropagation();
     if (editing === it.id) return;
+    if (readOnly && tool !== 'hand' && !space.current) {
+      setSel(new Set([it.id]));
+      setSelEdge(null);
+      if (it.fileId && files.has(it.fileId)) onSelect(it.fileId);
+      if (it.type === 'knowledge') openKbCard.current(it.id);
+      return;
+    }
     // With the note / text / frame tool, a click on a card places the new item there (like on the empty canvas).
     if ((tool === 'note' || tool === 'text' || tool === 'frame') && !space.current) {
       e.preventDefault();
@@ -927,6 +963,11 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     const edge = boardRef.current.edges.find((item) => item.id === id);
     if (!edge) return;
     event.stopPropagation();
+    if (readOnly) {
+      setSelEdge(edge.id);
+      if (edge.meta?.quotes?.length || edge.meta?.relationType === '矛盾冲突') setClueThread(edge.id);
+      return;
+    }
     setEditing(null);
     setSelEdge(edge.id);
     setSel(new Set());
@@ -1057,6 +1098,12 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         e.stopPropagation();
         return;
       }
+      if (readOnly) {
+        if (k === '0' || e.key === 'Home') fit();
+        if (k === 'v' || k === 'h') setTool(k === 'h' ? 'hand' : 'select');
+        if (e.key === 'Escape') { setSel(new Set()); setSelEdge(null); }
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && k === 'z' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); undo(); return; }
       if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); e.stopPropagation(); redo(); return; }
       if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); e.stopPropagation(); setSel(new Set(boardRef.current.items.map((i) => i.id))); return; }
@@ -1087,6 +1134,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
 
   apiRef.current = {
     addNote: (raw, color = 'yellow') => {
+      if (readOnly) return;
       // AI answers cite files as [#id]: in a note that becomes the file's name.
       const text = raw.replace(/\[#(\d+)\]/g, (_m, id) => {
         const f = files.get(Number(id));
@@ -1106,13 +1154,15 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     snapshot: async () => {
       if (!clue) return renderSnapshot(boardRef.current, files);
       const b = await api.getBoard(projectId);
-      return renderClueSnapshot(boardRef.current, files, b.kb, b.evidence, archived, clueConfig?.settings.groups);
+      return renderClueSnapshot(boardRef.current, files, b.kb, b.evidence, archived, clueConfig?.settings.groups, readOnly);
     },
     flush,
   };
 
   // ---------------------------------------------------------------- render
   const items = board.items;
+  const datedEvidence = useMemo(() => clue && timelineOpen ? clueCharts(items, files).timeline : [], [clue, timelineOpen, items, files]);
+  const changedPremises = useMemo(() => clue ? premiseAlerts(board, files, ymd()) : [], [clue, items, files]);
   const decisionBoard = useMemo(() => ({ items, edges: board.edges, files: [...files.values()] }), [items, board.edges, files]);
   const decisionSources = useMemo(() => {
     const sources = new Map<string, ClueQuote>();
@@ -1473,8 +1523,8 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
       aria-pressed={tool === t} onClick={() => setTool(t)} data-testid={`tool-${t}`}><Icon name={icon} size={16} />{clue && <span>{biText(compactZh, compactEn)}</span>}</button>;
   });
   const viewButtons = <>
-    <button className="pb-tool" title={clue ? biText('撤销（Ctrl+Z）', 'Undo (Ctrl+Z)') : '撤销（Ctrl+Z）'} onClick={undo} data-testid="board-undo"><Icon name="undoArrow" size={16} /></button>
-    <button className="pb-tool" title={clue ? biText('重做（Ctrl+Y）', 'Redo (Ctrl+Y)') : '重做（Ctrl+Y）'} onClick={redo} data-testid="board-redo"><Icon name="redo" size={16} /></button>
+    {!readOnly && <><button className="pb-tool" title={clue ? biText('撤销（Ctrl+Z）', 'Undo (Ctrl+Z)') : '撤销（Ctrl+Z）'} onClick={undo} data-testid="board-undo"><Icon name="undoArrow" size={16} /></button>
+      <button className="pb-tool" title={clue ? biText('重做（Ctrl+Y）', 'Redo (Ctrl+Y)') : '重做（Ctrl+Y）'} onClick={redo} data-testid="board-redo"><Icon name="redo" size={16} /></button></>}
     <span className="pb-sep" />
     <button className="pb-tool" title={clue ? biText('缩小', 'Zoom out') : '缩小'} onClick={() => zoomAt(1 / 1.2)}><Icon name="zoomOut" size={16} /></button>
     <span className="pb-zoom" data-testid="board-zoom">{Math.round(vp.zoom * 100)}%</span>
@@ -1484,6 +1534,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   return (
     <div className="pb-wrap">
       <div className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-testid="board-toolbar">
+        {!readOnly && <>
         {!clue && toolButtons}
         <div className="pb-edge-modes" title={clue ? biText('选择连线类型后拖动卡片', 'Choose a thread type, then drag between cards') : '选择连线模式后再拖卡片连线'}>
           <button
@@ -1520,7 +1571,11 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         {!clue && <button className={`btn btn-sm ${discoverOpen ? 'btn-on' : ''}`} onClick={() => (discoverOpen ? setDiscoverOpen(false) : openDiscover())} data-testid="board-discover-open" title="让 AI 在画布卡片中发现未连线的潜在关联与综合簇">
           <Icon name="ai" size={14} /> {clue ? biText('发现关联', 'Discover links') : '发现隐藏关联'}
         </button>}
+        </>}
+        {readOnly && <span className="clue-case-seal" data-testid="clue-read-only">{biText('已结案 · 只读', 'Closed · read-only')}</span>}
+        {readOnly && !clue && viewButtons}
         {clue && <>
+          {!readOnly && <>
           <button className="btn btn-sm" data-testid="clue-ai-run" disabled={!clueConfig?.available || clueJob.status === 'running'}
             title={!clueConfig?.available ? biText('在设置中开启 AI，并核对项目权限', 'Enable AI and check project permissions in settings') : undefined}
             onClick={() => void runClueAi()}><Icon name="ai" size={14} /> {biText('AI 整理', 'Organize with AI')}</button>
@@ -1529,14 +1584,19 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
               ? biText(`待核对 ${pendingClueEdges.length}`, `Review ${pendingClueEdges.length}`)
               : biText('AI 设置', 'AI options')}
           </button>
+          </>}
           <button className="btn btn-sm" data-testid="clue-charts" onClick={() => setCluePanel('charts')}>{biText('图表', 'Charts')}</button>
-          <button className="btn btn-sm" data-testid="clue-decision" onClick={() => setCluePanel('decision')}>{biText('决策依据', 'Decision evidence')}</button>
+          {!readOnly && <button className="btn btn-sm" data-testid="clue-decision" onClick={() => setCluePanel('decision')}>{biText('决策依据', 'Decision evidence')}</button>}
           <button className="btn btn-sm" data-testid="clue-score-open" onClick={() => setDecisionOpen(true)}>{biText('决策评分', 'Decision scoring')}</button>
-          {!!folderPending.length && <button className="btn btn-sm" onClick={() => void addFiles(folderPending)}>
+          {decision && <button className={`btn btn-sm ${readOnly ? 'btn-primary' : ''}`} data-testid="clue-case-open" onClick={() => setLifecycleOpen(true)}>
+            {readOnly ? biText('结案复盘', 'Review case') : biText('结案与执行', 'Close decision')}</button>}
+          <button className={`btn btn-sm ${timelineOpen ? 'btn-on' : ''}`} data-testid="clue-timeline-toggle" aria-pressed={timelineOpen}
+            onClick={() => setTimelineOpen(!timelineOpen)}>{biText('时间线', 'Timeline')}</button>
+          {!readOnly && !!folderPending.length && <button className="btn btn-sm" onClick={() => void addFiles(folderPending)}>
             {biText(`添入 ${folderPending.length} 份新增资料`, `Add ${folderPending.length} new files`)}
           </button>}
-          <button className="btn btn-sm" data-testid="clue-split-all" disabled={!items.some((i) => i.meta?.clueExtract)}
-            onClick={() => splitClueNotes(items.flatMap((i) => i.meta?.clueExtract?.clues ?? []))}>{biText('拆出便签', 'Split into notes')}</button>
+          {!readOnly && <button className="btn btn-sm" data-testid="clue-split-all" disabled={!items.some((i) => i.meta?.clueExtract)}
+            onClick={() => splitClueNotes(items.flatMap((i) => i.meta?.clueExtract?.clues ?? []))}>{biText('拆出便签', 'Split into notes')}</button>}
         </>}
         <span className="pb-sep" />
         {clue ? <select className="input input-xs clue-filter" aria-label={biText('筛选连线', 'Filter threads')}
@@ -1574,7 +1634,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         className={`pb-canvas ${clue ? 'pb-board skin-clue ' : ''}tool-${tool} edge-mode-${edgeMode} ${dropHot ? 'drop-hot' : ''}`}
         onMouseDown={onBgDown}
         onDragOver={(e) => {
-          if (!canDrop(e)) return;
+          if (readOnly || !canDrop(e)) return;
           e.preventDefault();
           e.stopPropagation();
           e.dataTransfer.dropEffect = 'copy';
@@ -1582,7 +1642,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         }}
         onDragLeave={() => setDropHot(false)}
         onDrop={async (e) => {
-          if (!canDrop(e)) return;
+          if (readOnly || !canDrop(e)) return;
           e.preventDefault();
           e.stopPropagation();
           setDropHot(false);
@@ -1601,7 +1661,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
             : biText(`正在读第 ${Math.min(clueJob.total, clueJob.completed + 1)}/${clueJob.total} 份文件`, `Reading file ${Math.min(clueJob.total, clueJob.completed + 1)}/${clueJob.total}`)}</span>
           <button className="btn btn-xs" onClick={() => void api.clueCancel(projectId)}>{biText('取消', 'Cancel')}</button>
         </div>}
-        {(selItems.length > 0 || edge) && (
+        {!readOnly && (selItems.length > 0 || edge) && (
           <div className="pb-selbar" onMouseDown={(e) => e.stopPropagation()} data-testid="board-selbar">
             {selItems.length > 0 && <b>已选 {selItems.length}</b>}
             {selItems.length >= 2 && (
@@ -1756,7 +1816,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
                   data-testid="board-edge"
                   data-edge-kind={kind}
                   onMouseDown={(ev) => { ev.stopPropagation(); setSelEdge(e.id); setSel(new Set()); }}
-                  onDoubleClick={async () => { const l = await promptDialog('连线上的文字', '例如：依据、改版、发给客户', e.label); if (l !== null) commit({ ...boardRef.current, edges: boardRef.current.edges.map((x) => (x.id === e.id ? { ...x, label: l } : x)) }); }}
+                  onDoubleClick={readOnly ? undefined : async () => { const l = await promptDialog('连线上的文字', '例如：依据、改版、发给客户', e.label); if (l !== null) commit({ ...boardRef.current, edges: boardRef.current.edges.map((x) => (x.id === e.id ? { ...x, label: l } : x)) }); }}
                 >
                   {dPath ? (
                     <>
@@ -1850,14 +1910,17 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
               clueNumberValue={numbers.get(it.id)}
               clueOptionNumber={optionNumbers.get(it.id)}
               clueArchived={archived}
+              clueClosed={readOnly}
+              frozen={readOnly}
+              premiseWarning={changedPremises.length > 0 && (it.type === 'frame' || changedPremises.some((alert) => alert.itemId === it.id))}
               onClueInspect={it.meta?.clueExtract ? () => setClueDocument(it.meta!.clueExtract!) : undefined}
               clueEvidence={it.fileId === null ? undefined : evidence[it.fileId]}
               onOpenSource={it.meta?.clueFact && files.has(it.meta.clueFact.fileId)
                 ? () => onSelect(it.meta!.clueFact!.fileId)
                 : it.fileId === null ? undefined : () => onSelect(it.fileId!)}
               selected={sel.has(it.id)}
-              single={single?.id === it.id}
-              editing={editing === it.id}
+              single={!readOnly && single?.id === it.id}
+              editing={!readOnly && editing === it.id}
               dimmed={isItemDimmed(it)}
               stale={staleById.get(it.id) ?? false}
               pendingResynth={pendingResynthId === it.id}
@@ -1865,14 +1928,15 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
               onDown={(e) => onItemDown(e, it)}
               onResize={(e) => onResizeDown(e, it)}
               onLink={(e) => onLinkHandleDown(e, it)}
-              onEdit={() => (it.type === 'knowledge' ? undefined : it.type === 'file' ? it.fileId && fileState[it.fileId] === 'ok' && attempt(() => api.openFile(it.fileId!)) : setEditing(it.id))}
+              onEdit={() => (it.type === 'file' ? it.fileId && fileState[it.fileId] === 'ok' && attempt(() => api.openFile(it.fileId!))
+                : readOnly || it.type === 'knowledge' ? undefined : setEditing(it.id))}
               onText={(t) => { setText(it.id, t); setEditing(null); }}
               onToggleCollapse={() => void toggleDerivedMeta(it, { collapsed: !it.meta?.collapsed })}
               onToggleLock={() => void toggleDerivedMeta(it, { locked: !it.meta?.locked })}
               onRecompute={() => recomputeDerivedCard(it)}
               onPromoteKb={() => void promoteDerivedCard(it)}
               onOpenKb={(id) => kb?.open(id)}
-              onMenu={(e) => (it.type === 'file' ? fileMenu(e, it) : it.type === 'knowledge'
+              onMenu={(e) => (readOnly ? undefined : it.type === 'file' ? fileMenu(e, it) : it.type === 'knowledge'
                 ? openContextMenu(e, [...(linked(it) ? [{ label: '打开这条知识', testid: 'card-open-kb', onClick: () => kb?.open(it.kbId!) }] : []), { label: '从画布移除（知识库里的条目不动）', onClick: () => { setSel(new Set([it.id])); setTimeout(() => deleteSel(), 0); } }])
                 : openContextMenu(e, [
                   { label: '编辑文字', onClick: () => setEditing(it.id) },
@@ -1886,7 +1950,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
                 ]))}
             />
           ))}
-          {tool === 'select' && edge && gripFrom && gripTo && visibleEdges.includes(edge) &&
+          {!readOnly && tool === 'select' && edge && gripFrom && gripTo && visibleEdges.includes(edge) &&
             <ClueBendGrip edge={edge} from={gripFrom} to={gripTo} onDown={onClueThreadDown} />}
         </div>
         {clue && <>
@@ -1900,13 +1964,25 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
             }} />}
           <div className="clue-tools" role="toolbar" aria-label={biText('线索墙工具', 'Clue wall tools')}
             onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-            {toolButtons}
+            {readOnly ? toolButtons.slice(0, 2) : toolButtons}
           </div>
           <div className="clue-view-tools" role="toolbar" aria-label={biText('视图与历史', 'View and history')}
             onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
             {viewButtons}
           </div>
         </>}
+        {clue && timelineOpen && <div className="clue-wall-timeline" data-testid="clue-wall-timeline" onMouseDown={(e) => e.stopPropagation()}>
+          {datedEvidence.length ? datedEvidence.map(({ date, quote }) => <button key={quote.itemId} onClick={() => {
+            const item = byId.get(quote.itemId);
+            if (item) { setSel(new Set([item.id])); setSelEdge(null); centerOn(item); }
+            onSelect(quote.fileId);
+          }} title={quote.snippet}><time>{date}</time><span>{files.get(quote.fileId)?.name}</span></button>)
+            : <span>{biText('识别出文件日期后会在这里显示。', 'Recognized document dates appear here.')}</span>}
+        </div>}
+        {clue && changedPremises.length > 0 && <button className="clue-premise-alert" onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => { const alert = byId.get(changedPremises[0].itemId); if (alert) { setSel(new Set([alert.id])); centerOn(alert); } }}>
+          {biText(`前提变了 · ${changedPremises.length}`, `Assumptions changed · ${changedPremises.length}`)}
+        </button>}
         {box && (
           <div className="pb-box" style={{
             left: Math.min(box.x1, box.x2) * vp.zoom + vp.x, top: Math.min(box.y1, box.y2) * vp.zoom + vp.y,
@@ -1943,9 +2019,11 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
       </div>
 
       {cluePanel === 'charts' && <ClueCharts items={items} files={files} onOpen={(id) => { setCluePanel(null); onSelect(id); }} onClose={() => setCluePanel(null)} />}
-      {clue && decisionOpen && <DecisionWorkbench decision={decision} board={decisionBoard} readOnly={archived}
+      {clue && decisionOpen && <DecisionWorkbench decision={decision} board={decisionBoard} readOnly={archived || readOnly}
         busy={decisionBusy} sources={decisionSources} onAction={changeScore} onAddEvidence={addDecisionEvidence}
         onClose={() => setDecisionOpen(false)} onOpenFile={(id) => { setDecisionOpen(false); onSelect(id); }} />}
+      {clue && decision && lifecycleOpen && <DecisionLifecycle decision={decision} items={items} busy={decisionBusy}
+        onClose={() => setLifecycleOpen(false)} onAction={changeScore} onExport={exportDecision} onReopen={recreateDecision} />}
       {clue && premiseEditor && byId.has(premiseEditor) && <PremiseEditor item={byId.get(premiseEditor)!} files={decisionBoard.files}
         onClose={() => setPremiseEditor(null)} onSave={(premise) => savePremise(premiseEditor, premise)} />}
       {cluePanel === 'decision' && clueConfig && <ClueDecision items={items} files={files} question={clueConfig.settings.decisionQuestion}
@@ -1961,9 +2039,10 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         onConfirmAll={() => markClueEdges(pendingClueEdges.filter((edge) => edge.meta?.relationType !== '矛盾冲突').map((edge) => edge.id), 'confirmed')}
         onRetry={() => void runClueAi(clueJob.failures.map((f) => f.itemId))}
         onSave={(patch) => void attempt(async () => setClueConfig(await api.clueSaveSettings(projectId, patch)))} />}
-      {clueDocument && <ClueDocumentReview extract={clueDocument} files={files}
+      {clueDocument && <ClueDocumentReview extract={clueDocument} files={files} readOnly={readOnly}
         onOpen={(id) => { setClueDocument(null); onSelect(id); }} onClose={() => setClueDocument(null)} onSplit={splitClueNotes} />}
       {board.edges.filter((e) => e.id === clueThread).map((edge) => <ClueThreadReview key={edge.id} edge={edge} files={files}
+        readOnly={readOnly}
         endpoints={items.filter((item) => item.id === edge.from || item.id === edge.to)}
         onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
@@ -2000,12 +2079,13 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
 
 function BoardItemView({
   it, file, fstate, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
-  clue, clueNumberValue, clueOptionNumber, clueArchived, clueEvidence, onOpenSource, onClueInspect,
+  clue, clueNumberValue, clueOptionNumber, clueArchived, clueClosed, frozen, premiseWarning, clueEvidence, onOpenSource, onClueInspect,
   onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
   it: BoardItem; file?: FileRow; fstate?: string; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
-  clue: boolean; clueNumberValue?: number; clueOptionNumber?: number; clueArchived: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
+  clue: boolean; clueNumberValue?: number; clueOptionNumber?: number; clueArchived: boolean; clueClosed: boolean; frozen: boolean;
+  premiseWarning: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
   onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
@@ -2215,7 +2295,7 @@ function BoardItemView({
     body = <>
       {clue && <div className="clue-case-head">
         <span>{biText('案卷', 'Case file', locale)} {clueNumber(clueNumberValue ?? 1)}</span>
-        <b>{clueArchived ? biText('已归档', 'Archived', locale) : biText('侦办中', 'Open', locale)}</b>
+        <b>{clueClosed ? biText('已结案', 'Closed', locale) : clueArchived ? biText('已归档', 'Archived', locale) : biText('侦办中', 'Open', locale)}</b>
       </div>}
       <div className="pb-frame-title" onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}>{editing ? <input className="input input-xs" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => onText(draft)} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && (e.target as HTMLInputElement).blur()} onMouseDown={stop} /> : it.text || (clue ? biText('分组', 'Group', locale) : '分组')}</div>
     </>;
@@ -2244,16 +2324,19 @@ function BoardItemView({
       onContextMenu={(e) => { e.stopPropagation(); onMenu(e); }}
     >
       {clue && it.type === 'frame'
-        ? <div className="clue-frame-face"><span aria-hidden="true" className="clue-pin" />{body}</div>
+        ? <div className="clue-frame-face"><span aria-hidden="true" className="clue-pin" />{body}
+          {premiseWarning && <span className="clue-case-warning">{biText('前提变了', 'Assumption changed', locale)}</span>}
+        </div>
         : <>{clue && <span aria-hidden="true" className="clue-pin" />}{body}
           {clue && clueOptionNumber && <span className="clue-option-tag">
             {biText('选项', 'Option', locale)} {clueNumber(clueOptionNumber)}
           </span>}
           {clue && it.meta?.role === 'premise' && it.meta.premise?.expiresAt &&
             <span className="clue-premise-date" title={biText('前提有效至', 'Assumption valid through', locale)}>{it.meta.premise.expiresAt}</span>}
+          {clue && premiseWarning && <span className="clue-case-warning">{biText('前提变了', 'Assumption changed', locale)}</span>}
         </>}
       {kbCard && it.type !== 'knowledge' && !derivedKind && <span className="pb-kbmark" title={`已在知识库：${kbCard.question}`} data-testid="card-kb-mark"><Icon name="book" size={11} /> 知识</span>}
-      {single && !editing && (
+      {!frozen && single && !editing && (
         <>
           <div className="pb-resize" onMouseDown={onResize} title="拖动改变大小" />
           <div className="pb-linkh" onMouseDown={onLink} title="拖到另一张卡片：连线" data-testid="link-handle"><Icon name="link" size={11} /></div>
@@ -2458,7 +2541,8 @@ function ExportModal({ project, onClose, snapshot }: { project: ProjectRec; onCl
 async function renderSnapshotFor(project: ProjectRec) {
   const b = await api.getBoard(project.id);
   const files = new Map(b.files.map((f) => [f.id, f]));
-  return b.boardSkin === 'clue' ? renderClueSnapshot(b, files, b.kb, b.evidence, project.status === 'archived', project.clueSettings.groups) : renderSnapshot(b, files);
+  return b.boardSkin === 'clue' ? renderClueSnapshot(b, files, b.kb, b.evidence, project.status === 'archived',
+    project.clueSettings.groups, project.decisionClosedAt !== undefined) : renderSnapshot(b, files);
 }
 
 /** PNG of the whole canvas (drawn with a 2D canvas: frames, lines, notes, labels and file cards with thumbnails). */

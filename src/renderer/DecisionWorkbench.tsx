@@ -75,7 +75,7 @@ export function DecisionWorkbench({ decision, board, busy, onAction, onClose, on
                     <th scope="row">{optionTitle(option)}{option.id === decision.baselineItemId && <small>{biText('对照方案', 'Baseline')}</small>}</th>
                     {decision.criteria.map((criterion) => {
                       const entry = decision.scores[option.id]?.[criterion.id];
-                      const hasSource = entry?.evidenceEdgeIds.some((id) => qualified.has(id));
+                      const hasSource = entry?.evidenceEdgeIds.some((id) => decision.verdict ? decision.verdict.evidenceEdgeIds.includes(id) : qualified.has(id));
                       return <td key={criterion.id}><button className="btn btn-sm" data-testid={`decision-cell-${option.id}-${criterion.id}`}
                         aria-label={`${optionTitle(option)} · ${criterion.name}`} disabled={!decision.blindVote}
                         onClick={() => setScore({ option, criterion })}>
@@ -158,7 +158,8 @@ function ScoreEditor({ board, decision, option, criterion, readOnly, busy, sourc
   const [selected, setSelected] = useState(entry?.evidenceEdgeIds ?? []);
   const [source, setSource] = useState('');
   const files = new Map(board.files.map((file) => [file.id, file]));
-  const edges = scoreEvidence(board, option.id);
+  const edges = decision.verdict ? board.edges.filter((edge) => decision.verdict!.evidenceEdgeIds.includes(edge.id) &&
+    (edge.from === option.id || edge.to === option.id)) : scoreEvidence(board, option.id);
   const linked = selected.filter((id) => edges.some((edge) => edge.id === id));
   const save = async (remove = false) => {
     if (await onAction({ kind: 'score', optionItemId: option.id, criterionId: criterion.id, value: remove ? null : Number(value), evidenceEdgeIds: linked })) onClose();

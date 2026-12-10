@@ -22,7 +22,7 @@ function loadImage(url: string) {
 
 export async function renderClueSnapshot(
   board: { items: BoardItem[]; edges: BoardEdge[] }, files: Map<number, FileRow>, knowledge: KbCard[],
-  evidence: Record<number, BoardEvidence>, archived: boolean, groups = true,
+  evidence: Record<number, BoardEvidence>, archived: boolean, groups = true, closed = false,
 ): Promise<string | null> {
   if (!board.items.length) return null;
   const edges = board.edges.filter((edge) => edge.meta?.status !== 'rejected');
@@ -147,7 +147,7 @@ export async function renderClueSnapshot(
       g.rotate(-.07);
       g.textAlign = 'right';
       g.fillStyle = CLUE.red;
-      const stamp = archived ? biText('已归档', 'Archived') : biText('侦办中', 'Open');
+      const stamp = closed ? biText('已结案', 'Closed') : archived ? biText('已归档', 'Archived') : biText('侦办中', 'Open');
       const stampW = g.measureText(stamp).width;
       g.strokeStyle = CLUE.red;
       g.lineWidth = 1;

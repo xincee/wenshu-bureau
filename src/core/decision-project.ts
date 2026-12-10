@@ -1,5 +1,5 @@
-import { scoreEvidence, decisionDate, decisionOptions, isRating, parseDecision, type Decision, type DecisionAction } from './decision';
-import { getBoard, getProject, MAX_ITEMS, newItemId } from './projects';
+import { scoreEvidence, decisionDate, decisionOptions, isRating, parseDecision, weightedTotals, type Decision, type DecisionAction } from './decision';
+import { createProject, getBoard, getProject, listProjects, parseEdgeMeta, MAX_ITEMS, newItemId } from './projects';
 import type { Store } from './store';
 
 export function getDecision(store: Store, projectId: number): Decision | null {
@@ -10,8 +10,11 @@ export function getDecision(store: Store, projectId: number): Decision | null {
 /** One user action per request, so a stale renderer cannot overwrite an earlier vote or score. */
 export function changeDecision(store: Store, projectId: number, action: DecisionAction): Decision {
   const project = getProject(store, projectId);
-  if (project?.boardSkin !== 'clue' || project.status !== 'active') throw new Error('请在使用中的线索墙项目里编辑决策');
+  if (!project || project.boardSkin !== 'clue' && action.kind !== 'retrospective' || project.status !== 'active' && action.kind !== 'retrospective') {
+    throw new Error('请在使用中的线索墙项目里编辑决策');
+  }
   const current = getDecision(store, projectId);
+  if (current?.verdict && action.kind !== 'retrospective') throw new Error('该决策已结案，记录为只读');
   if (action.kind === 'start') {
     if (current) return current;
     const { items } = getBoard(store, projectId);
@@ -69,10 +72,89 @@ export function changeDecision(store: Store, projectId: number, action: Decision
       row[action.criterionId] = { score: action.value, evidenceEdgeIds, gut: evidenceEdgeIds.length === 0 };
       break;
     }
+    case 'seal': {
+      const input = action.input;
+      const options = decisionOptions(board.items);
+      if (!options.some((item) => item.id === input.optionItemId)) throw new Error('请选一个有效方案');
+      if (!input.by.trim() || !input.rationale.trim()) throw new Error('请填写拍板人和决策理由');
+      if (input.reviewDate && !decisionDate(input.reviewDate)) throw new Error('复盘日期无效');
+      if (input.followUps.length > 30 || input.followUps.some((task) => !task.title.trim() || !task.assignee.trim() || !decisionDate(task.dueDate))) {
+        throw new Error('请填写每条执行事项的内容、负责人和截止日期');
+      }
+      if (weightedTotals(next, [input.optionItemId])[0].vetoes.length) throw new Error('选中的方案未达到底线标准');
+      const links = new Set(Object.values(next.scores[input.optionItemId] ?? {}).flatMap((entry) => entry.evidenceEdgeIds));
+      const evidenceItemIds = [...new Set(scoreEvidence(board, input.optionItemId).filter((edge) => links.has(edge.id))
+        .flatMap((edge) => edge.meta?.quotes?.map((quote) => quote.itemId) ?? []))];
+      const evidenceEdgeIds = [...new Set(options.flatMap((option) => {
+        const referenced = new Set(Object.values(next.scores[option.id] ?? {}).flatMap((entry) => entry.evidenceEdgeIds));
+        return scoreEvidence(board, option.id).filter((edge) => referenced.has(edge.id)).map((edge) => edge.id);
+      }))];
+      next.reviewDate = input.reviewDate;
+      next.owner = input.by;
+      next.verdict = {
+        optionItemId: input.optionItemId, by: input.by, at: Date.now(), rationale: input.rationale, dissent: input.dissent,
+        evidenceItemIds, evidenceEdgeIds, followUps: input.followUps.map((task) => ({ ...task, id: newItemId('task') })),
+        optionNames: Object.fromEntries(options.map((item) => [item.id, item.text || item.fileName || '未命名选项'])),
+        fileNames: Object.fromEntries(board.files.map((file) => [file.id, file.name])),
+      };
+      break;
+    }
+    case 'retrospective': {
+      if (!next.verdict) throw new Error('结案后才可记录复盘');
+      const input = action.input;
+      if (!input.result.trim() || !isRating(input.decisionQuality) || !isRating(input.outcome)) {
+        throw new Error('请填写实际结果，并分别给决策质量和结果打 0 到 10 分');
+      }
+      next.retrospective = { ...input, at: Date.now() };
+      break;
+    }
     default:
       throw new Error('未知的决策操作');
   }
   const valid = parseDecision(next)!;
-  store.run('UPDATE projects SET decision_json = ?, updated_at = ? WHERE id = ?', [JSON.stringify(valid), Date.now(), projectId]);
+  const now = Date.now();
+  const write = () => store.run('UPDATE projects SET decision_json = ?, updated_at = ? WHERE id = ?', [JSON.stringify(valid), now, projectId]);
+  if (action.kind === 'seal' && board.items.length < MAX_ITEMS && !board.items.some((item) => item.type === 'frame')) {
+    store.transaction(() => {
+      const x = Math.max(0, ...board.items.map((item) => item.x + item.w)) + 35;
+      const y = Math.min(0, ...board.items.map((item) => item.y));
+      store.db.run(
+        "INSERT INTO project_items (id, project_id, type, x, y, w, h, z, color, text, meta_json, created_at, updated_at) VALUES (?, ?, 'frame', ?, ?, 235, 106, 0, 'gray', ?, ?, ?, ?)",
+        [newItemId('case'), projectId, x, y, project.name, JSON.stringify({ role: 'case', userFixed: true }), now, now],
+      );
+      write();
+    });
+  } else write();
   return valid;
+}
+
+export function reopenDecision(store: Store, projectId: number) {
+  const prior = getDecision(store, projectId);
+  const project = getProject(store, projectId);
+  if (!project || !prior?.verdict) throw new Error('请先完成原案结案');
+  const names = new Set(listProjects(store).map((item) => item.name.toLowerCase()));
+  const prefix = project.name.slice(0, 64);
+  let suffix = 1;
+  while (names.has(`${prefix} · 重新立案${suffix === 1 ? '' : ` ${suffix}`}`.toLowerCase())) suffix++;
+  const name = `${prefix} · 重新立案${suffix === 1 ? '' : ` ${suffix}`}`;
+  return store.transaction(() => {
+    const copy = createProject(store, name, project.description);
+    const draft: Decision = { ...prior, scores: {}, blindVote: undefined, verdict: undefined, retrospective: undefined, reviewDate: undefined };
+    store.db.run("UPDATE projects SET board_skin = 'clue', decision_json = ?, clue_settings = ?, color = ?, viewport = (SELECT viewport FROM projects WHERE id = ?) WHERE id = ?", [
+      JSON.stringify(draft), JSON.stringify({ ...project.clueSettings, cloudHost: '', autoNew: false, folders: [], decisionQuestion: draft.question }),
+      project.color, projectId, copy.id,
+    ]);
+    store.db.run(`INSERT INTO project_items (id, project_id, type, file_id, file_name, file_path, x, y, w, h, z, color, text, kb_id, meta_json, created_at, updated_at)
+      SELECT id, ?, type, file_id, file_name, file_path, x, y, w, h, z, color, text, kb_id, meta_json, created_at, updated_at FROM project_items WHERE project_id = ? ORDER BY rowid`,
+      [copy.id, projectId]);
+    store.db.run(`INSERT INTO project_edges (id, project_id, from_id, to_id, label, arrow, color, kind, meta_json)
+      SELECT id, ?, from_id, to_id, label, arrow, color, kind, meta_json FROM project_edges WHERE project_id = ? ORDER BY rowid`, [copy.id, projectId]);
+    for (const row of store.all<{ id: string; meta_json: string }>('SELECT id, meta_json FROM project_edges WHERE project_id = ?', [copy.id])) {
+      const meta = parseEdgeMeta(row.meta_json);
+      if (meta?.status === 'todo') store.db.run('UPDATE project_edges SET meta_json = ? WHERE project_id = ? AND id = ?',
+        [JSON.stringify({ ...meta, status: 'suggested', suggested: true, conflictTask: undefined }), copy.id, row.id]);
+    }
+    store.db.run("UPDATE project_notes SET body = COALESCE((SELECT body FROM project_notes WHERE project_id = ?), '') WHERE project_id = ?", [projectId, copy.id]);
+    return getProject(store, copy.id)!;
+  });
 }

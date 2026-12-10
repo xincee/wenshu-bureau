@@ -21,8 +21,8 @@ function Source({ quote, files, onOpen, conflict }: { quote: ClueQuote; files: M
   </div>;
 }
 
-export function ClueThreadReview({ edge, files, endpoints, onOpen, onClose, onSetStatus }: {
-  edge: BoardEdge; files: Map<number, FileRow>; endpoints: BoardItem[]; onOpen: (id: number) => void; onClose: () => void;
+export function ClueThreadReview({ edge, files, endpoints, onOpen, onClose, onSetStatus, readOnly = false }: {
+  edge: BoardEdge; files: Map<number, FileRow>; endpoints: BoardItem[]; onOpen: (id: number) => void; onClose: () => void; readOnly?: boolean;
   onSetStatus: (status: 'confirmed' | 'rejected' | 'todo', detail?: string | ConflictTask) => void;
 }) {
   const [mode, setMode] = useState<'reject' | 'todo' | null>(null);
@@ -34,7 +34,7 @@ export function ClueThreadReview({ edge, files, endpoints, onOpen, onClose, onSe
   const quotes = edge.meta?.quotes ?? [];
   return (
     <Modal width={780} className="clue-reading-modal" title={conflict ? biText('证物冲突', 'Conflicting evidence') : biText('连线出处', 'Thread sources')} onClose={onClose}
-      footer={pending && <><button className="btn" onClick={() => mode === 'reject' ? onSetStatus('rejected', reason.trim()) : setMode('reject')}
+      footer={!readOnly && pending && <><button className="btn" onClick={() => mode === 'reject' ? onSetStatus('rejected', reason.trim()) : setMode('reject')}
         disabled={mode === 'reject' && !reason.trim()}>{biText('驳回', 'Reject')}</button>
         {conflict && <button className="btn" disabled={mode === 'todo' && (!taskTitle.trim() || !decisionDate(due))}
           onClick={() => mode === 'todo' ? onSetStatus('todo', { title: taskTitle.trim(), dueDate: due }) : setMode('todo')}>
@@ -70,13 +70,14 @@ export function ClueThreadReview({ edge, files, endpoints, onOpen, onClose, onSe
   );
 }
 
-export function ClueDocumentReview({ extract, files, onOpen, onClose, onSplit }: {
+export function ClueDocumentReview({ extract, files, onOpen, onClose, onSplit, readOnly = false }: {
   extract: ClueExtract; files: Map<number, FileRow>; onOpen: (id: number) => void; onClose: () => void; onSplit: (facts: ClueFact[]) => void;
+  readOnly?: boolean;
 }) {
   const [decision, setDecision] = useState(false);
   return <Modal width={840} className="clue-reading-modal" title={biText('要点与分析', 'Highlights and analysis')} onClose={onClose}
     footer={<><button className="btn" disabled={!files.has(extract.fileId)} onClick={() => onOpen(extract.fileId)}>{biText('打开原文件', 'Open source file')} ↗</button>
-      <button className="btn btn-primary" onClick={() => onSplit(extract.clues)}>{biText('拆出便签', 'Split into notes')}</button></>}>
+      {!readOnly && <button className="btn btn-primary" onClick={() => onSplit(extract.clues)}>{biText('拆出便签', 'Split into notes')}</button>}</>}>
     <div className="clue-doc-heading">
       <h3>{files.get(extract.fileId)?.name ?? biText('证物出处', 'Evidence sources')}</h3>
       <span>{clueDocLabel(extract.docType)}{extract.date && ` · ${extract.date}`}</span>

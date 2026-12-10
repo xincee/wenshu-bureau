@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { unzipSync } from 'fflate';
 import { analyzePairRelation } from '../src/core/boardai';
 import { clueFingerprint } from '../src/core/clue-types';
 import { blindClash, flipThreshold, gutRatio, openConflicts, premiseAlerts, weightedTotals, type Decision } from '../src/core/decision';
-import { changeDecision, getDecision } from '../src/core/decision-project';
+import { changeDecision, getDecision, reopenDecision } from '../src/core/decision-project';
+import { exportDecisionDocx } from '../src/core/exportDocx';
 import { listReminders } from '../src/core/reminders';
 import { scanRoot } from '../src/core/indexer';
-import { addFilesToProject, createProject, getBoard, saveBoard, updateProject, type BoardItem } from '../src/core/projects';
+import { addFilesToProject, createProject, getBoard, getProject, saveBoard, updateBoardItemMeta, updateProject, type BoardItem } from '../src/core/projects';
 import { Store } from '../src/core/store';
 import { listing, makeTree, tmpDir, WASM } from './helpers';
 
@@ -135,4 +137,53 @@ describe('project decision persistence', () => {
       expect(listing(rootPath)).toEqual(before);
     } finally { store.close(); }
   });
+});
+
+it('seals a case, exports the decision record, preserves it in a new case, and keeps review scores distinct', async () => {
+  const store = await Store.open(null, WASM);
+  try {
+    const project = createProject(store, '年度方案');
+    updateProject(store, project.id, { boardSkin: 'clue' });
+    const { baselineItemId } = changeDecision(store, project.id, { kind: 'start' });
+    changeDecision(store, project.id, { kind: 'details', question: '比较采购合同', owner: '林经理',
+      preMortem: ['到货延期'], stopLoss: ['退货率持续偏高'] });
+    changeDecision(store, project.id, { kind: 'criteria', criteria: [{ id: 'risk', name: '风险控制', weight: 50, minimum: 6 }] });
+    changeDecision(store, project.id, { kind: 'vote', optionItemId: baselineItemId });
+    const scoreRequest = { kind: 'score' as const, optionItemId: baselineItemId, criterionId: 'risk', evidenceEdgeIds: [] };
+    changeDecision(store, project.id, { ...scoreRequest, value: 5 });
+    const seal = { kind: 'seal' as const, input: { optionItemId: baselineItemId, by: '林经理', rationale: '履约风险可控',
+      dissent: ['应多比较一家供方'], reviewDate: '2030-01-10',
+      followUps: [{ title: '跟进交货进度', assignee: '采购同事', dueDate: '2030-01-08' }] } };
+    expect(() => changeDecision(store, project.id, seal)).toThrow('未达到底线');
+    changeDecision(store, project.id, { ...scoreRequest, value: 7 });
+    const before = getBoard(store, project.id);
+    saveBoard(store, project.id, { ...before, items: [...before.items, {
+      id: 'term', type: 'note', text: '旧报价有效期', meta: { role: 'premise', premise: { expiresAt: '2030-01-02' } },
+    }] });
+    const closed = changeDecision(store, project.id, seal);
+    const frozen = getBoard(store, project.id);
+    expect(getProject(store, project.id)?.decisionClosedAt).toBe(closed.verdict?.at);
+    expect(frozen.items.some((item) => item.meta?.role === 'case')).toBe(true);
+    expect(() => saveBoard(store, project.id, { items: [], edges: [] })).toThrow('只读');
+    expect(() => updateBoardItemMeta(store, project.id, baselineItemId, { role: 'premise' })).toThrow('只读');
+    expect(() => changeDecision(store, project.id, { ...scoreRequest, value: 9 })).toThrow('只读');
+    expect(listReminders(store, '2030-01-03').map((reminder) => reminder.title)).toEqual(expect.arrayContaining([
+      '前提变了：旧报价有效期', '跟进交货进度', '复盘 · 年度方案',
+    ]));
+    const rendered = unzipSync(await exportDecisionDocx(getProject(store, project.id)!, closed, frozen.edges));
+    const xml = new TextDecoder().decode(rendered['word/document.xml']);
+    for (const heading of ['决策记录', '风险控制', '7.00', '林经理', '反对意见', '到货延期', '退货率持续偏高', '跟进交货进度']) expect(xml).toContain(heading);
+    const copy = reopenDecision(store, project.id);
+    expect(copy.name).toBe('年度方案 · 重新立案');
+    const reopened = getDecision(store, copy.id);
+    expect(reopened).toMatchObject({ question: closed.question, scores: {} });
+    expect(reopened?.verdict).toBeUndefined();
+    expect(getBoard(store, copy.id).items).toEqual(frozen.items);
+    expect(getBoard(store, project.id)).toEqual(frozen);
+    const reviewed = changeDecision(store, project.id, { kind: 'retrospective', input: { result: '交付按期完成', decisionQuality: 6, outcome: 9, lessons: '提前确认口径' } });
+    expect(reviewed.retrospective).toMatchObject({ decisionQuality: 6, outcome: 9 });
+    expect(reviewed.scores).toEqual(closed.scores);
+    expect(listReminders(store, '2030-01-03').filter((reminder) => reminder.title === '跟进交货进度')).toHaveLength(1);
+    expect(listReminders(store, '2030-01-03').some((reminder) => reminder.title === '复盘 · 年度方案')).toBe(false);
+  } finally { store.close(); }
 });

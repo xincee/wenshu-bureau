@@ -7,6 +7,9 @@ import { parseNote, type Inline } from './notes';
 import { frameOf, type BoardEdge, type BoardItem, type ProjectRec } from './projects';
 import { imageSizeFromBuffer } from './scanner';
 import type { FileRow } from './store';
+import { weightedTotals, type Decision } from './decision';
+import { ymd } from './calendar';
+import type { ClueQuote } from './clue-types';
 
 /**
  * v0.3 项目导出 Word (.docx, built with the MIT-licensed "docx" library): project name, the note rendered, the files on
@@ -30,6 +33,74 @@ export interface ExportInput {
   files: FileRow[];
   fields: FieldDef[];
   kindLabels: Record<string, string>;
+}
+
+export async function exportDecisionDocx(project: ProjectRec, decision: Decision, edges: BoardEdge[]): Promise<Buffer> {
+  const verdict = decision.verdict;
+  if (!verdict) throw new Error('请先完成结案');
+  const p = (text: string) => new Paragraph({ text, spacing: { after: 90 } });
+  const h = (text: string) => new Paragraph({ text, heading: HeadingLevel.HEADING_1 });
+  const sub = (text: string) => new Paragraph({ text, heading: HeadingLevel.HEADING_2 });
+  const name = (id: string) => verdict.optionNames[id] ?? id;
+  const time = new Date(verdict.at);
+  const when = `${ymd(time)} ${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`;
+  const evidence = (quote: ClueQuote) => {
+    const file = verdict.fileNames[quote.fileId] ?? `文件 ${quote.fileId}`;
+    const location = quote.table ?? (quote.page ? `第${quote.page}页 · 第${quote.line}行` : `提取文字第${quote.line}行`);
+    return p(`${file} · ${location}　「${quote.snippet}」`);
+  };
+  const children: (Paragraph | Table)[] = [
+    new Paragraph({ heading: HeadingLevel.TITLE, text: '决策记录' }),
+    p(project.name), p(`拍板人　${verdict.by}　　 结案时间　${when}`),
+    ...(decision.reviewDate ? [p(`复盘日期　${decision.reviewDate}`)] : []),
+    h('决策与理由'), p(decision.question || '未填写决策问题'), p(`选定方案　${name(verdict.optionItemId)}`), p(verdict.rationale),
+    h('比较标准及权重'),
+  ];
+  const rows = decision.criteria.map((criterion) => [criterion.name, String(criterion.weight),
+    criterion.minimum === undefined ? '—' : String(criterion.minimum)]);
+  if (rows.length) {
+    const cell = (text: string, bold = false) => new TableCell({
+      margins: { top: 100, bottom: 100, left: 150, right: 150 },
+      ...(bold && { shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'EDF3EF' } }),
+      children: [new Paragraph({ children: [new TextRun({ text, bold })] })],
+    });
+    children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE },
+      rows: [new TableRow({ tableHeader: true, children: ['标准', '相对权重', '底线分'].map((label) => cell(label, true)) }),
+        ...rows.map((row) => new TableRow({ children: row.map((value) => cell(value)) }))] }));
+  } else children.push(p('未设置评分标准。'));
+  children.push(h('方案评分与出处'));
+  const qualifiedEdges = new Set(verdict.evidenceEdgeIds);
+  for (const result of weightedTotals(decision, Object.keys(verdict.optionNames))) {
+    children.push(sub(`${name(result.optionItemId)}${result.optionItemId === decision.baselineItemId ? '（维持现状对照）' : ''}`));
+    children.push(p(result.vetoes.length ? '底线未通过' : result.total === null ? '总分尚未生成' : `加权总分 ${result.total.toFixed(2)} / 10`));
+    for (const criterion of decision.criteria) {
+      const score = decision.scores[result.optionItemId]?.[criterion.id];
+      const sources = score ? edges.filter((edge) => qualifiedEdges.has(edge.id) && score.evidenceEdgeIds.includes(edge.id) &&
+        edge.meta?.status === 'confirmed' && edge.meta.relationType !== '矛盾冲突')
+        .flatMap((edge) => edge.meta?.quotes ?? []) : [];
+      children.push(p(`${criterion.name}　${score ? `${score.score} / 10${sources.length ? '' : ' · 凭感觉'}` : '未评分'}`));
+      children.push(...sources.map(evidence));
+    }
+  }
+  children.push(h('盲投与冲突'), p(decision.blindVote ? `盲投　${name(decision.blindVote.optionItemId)}` : '未记录盲投。'));
+  for (const edge of edges.filter((e) => e.meta?.relationType === '矛盾冲突')) {
+    const status = edge.meta?.status === 'confirmed' ? '已确认' : edge.meta?.status === 'rejected' ? '已驳回' : edge.meta?.status === 'todo' ? '待查' : '待确认';
+    children.push(sub(edge.label || '证物冲突'), p(`状态　${status}${edge.meta?.rejectReason ? ` · ${edge.meta.rejectReason}` : ''}`));
+    if (edge.meta?.conflictTask) children.push(p(`${edge.meta.conflictTask.title} · ${edge.meta.conflictTask.dueDate}`));
+    children.push(...(edge.meta?.quotes ?? []).map(evidence));
+  }
+  for (const [label, notes] of [['反对意见', verdict.dissent], ['事前预想的失败原因', decision.preMortem], ['止损条件', decision.stopLoss]] as const) {
+    children.push(h(label), ...(notes.length ? notes.map(p) : [p('未记录。')]));
+  }
+  children.push(h('执行事项'), ...(verdict.followUps.length
+    ? verdict.followUps.map((task) => p(`${task.title}　·　${task.assignee}　·　${task.dueDate}`)) : [p('未记录。')]));
+  if (decision.retrospective) children.push(h('复盘'), p(`决策质量 ${decision.retrospective.decisionQuality} / 10　　实际结果 ${decision.retrospective.outcome} / 10`),
+    p(decision.retrospective.result), p(decision.retrospective.lessons));
+  return Packer.toBuffer(new Document({
+    creator: '文枢 Bureau', title: `${project.name} · 决策记录`,
+    styles: { default: { document: { run: { font: FONT, size: 21 } } } },
+    sections: [{ properties: { page: { margin: { top: 1000, bottom: 1000, left: 1100, right: 1100 } } }, children }],
+  }));
 }
 
 const FONT = { ascii: 'Calibri', hAnsi: 'Calibri', eastAsia: '微软雅黑' };

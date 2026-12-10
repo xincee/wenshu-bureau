@@ -25,6 +25,37 @@ export interface Decision {
   blindVote?: { optionItemId: string; at: number };
   preMortem: string[];
   stopLoss: string[];
+  verdict?: DecisionVerdict;
+  retrospective?: DecisionRetrospective;
+}
+
+export interface DecisionFollowUp { id: string; title: string; assignee: string; dueDate: string }
+export interface DecisionVerdict {
+  optionItemId: string;
+  at: number;
+  by: string;
+  rationale: string;
+  dissent: string[];
+  evidenceItemIds: string[];
+  evidenceEdgeIds: string[];
+  followUps: DecisionFollowUp[];
+  optionNames: Record<string, string>;
+  fileNames: Record<number, string>;
+}
+export interface DecisionRetrospective {
+  result: string;
+  decisionQuality: number;
+  outcome: number;
+  lessons: string;
+  at: number;
+}
+export interface SealDecisionInput {
+  optionItemId: string;
+  by: string;
+  rationale: string;
+  dissent: string[];
+  reviewDate?: string;
+  followUps: Omit<DecisionFollowUp, 'id'>[];
 }
 
 export interface DecisionPremise {
@@ -43,7 +74,9 @@ export type DecisionAction =
   | { kind: 'details'; question: string; owner: string; reviewDate?: string; preMortem: string[]; stopLoss: string[] }
   | { kind: 'criteria'; criteria: DecisionCriterion[] }
   | { kind: 'vote'; optionItemId: string }
-  | { kind: 'score'; optionItemId: string; criterionId: string; value: number | null; evidenceEdgeIds: string[] };
+  | { kind: 'score'; optionItemId: string; criterionId: string; value: number | null; evidenceEdgeIds: string[] }
+  | { kind: 'seal'; input: SealDecisionInput }
+  | { kind: 'retrospective'; input: Omit<DecisionRetrospective, 'at'> };
 
 const idPattern = /^[A-Za-z0-9_-]{1,40}$/;
 const forbiddenKeys = new Set(Object.getOwnPropertyNames(Object.prototype));
@@ -107,11 +140,41 @@ export function parseDecision(value: unknown): Decision | null {
   }
   const vote = object(o.blindVote);
   const notes = (list: unknown) => (Array.isArray(list) ? list.slice(0, 30).map((entry) => text(entry, 300)).filter(Boolean) : []);
+  const rawVerdict = object(o.verdict);
+  const stamp = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  const by = text(rawVerdict?.by, 80);
+  let verdict: DecisionVerdict | undefined;
+  if (rawVerdict && validDecisionId(rawVerdict.optionItemId) && stamp(rawVerdict.at) && by) {
+    const followUps = (Array.isArray(rawVerdict.followUps) ? rawVerdict.followUps.slice(0, 30) : []).flatMap((value) => {
+      const row = object(value);
+      const title = text(row?.title, 180);
+      const assignee = text(row?.assignee, 80);
+      const dueDate = decisionDate(row?.dueDate);
+      return validDecisionId(row?.id) && title && assignee && dueDate ? [{ id: row.id, title, assignee, dueDate }] : [];
+    });
+    verdict = {
+      optionItemId: rawVerdict.optionItemId, by, at: rawVerdict.at, rationale: text(rawVerdict.rationale, 1800),
+      dissent: notes(rawVerdict.dissent), followUps,
+      evidenceItemIds: Array.isArray(rawVerdict.evidenceItemIds) ? rawVerdict.evidenceItemIds.filter(validDecisionId).slice(0, 300) : [],
+      evidenceEdgeIds: Array.isArray(rawVerdict.evidenceEdgeIds) ? rawVerdict.evidenceEdgeIds.filter(validDecisionId).slice(0, 12000) : [],
+      optionNames: Object.fromEntries(Object.entries(object(rawVerdict.optionNames) ?? {}).filter(([id]) => validDecisionId(id))
+        .map(([id, name]) => [id, text(name, 300)])),
+      fileNames: Object.fromEntries(Object.entries(object(rawVerdict.fileNames) ?? {}).filter(([id]) => /^\d+$/.test(id))
+        .map(([id, name]) => [id, text(name, 300)])),
+    };
+  }
+  const review = object(o.retrospective);
+  const retrospective = verdict && review && isRating(review.decisionQuality) && isRating(review.outcome) && stamp(review.at) ? {
+    result: text(review.result, 3000), decisionQuality: review.decisionQuality, outcome: review.outcome,
+    lessons: text(review.lessons, 1800), at: review.at,
+  } : undefined;
   return {
     question: text(o.question, 600), owner: text(o.owner, 80), reviewDate: decisionDate(o.reviewDate),
     baselineItemId: o.baselineItemId, criteria, scores, preMortem: notes(o.preMortem), stopLoss: notes(o.stopLoss),
     blindVote: vote && validDecisionId(vote.optionItemId) && typeof vote.at === 'number' && Number.isFinite(vote.at)
       ? { optionItemId: vote.optionItemId, at: vote.at } : undefined,
+    ...(verdict && { verdict }),
+    ...(retrospective && { retrospective }),
   };
 }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { unzipSync } from 'fflate';
 
 export async function runDecision({ electron, require, appDir, runDir, check, shotsDir }) {
   const dir = path.join(runDir, 'decision-library');
@@ -8,7 +9,7 @@ export async function runDecision({ electron, require, appDir, runDir, check, sh
   const shots = process.env.SUKU_DECISION_SHOTS || shotsDir;
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(shots, { recursive: true });
-  const texts = { '供方报价.txt': '含税单价为 480 元，运费已包含在报价中。', '合同草稿.txt': '买方另行支付运费，合同签订后预付 30%。' };
+  const texts = { '供方报价.txt': '2026-12-10 含税单价为 480 元，运费已包含在报价中。', '合同草稿.txt': '买方另行支付运费，合同签订后预付 30%。' };
   for (const [name, value] of Object.entries(texts)) fs.writeFileSync(path.join(dir, name), value);
   const exe = process.env.SUKU_DECISION_EXE;
   const app = await electron.launch({
@@ -31,11 +32,16 @@ export async function runDecision({ electron, require, appDir, runDir, check, sh
     for (const f of files) await call('saveContentResult', f.id, { text: texts[f.name], status: 'ok', method: 'text' });
     const project = await call('createProject', '采购决策评分');
     await call('updateProject', project.id, { boardSkin: 'clue' });
+    const quoteRef = { fileId: quote.id, itemId: 'quote', snippet: texts[quote.name], line: 1 };
     await call('saveBoard', project.id, {
       viewport: { x: 205, y: 170, zoom: 1 },
       items: [
         { id: 'option-a', type: 'note', text: '选择候选供方', x: 290, y: 10, w: 240, h: 136, meta: { role: 'option' } },
-        { id: 'quote', type: 'file', fileId: quote.id, x: 10, y: 260, w: 220, h: 152 },
+        { id: 'quote', type: 'file', fileId: quote.id, x: 10, y: 260, w: 220, h: 152, meta: { clueExtract: {
+          fileId: quote.id, fingerprint: `${quote.mtime}:${quote.size}:${quote.hashPartial ?? ''}`, docType: '报价单', role: 'evidence',
+          confidence: .9, summary: texts[quote.name], date: '2026-12-10', dateQuote: quoteRef,
+          clues: [{ ...quoteRef, kind: '价格', entities: [] }], parties: [], measurements: [],
+        } } },
         { id: 'contract', type: 'file', fileId: contract.id, x: 390, y: 260, w: 220, h: 152 },
         { id: 'premise', type: 'note', text: '旧报价有效期', x: 665, y: 10, w: 212, h: 125, meta: { role: 'premise', premise: { expiresAt: '2000-01-01' } } },
       ],
@@ -133,5 +139,60 @@ export async function runDecision({ electron, require, appDir, runDir, check, sh
     await page.getByTestId('nav-project').filter({ hasText: '采购决策评分' }).click();
     const restored = await call('decisionGet', project.id);
     check('决策评分：刷新后盲投和评分保持，冲突操作未改变评分', JSON.stringify(restored) === JSON.stringify(scored));
+    const phase = await app.evaluate(({ app }) => app.getVersion());
+    if (Number(phase.split('.')[2]) < 3) return;
+
+    await page.getByTestId('clue-timeline-toggle').click();
+    const timeline = page.getByTestId('clue-wall-timeline');
+    check('决策时间线：按资料日期上墙并可收起', await timeline.getByText('2026-12-10').isVisible());
+    await page.getByTestId('clue-timeline-toggle').click();
+    await timeline.waitFor({ state: 'detached' });
+    const word = path.join(runDir, '决策记录.docx');
+    await app.evaluate(({ dialog }, target) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: target }); }, word);
+    await page.getByTestId('clue-case-open').click();
+    await modal().getByLabel('选定方案').selectOption('option-a');
+    await modal().getByLabel('拍板理由').fill('在复核运费后采用候选供方。');
+    await modal().getByLabel('反对意见（可选）').fill('现有合同仍有履约优势。');
+    await modal().getByLabel('复盘日期（可选）').fill('2026-12-29');
+    await modal().getByRole('button', { name: '添加事项' }).click();
+    await modal().getByLabel('事项内容').fill('跟进首次交货');
+    await modal().getByLabel('负责人', { exact: true }).fill('采购专员');
+    await modal().getByLabel('截止日').fill('2026-12-20');
+    await modal().getByRole('button', { name: '结案并导出记录' }).click();
+    await modal().getByRole('button', { name: '结案并导出记录' }).click();
+    await page.getByTestId('clue-read-only').waitFor();
+    await page.getByText('决策记录已导出', { exact: true }).waitFor();
+    const xml = new TextDecoder().decode(unzipSync(fs.readFileSync(word))['word/document.xml']);
+    check('结案：自动导出含拍板人、评分出处、理由、冲突和反对意见的 Word',
+      ['采购负责人', '候选供方', '480 元', '运费口径冲突', '现有合同仍有履约优势', '跟进首次交货'].every((text) => xml.includes(text)));
+    const reminders = await call('reminders');
+    check('结案：执行、复盘及前提变化进入提醒中心',
+      reminders.some((r) => r.title === '跟进首次交货' && r.note.includes('采购专员')) &&
+      reminders.some((r) => r.title === '复盘 · 采购决策评分') && reminders.some((r) => r.title === '前提变了：旧报价有效期'));
+    await modal().getByLabel('结果记录').fill('首次交货按期完成。');
+    await modal().getByLabel('决策质量（0–10）').fill('7');
+    await modal().getByLabel('结果评分（0–10）').fill('9');
+    await modal().getByRole('button', { name: '保存复盘' }).click();
+    await page.waitForFunction(async (id) => (await window.suku.call('decisionGet', id))?.retrospective?.outcome === 9, project.id);
+    check('复盘：并排查看当时的分数，决策质量和实际结果分开保存', (await call('decisionGet', project.id)).retrospective.decisionQuality === 7 &&
+      await modal().getByText('实际结果', { exact: false }).isVisible());
+    await shot('06-结案复盘.png');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('board-fit').click();
+    const frozen = await call('getBoard', project.id);
+    await page.keyboard.press('n');
+    await page.keyboard.press('Delete');
+    const denied = await call('saveBoard', project.id, { items: [], edges: [] }).then(() => false, () => true);
+    check('结案：画布只读，界面快捷键和 IPC 均保留原案', denied && JSON.stringify((await call('getBoard', project.id)).items) === JSON.stringify(frozen.items));
+    await shot('05-结案只读.png');
+    await page.getByTestId('clue-case-open').click();
+    await modal().getByRole('button', { name: '重新立案', exact: true }).click();
+    await page.getByTestId('project-name').filter({ hasText: '采购决策评分 · 重新立案' }).waitFor();
+    const projects = await call('allProjects');
+    const copy = projects.find((value) => value.name.startsWith('采购决策评分 · 重新立案'));
+    assert.ok(copy);
+    const next = await call('decisionGet', copy.id);
+    check('重新立案：复制画布到新项目、清空新案评分、保留旧案拍板与复盘', !next.verdict && Object.keys(next.scores).length === 0 &&
+      (await call('getBoard', copy.id)).items.length === frozen.items.length && (await call('decisionGet', project.id)).retrospective?.outcome === 9);
   } finally { await app.close(); }
 }

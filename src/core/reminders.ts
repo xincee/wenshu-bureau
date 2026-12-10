@@ -3,6 +3,8 @@ import { SAMPLE_STATUS_LABEL, normalizeSampleStatus } from './adminMeta';
 import { normalizeRemindDays } from './fields';
 import type { Store } from './store';
 import { addDays, daysBetween, isYmd, ymd } from './calendar';
+import { parseDecision, premiseAlerts } from './decision';
+import { getBoard } from './projects';
 export { addDays, daysBetween, isYmd, ymd } from './calendar';
 
 /**
@@ -117,7 +119,7 @@ export function reminderText(i: Pick<ReminderItem, 'daysLeft' | 'dueDate'>): str
 
 type Row = Record<string, SqlValue>;
 
-export function collectSources(store: Store): ReminderSource[] {
+export function collectSources(store: Store, today = ymd()): ReminderSource[] {
   const out: ReminderSource[] = [];
   for (const row of store.all<{ project_id: number; id: string; name: string; title: string; due: string }>(
     "SELECT e.project_id, e.id, p.name, json_extract(e.meta_json, '$.conflictTask.title') AS title, json_extract(e.meta_json, '$.conflictTask.dueDate') AS due FROM project_edges e JOIN projects p ON p.id = e.project_id WHERE p.status = 'active' AND CASE WHEN json_valid(e.meta_json) THEN json_extract(e.meta_json, '$.status') = 'todo' AND json_extract(e.meta_json, '$.relationType') = '矛盾冲突' ELSE 0 END",
@@ -125,6 +127,42 @@ export function collectSources(store: Store): ReminderSource[] {
     if (!row.title || !row.due) continue;
     out.push({ key: `clue:${row.project_id}:${row.id}:${row.due}`, fileId: null, fileName: '', fieldId: null, fieldName: '冲突待查',
       reminderId: null, title: row.title, dueDate: row.due, remindDays: [1, 0], note: row.name });
+  }
+  for (const row of store.all<{ id: number; name: string; decision_json: string }>(
+    "SELECT id, name, decision_json FROM projects WHERE status = 'active' AND decision_json <> ''",
+  )) {
+    let decision;
+    try { decision = parseDecision(JSON.parse(row.decision_json)); } catch { continue; }
+    if (!decision?.verdict) continue;
+    for (const task of decision.verdict.followUps) out.push({
+      key: `decision-task:${row.id}:${task.id}:${task.dueDate}`, fileId: null, fileName: '', fieldId: null, fieldName: '决策执行',
+      reminderId: null, title: task.title, dueDate: task.dueDate, remindDays: [7, 1], note: `${row.name} · ${task.assignee}`,
+    });
+    if (decision.reviewDate && !decision.retrospective) out.push({
+      key: `decision-review:${row.id}:${decision.reviewDate}`, fileId: null, fileName: '', fieldId: null, fieldName: '决策复盘',
+      reminderId: null, title: `复盘 · ${row.name}`, dueDate: decision.reviewDate, remindDays: [7, 1], note: decision.question,
+    });
+  }
+  const premiseProjects = store.all<{ id: number; name: string }>(
+    "SELECT p.id, p.name FROM projects p WHERE p.status = 'active' AND EXISTS (SELECT 1 FROM project_items i WHERE i.project_id = p.id AND CASE WHEN json_valid(i.meta_json) THEN json_type(i.meta_json, '$.premise') = 'object' ELSE 0 END)",
+  );
+  for (const project of premiseProjects) {
+    const board = getBoard(store, project.id);
+    const files = new Map(board.files.map((file) => [file.id, file]));
+    const items = new Map(board.items.map((item) => [item.id, item]));
+    for (const alert of premiseAlerts(board, files, today)) {
+      const item = items.get(alert.itemId);
+      const premise = item?.meta?.premise;
+      const file = premise?.sourceFileId ? files.get(premise.sourceFileId) : undefined;
+      const why = alert.missing ? '出处缺失' : alert.changed ? '出处已变更' : '有效期已过';
+      const state = alert.missing ? 'missing' : alert.changed ? `changed:${file?.mtime ?? 0}:${file?.size ?? 0}:${file?.hashPartial ?? ''}` : `expired:${premise?.expiresAt ?? ''}`;
+      const due = alert.expired && premise?.expiresAt ? premise.expiresAt : today;
+      out.push({
+        key: `decision-premise:${project.id}:${alert.itemId}:${state}`, fileId: file?.id ?? null, fileName: file?.name ?? '',
+        fieldId: null, fieldName: '决策前提', reminderId: null, title: `前提变了：${item?.text || file?.name || project.name}`.slice(0, 200),
+        dueDate: due, remindDays: [0], note: `${project.name} · ${why}`,
+      });
+    }
   }
   for (const f of store.listFields()) {
     if (f.type !== 'date' || !f.remind?.length) continue;
@@ -301,7 +339,7 @@ function upsertState(store: Store, key: string, patch: Partial<Omit<ReminderStat
 }
 
 export function listReminders(store: Store, today = ymd()): ReminderItem[] {
-  return computeReminders(collectSources(store), loadStates(store), today);
+  return computeReminders(collectSources(store, today), loadStates(store), today);
 }
 
 export function markDone(store: Store, key: string) {
