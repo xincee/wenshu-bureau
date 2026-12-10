@@ -1,99 +1,59 @@
+<p align="center"><img src="build/icon.png" width="88" alt="文枢应用图标"></p>
+
 # 文枢 · Bureau
 
-**本地优先的个人文件管家、可溯源个人知识库、AI 双色语义看板与公章行政工作台**  
-**Local-first Desktop File Workbench, Grounded KB, AI Semantic Canvas & E-Seal Admin Registry**
+**本地优先的 Windows 办公工作台。** 整理文件、跟进订单、生成合同、归档票据，也能把需要讨论的方案和依据放到决策画布上。
 
-[中文说明](#中文简介) · [English](#english) · [Releases](../../releases) · [MIT License](LICENSE)
+[下载 Windows x64 版](https://github.com/xincee/wenshu-bureau/releases/latest) · [版本记录](https://github.com/xincee/wenshu-bureau/releases) · [问题反馈](https://github.com/xincee/wenshu-bureau/issues) · [English](#english)
 
----
+![文枢销售跟单看板，示例订单按待确认、生产跟进、待发货和已出货分栏](docs/screenshots/sales-board.png)
 
-<a id="中文简介"></a>
-## 中文简介
+## 可以用来做什么
 
-**文枢 · Bureau** 是一款基于 Electron + React + TypeScript + SQLite 构建的本地优先 Windows 桌面应用。它把“混乱文件夹的智能梳理”、“带原文出处的个人知识库”、“激发洞察的双色语义看板”与“轻量化行政资产及公章用印台账”融为一体——所有索引、印章底图与知识资产默认保存在本机，支持直接接入本机 **Ollama** 多模态视觉模型（如 `qwen2.5vl:7b`）全离线运行。
+| 工作 | 在文枢里怎么做 |
+| --- | --- |
+| **跟单与合同** | 在看板上拖动卡片更新进度，切到表格核对明细。从销售或供应商付款台账选一笔记录，直接生成可编辑的 Word 合同。公司抬头、客户或供应商、产品及金额自动带入，历史版本可从原单找回。 |
+| **制表、签批与票据归档** | 用公司抬头和 Logo 生成 Word、Excel 表单，可登记签批。拖入多张发票后，本机识别、命名、去重并归档，资料不全的留待核对。 |
+| **整理文件与知识库** | 给文件夹建索引、搜索原文，或在托管目录预览批量改名与移动。整理操作支持撤销，知识条目可追溯到原文。 |
+| **决策与复盘** | 把方案、证据和假设放进画布，按标准加权评分，查看底线、评分依据与优先验证的假设，再记录结案理由和复盘结果。 |
 
-### 核心特性
+例如，收到一笔订单后，可以在看板上跟进生产，从原单生成合同，再归档发票和登记回款。打开「办公待办」就能查看哪些单该发货、哪些回款逾期、哪些付款申请等着签字。
 
-1. **安全文件索引与自动整理**
-   - **只读 / 托管双模式**：只读目录仅建索引与缩略图、绝不改动原文件；托管目录才允许规范化移动与重命名。
-   - **预览确认 & 一键整批撤销**：所有移动与改名均先预览「原路径 → 新路径」清单，执行后支持整批一键精准还原；**文枢从不删除文件**。
-   - **版本组 & 重复查重**：自动归拢相似名称与多版文稿，识别完全重复副本。
+<details>
+<summary>查看办公待办界面（演示数据）</summary>
 
-2. **本机多模态 AI 文件分析**
-   - 直连本机 **Ollama** 等 OpenAI 兼容接口，支持视觉模型离线看图识别画面、读取文档摘要。
-   - 自动识别文件用途、分类归属、建议标签与规范目录文件名，审核确认后一键入队联动「自动整理」真实归档。
+![办公待办按回款逾期、发货跟进、付款签批和发票核对分组](docs/screenshots/office-agenda.png)
 
-3. **可溯源个人知识库**
-   - **原文片段级出处**：每条知识条目绑定源文件路径、摘录片段与行号，点击即可定位原始材料。
-   - **改动过期提醒**：底层原文件更新或缺失时，对应知识条目自动高亮提示核查。
-   - **AI 起草与循证问答**：从选中文件、目录或分类批量提炼知识草稿，问答严格依据已有条目并标注出处。
+</details>
 
-4. **自由画布看板 & 双色语义连线引擎**
-   - **青蓝「两两关联线」**：连接任意两张卡片并选择分析视角（`通用洞察`、`找商业机会`、`复盘找原因`、`对比优劣`、`提炼成SOP`、`给以后自己生意复用` 或自定义问题），自动在连线旁生成**关联分析卡**。
-   - **金橙「多点汇流线」**：选取 3 张及以上卡片，用金色汇流曲线聚合为一张**综合洞察卡**，支持**衍生卡继续作为源节点递归综合**，以及**一键升格进知识库**带齐完整上游证据链。
-   - **发现隐藏关联 & 批量摘取整合**：AI 扫描画布用虚线推荐潜在关联与聚簇；批量摘取看板要点时自动与已有知识库比对为 **新建 / 合并补充 / 口径冲突对照**。
+## 快速开始
 
-5. **公章软件盖章与行政台账（v0.4.7 增强）**
-   - **软件内视觉盖章工作台**：支持从**文枢库或电脑直接选择** `PDF` 合同/报价单/PI 及图片在线拖拽放章、设置毫米尺寸/角度/浓淡，印章下方支持**可选红色日期**，多页 PDF 一键加盖右侧**【骑缝章】**；内置**白底红章自动抠图**与可选**用印口令保护**。导出不破坏原文字排版、不覆盖原文件的 `-已盖章` 副本并自动归入同文件版本组。（注：视觉电子章不含第三方 CA 司法数字签名。）
-   - **公章、证照到期与用印双模式台账**：同时记录「软件盖章」「在柜用印」「外带借出/归还」，每笔流水直接绑定留档扫描件/审批图；支持按印章筛选流水，一键导出《用印台账》Markdown 与 **Excel CSV**。证照/资产支持到期/年检日自动进入「到期提醒」，首页新增**行政公章汇总卡**一键直达待关注事项。
-   - **物料盘点、展会打包借还与达人寄样**：支持供应商与参考单价记录、展会多件「批量打包借出 / 整批核对归还」、报损/现场赠出 `adjust` 平账、外部收件方与快递单号隔离登记，以及物料台账一键导出 **Excel CSV**。
-   - **工作手机号 → 社媒账号矩阵 & 交接清单**：每张手机卡下挂载跨平台社媒账号、所属品牌、保险箱索引与「社媒素材」排期联动；一键生成按人汇总的 Markdown 离职/调岗交接清单。
+1. 在 [GitHub Releases](https://github.com/xincee/wenshu-bureau/releases/latest) 下载最新的 Windows x64 ZIP。
+2. 完整解压到本机文件夹，运行 `文枢.exe`。
+3. 要跟单、做合同或归档发票，可直接打开「行政台账」。要整理现有资料，可以先用只读模式添加文件夹。
 
-6. **日常入口与三套主题**
-   - 全局快捷键搜索浮窗（`Alt+Space`）、系统托盘、Windows 右键菜单、每日工作日志与「10 分钟首次理顺」向导；内置 `标准`、`EVA·深色`、`EVA·白色`。
+AI 默认关闭。文件整理、台账、制表、发票识别和规则化决策分析都可在本机运行。需要文字抽取或辅助分析时，可在「设置 → AI 模型」接入本机模型或兼容接口。使用远程接口时，参与该次 AI 处理的内容会发给你配置的服务。
 
-### 快速开始（Windows）
+## 从源码运行
 
-- **直接运行便携版**：前往 [**Releases**](../../releases) 下载最新版 Windows x64 ZIP，解压后双击 `文枢.exe` 即可使用。
-- **开启全离线视觉 AI（可选）**：安装 [Ollama](https://ollama.com/) 并执行 `ollama pull qwen2.5vl:7b`，然后在文枢右上角 **设置 → AI 模型 → Ollama 视觉版 (qwen2.5vl:7b) → 检测本机模型 → 保存并开启**。
+文枢基于 Electron、React、TypeScript 和 SQLite。Windows 开发环境可使用 Node.js 24 LTS。
 
----
-
-<a id="english"></a>
-## English
-
-**WenShu · Bureau** is a local-first Windows desktop workspace (Electron + React + TypeScript + SQLite) uniting **safe folder indexing & organization**, a **source-grounded personal KB**, an **AI dual-color semantic canvas**, and an **offline e-seal stamping & administrative registry**. Everything stays locally on your machine with native offline support for **Ollama** vision-language models (such as `qwen2.5vl:7b`).
-
-### Key Capabilities
-
-- **Safe Indexing & Reversible Organization**: Dual `readonly` / `managed` modes, full `before → after` move/rename preview, batch **Undo**, and a strict guarantee that **Bureau never deletes your files**.
-- **Local Multimodal File Analysis**: Offline image/document classification, tag extraction, and smart filing queue via Ollama or any OpenAI-compatible endpoint.
-- **Grounded Personal Knowledge Base**: Citation-linked Q&A, snippet-level file provenance, and automatic staleness alerts when source documents change.
-- **Freeform Canvas & Dual-Color Semantic Links**: Cyan pairwise relation analysis cards, amber-gold multi-node synthesis hubs with recursive linking, AI link discovery, and batch harvest into KB (**Create / Merge / Conflict**).
-- **Offline Visual E-Seal Stamping & Admin Registry (`v0.4.7`)**:
-  - Interactive PDF & image visual stamp placement (picking files from the library or directly from your PC) with millimeter sizing, optional **red stamp date** below the seal, rotation/opacity controls, multi-page right-edge **cross-page seam stamping (骑缝章)**, built-in white-paper red-seal PNG cutout, and optional PIN protection—preserving original files, creating suffixed version-grouped copies, and logging every impression with linked evidence files. *(Visual e-seal only; does not replace CA-certified legal digital signatures.)*
-  - Seal-filtered ledger & supplies stocktake (`adjust` / loss write-off), batch event kit checkout/return, supplier/MOQ metadata, external influencer sample tracking (`counterparty` & `trackingNo`), **Excel-ready CSV export** for seal & supplies ledgers, **certificate/asset expiry reminders**, **Home admin & seal summary card**, phone SIM → multi-account social matrix, and per-person handover checklists.
-- **Daily Workbench & 3 Switchable Themes**: Global quick-search (`Alt+Space`), system tray, Explorer context menu, Daily Work Log, 10-minute Onboarding Wizard, and three themes (`Standard`, `EVA Dark`, `EVA Light`).
-
-### Quick Start
-
-1. **Portable Windows Build**: Download the latest Windows x64 ZIP from [**Releases**](../../releases), extract it, and run `文枢.exe`.
-2. **Offline Local AI (Optional)**: Install [Ollama](https://ollama.com/), run `ollama pull qwen2.5vl:7b`, and configure it under **Settings → AI Model**.
-3. **Build from Source (Node.js 20+)**:
-
-```bash
-npm install
-npm run build
+```powershell
+git clone https://github.com/xincee/wenshu-bureau.git
+cd wenshu-bureau
+npm ci
 npm test
 npm start
 ```
 
----
+应用核心逻辑位于 `src/core`，Electron 主进程位于 `src/main`，界面位于 `src/renderer`。
 
-## 开源许可 / License
+## 开源许可
 
-文枢源码采用 [MIT 许可证](LICENSE)。第三方组件与字体适用各自的许可证。Windows 安装包附有 `LICENSE` 与 `THIRD-PARTY-LICENSES.txt`。
+文枢源码采用 [MIT 许可证](LICENSE)。第三方组件与字体适用各自的许可证。Windows 包包含 `LICENSE` 和 `THIRD-PARTY-LICENSES.txt`。
 
-WenShu Bureau is available under the [MIT License](LICENSE). Third-party components and fonts are distributed under their own licenses.
+## English
 
-## Project Structure / 项目结构
+WenShu Bureau is a local-first Windows desktop app for organizing files, tracking sales orders, generating editable Word contracts, archiving invoices, and reviewing evidence-backed decisions. The sales board supports drag-and-drop, and purchase and sales ledgers can generate contracts using the original record. AI is optional and supports local or compatible remote model endpoints.
 
-```text
-├── src/
-│   ├── core/        # SQLite store, auto-organize, KB, semantic canvas, admin & PDF e-seal engine
-│   ├── main/        # Electron main process, IPC, quick-search, tray & shell menu
-│   └── renderer/    # React UI, stamp studio modal, canvas editor & 3 themes
-├── test/            # Vitest unit tests & theme/schema/stamp/admin regression suites
-├── e2e/             # Playwright Electron end-to-end UI tests & mock AI server
-└── scripts/         # esbuild bundler & portable ZIP packager
-```
+Download the Windows x64 ZIP from [Releases](https://github.com/xincee/wenshu-bureau/releases/latest), extract the entire archive, and run `文枢.exe`. Source code is available under the [MIT License](LICENSE).
