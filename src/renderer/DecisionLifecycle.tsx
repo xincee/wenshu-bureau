@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState,useEffect } from 'react';
 import { decisionOptions, isRating, weightedTotals, type Decision, type DecisionAction, type SealDecisionInput } from '../core/decision';
+import {api} from './api';
+import {money,type TradeView} from '../core/trade-types';
 import { ymd } from '../core/calendar';
 import type { BoardItem } from '../core/projects';
 import { biText } from './i18n';
 import { confirmDialog, Modal } from './ui';
 
-export function DecisionLifecycle({ decision, items, busy, onAction, onClose, onExport, onReopen }: {
+export function DecisionLifecycle({ projectId,decision, items, busy, onAction, onClose, onExport, onReopen }: {
+  projectId:number;
   decision: Decision;
   items: BoardItem[];
   busy: boolean;
@@ -15,7 +18,7 @@ export function DecisionLifecycle({ decision, items, busy, onAction, onClose, on
   onReopen: () => Promise<void>;
 }) {
   return decision.verdict
-    ? <Retrospective decision={decision} busy={busy} onAction={onAction} onClose={onClose} onExport={onExport} onReopen={onReopen} />
+    ? <Retrospective projectId={projectId} decision={decision} busy={busy} onAction={onAction} onClose={onClose} onExport={onExport} onReopen={onReopen} />
     : <SealDecision decision={decision} items={items} busy={busy} onAction={onAction} onExport={onExport} onClose={onClose} />;
 }
 
@@ -75,12 +78,14 @@ function SealDecision({ decision, items, busy, onAction, onExport, onClose }: {
   </Modal>;
 }
 
-function Retrospective({ decision, busy, onAction, onClose, onExport, onReopen }: {
-  decision: Decision; busy: boolean; onAction: (action: DecisionAction) => Promise<boolean>;
+function Retrospective({ projectId,decision, busy, onAction, onClose, onExport, onReopen }: {
+  projectId:number; decision: Decision; busy: boolean; onAction: (action: DecisionAction) => Promise<boolean>;
   onClose: () => void; onExport: () => Promise<void>; onReopen: () => Promise<void>;
 }) {
   const verdict = decision.verdict!;
   const history = decision.retrospective;
+  const [tradeRows,setTradeRows]=useState<TradeView[]>([]),[formStatus,setFormStatus]=useState(''),[creating,setCreating]=useState(false);
+  useEffect(()=>{void api.tradeList().then(rows=>setTradeRows(rows.filter(o=>o.projectId===projectId))).catch(e=>setFormStatus(String(e)));},[projectId]);
   const [result, setResult] = useState(history?.result ?? '');
   const [quality, setQuality] = useState(history?.decisionQuality.toString() ?? '');
   const [outcome, setOutcome] = useState(history?.outcome.toString() ?? '');
@@ -89,6 +94,7 @@ function Retrospective({ decision, busy, onAction, onClose, onExport, onReopen }
   const relevant = weightedTotals(decision, Object.keys(verdict.optionNames));
   return <Modal width={840} title={biText('结案复盘', 'Decision review')} className="clue-reading-modal" onClose={onClose}
     footer={<>
+      <button className="btn" disabled={busy||creating} onClick={async()=>{setCreating(true);try{const f=await api.tradeDecisionForm(projectId);setFormStatus('采购请购草稿已归档，可到行政台账核对和导出。');}catch(e){setFormStatus(String(e));}finally{setCreating(false);}}}>生成采购请购单</button>
       <button className="btn" disabled={busy} onClick={() => void onReopen()}>{biText('重新立案', 'Reopen as a new case')}</button>
       <button className="btn" disabled={busy} onClick={() => void onExport()}>{biText('导出决策记录', 'Export decision record')}</button>
       <button className="btn btn-primary" disabled={!valid || busy}
@@ -101,7 +107,8 @@ function Retrospective({ decision, busy, onAction, onClose, onExport, onReopen }
         <h4>{biText('当时的决策', 'Original decision')}</h4>
         <p>{decision.question}</p>
         <p><strong>{verdict.optionNames[verdict.optionItemId]}</strong> · {verdict.by} · {ymd(verdict.at)}</p>
-        <p>{verdict.rationale}</p>
+        <p>{verdict.rationale}</p><p role="status">{formStatus}</p>
+        {tradeRows.length>0&&<><strong>关联台账执行情况</strong>{tradeRows.map(o=><p key={o.id}>{o.number}　{o.party}　{o.currency} {money(o.total)}　{o.kind==='销售'?'已收':'已付'} {money(o.paid)}　{o.delivery}</p>)}</>}
         {!!relevant.length && <ul>{relevant.map((row) => <li key={row.optionItemId}>
           {verdict.optionNames[row.optionItemId]} · {row.vetoes.length ? biText('底线未通过', 'Below minimum')
             : row.total?.toFixed(2) ?? biText('待评分', 'Unscored')}

@@ -1,0 +1,34 @@
+.skill-desk fieldset {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px;margin:20px 0 0;padding:0;border:0}
+.skill-desk label {display:grid;gap:5px;font-size:13px}
+.skill-desk :is(input,select,textarea) {border:1px solid #c5cfc6;border-radius:6px;padding:7px 9px;background:white;color:#26382c;font:inherit}
+.skill-wide,.skill-actions {grid-column:1/-1}
+.skill-wide>button {margin-top:6px}.skill-actions {display:flex;gap:8px}
+.skill-result {border-top:1px solid #ccd7cd;margin-top:15px;padding-top:12px;overflow-wrap:anywhere}
+.skill-result pre {font:inherit;line-height:1.65;white-space:pre-wrap}.skill-result button {margin:3px}
+@container(max-width:590px){.skill-desk fieldset {grid-template-columns:1fr}}
+.office-mast {margin-bottom:20px}
+.office-mast h2 {margin:0 0 10px}
+.office-nav {display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line,#d2d8d2);padding-bottom:8px}
+.office-nav button {font:inherit;font-size:13px;color:inherit;background:transparent;border:1px solid transparent;border-radius:7px;padding:7px 10px;cursor:pointer}
+.office-nav button:hover,.office-nav button.on {background:#e3ece6;color:#244b39}
+.office-nav button.on {font-weight:650}
+.office-agenda {background:#fbfcf9;color:#243b32;padding:clamp(15px,2.5vw,32px);border:1px solid #dce2d9;border-radius:16px;container-type:inline-size}
+.agenda-head,.agenda-queue>header,.office-agenda footer {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.agenda-head h3 {margin:0;font-size:22px;line-height:1.35}
+.agenda-head p {font-size:13px;color:#526456;margin:5px 0 0}
+.agenda-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:22px 0}
+.agenda-metric {text-align:left;display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;border:1px solid transparent;border-radius:10px;padding:14px 12px;cursor:pointer;color:#2b4035;background:#f1eae3}
+.agenda-metric.tone-1 {background:#e6eff2}.agenda-metric.tone-2 {background:#e7efe7}.agenda-metric.tone-3 {background:#eeecf1}
+.agenda-metric[aria-pressed=true] {border-color:#4b6253}
+.agenda-metric span {font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.agenda-metric strong {font:600 22px 'Segoe UI',sans-serif}.agenda-metric small {grid-column:1/-1;font-size:12px;color:#48584e}
+.agenda-queue {background:white;border:1px solid #dce2d9;border-radius:10px;padding:12px 16px}
+.agenda-queue h4,.agenda-advice h4 {margin:0;font-size:15px}
+.agenda-task {display:grid;grid-template-columns:20px 1fr 1fr auto;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #e4e9e2;font-size:13px}
+.agenda-task>div {min-width:0;overflow-wrap:anywhere}.agenda-task input {accent-color:#375849}
+.agenda-task small {display:block;color:#546358;margin-top:3px;font-size:12px}.agenda-queue>header {padding-bottom:8px}
+.agenda-empty {font-size:13px;color:#536259;padding:12px 0}
+.office-agenda footer {margin:14px 0 0;justify-content:flex-end;flex-wrap:wrap}.office-agenda footer>span {margin-right:auto;font-size:13px}
+.agenda-advice p {white-space:pre-wrap;line-height:1.6}.agenda-advice {padding:14px;background:#ecf2ed;border-radius:8px;margin-top:12px}
+@container(max-width:790px){.agenda-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:540px){.agenda-task{grid-template-columns:18px 1fr auto}.agenda-task>div:nth-child(3){grid-column:2}.agenda-task>button{grid-column:3;grid-row:span 1}.agenda-metric span{font-size:13px}}

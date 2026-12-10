@@ -14,7 +14,13 @@ import { PublishModal } from './Social';
 import { attempt, confirmDialog, Icon, toast } from './ui';
 import { useLocale } from './i18n';
 
-type AdminTab = 'phones' | 'seals' | 'items' | 'counterparties' | 'handover';
+import {OfficeSkills} from './OfficeSkills';
+import {OfficeAgenda} from './OfficeAgenda';
+import {InvoiceDesk} from './InvoiceDesk';
+import {TradeDesk} from './TradeDesk';
+import { OfficeForms } from './OfficeForms';
+
+type AdminTab = 'skills'|'agenda'|'invoices'|'sales'|'purchases'|'forms' | 'phones' | 'seals' | 'items' | 'counterparties' | 'handover';
 
 function expireDaysLeft(expireDate: string, todayStr: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(expireDate)) return null;
@@ -42,7 +48,10 @@ export function AdminView({
   onChanged: () => void;
 }) {
   const { bi } = useLocale();
-  const [tab, setTab] = useState<AdminTab>('phones');
+  const [formKey,setFormKey]=useState('');
+  const [tab, setActiveTab] = useState<AdminTab>('agenda');
+  const [recordId,setRecordId] = useState('');
+  function setTab(next:AdminTab) {setRecordId('');setActiveTab(next);}
 
   // Phones & nested social accounts
   const [phones, setPhones] = useState<AdminPhone[]>([]);
@@ -222,12 +231,15 @@ export function AdminView({
 
   return (
     <div className="page v5-admin" data-testid="admin">
-      <div className="row between center wrap gap">
-        <div>
-          <h2>{bi('行政台账', 'Admin Registry')}</h2>
-          <p className="muted small">{bi('公章用印、物料借还与工作号矩阵', 'Seals & stamping, supplies ledger, work SIMs & social accounts')}</p>
-        </div>
-        <div className="seg seg-text">
+      <div className="office-mast">
+        <h2>{bi('行政与业务工作台', 'Office Workspace')}</h2>
+        <nav className="office-nav" aria-label="办公模块">
+          <button data-testid="admin-tab-agenda" className={tab==='agenda'?'on':''} onClick={()=>setTab('agenda')}>{bi('办公待办','Work Queue')}</button>
+          <button data-testid="admin-tab-skills" className={tab==='skills'?'on':''} onClick={()=>setTab('skills')}>{bi('办公技能','Office Skills')}</button>
+          <button data-testid="admin-tab-invoices" className={tab==='invoices'?'on':''} onClick={()=>setTab('invoices')}>发票档案</button>
+          <button data-testid="admin-tab-sales" className={tab==='sales'?'on':''} onClick={()=>setTab('sales')}>销售台账</button>
+          <button data-testid="admin-tab-purchases" className={tab==='purchases'?'on':''} onClick={()=>setTab('purchases')}>供应商付款</button>
+          <button data-testid="admin-tab-forms" className={tab === 'forms' ? 'on' : ''} onClick={() => setTab('forms')}>{bi('自动制表与归档','Forms & Archive')}</button>
           <button className={tab === 'phones' ? 'on' : ''} onClick={() => setTab('phones')} data-testid="admin-tab-phones">
             {bi('手机号与社媒', 'Phones & Social')} ({state.admin.phoneCount})
           </button>
@@ -243,10 +255,10 @@ export function AdminView({
           <button className={tab === 'handover' ? 'on' : ''} onClick={() => setTab('handover')} data-testid="admin-tab-handover">
             {bi('按人交接清单', 'Handover')}
           </button>
-        </div>
+        </nav>
       </div>
 
-      <div className="v5-admin-kpis">
+      {!['skills','agenda','forms','sales','purchases','invoices'].includes(tab) && <div className="v5-admin-kpis">
         <div className="v5-stat-card">
           <span className="muted small">{bi('在用工作手机号', 'Work SIM Cards')}</span>
           <b data-testid="admin-kpi-phones">{bi(`${state.admin.phoneCount} 张`, `${state.admin.phoneCount} SIMs`)}</b>
@@ -263,9 +275,9 @@ export function AdminView({
           <span className="muted small">{bi('待归还借用 / 库存预警', 'Open Loans / Low Stock')}</span>
           <b data-testid="admin-kpi-alerts">{bi(`${state.admin.openLoanCount} 笔借出 · ${state.admin.lowStockCount} 项预警`, `${state.admin.openLoanCount} Loan(s) · ${state.admin.lowStockCount} Low`)}</b>
         </div>
-      </div>
+      </div>}
 
-      {tab === 'phones' ? (
+      {tab==='skills'?<OfficeSkills ai={state.ai.ready} openForm={key=>{setFormKey(key);setTab('forms');}} openInvoice={id=>{setRecordId(id);setActiveTab('invoices');}}/>:tab==='agenda'?<OfficeAgenda ai={state.ai.ready} version={dataVersion} open={task=>{setRecordId(task.recordId);setActiveTab(task.source);}}/>:tab==='invoices'?<InvoiceDesk initialId={recordId}/>:tab==='sales'||tab==='purchases'?<TradeDesk initialId={recordId} key={tab} kind={tab==='sales'?'销售':'采购'} ai={state.ai.ready} onOpen={key=>{setFormKey(key);setTab('forms');}}/>:tab === 'forms' ? <OfficeForms aiReady={state.ai.ready} initialKey={formKey}/> : tab === 'phones' ? (
         <div className="v5-admin-section" data-testid="admin-phones-pane">
           <div className="v5-admin-toolbar">
             <input className="input input-sm" value={phoneQ} onChange={(e) => setPhoneQ(e.target.value)} placeholder={bi('搜手机号、别名、保管人、社媒账号或品牌…', 'Search phone, label, holder, or social handle…')} data-testid="admin-phone-q" />

@@ -44,7 +44,7 @@ try {
 
   // 1. Navigate to 行政台账 -> 物料登记与领用
   await page.getByTestId('nav-admin').click();
-  await page.getByTestId('admin-phones-pane').waitFor({ timeout: 5000 });
+  await page.getByRole('region', {name:'办公待办'}).waitFor({ timeout: 5000 });
   await page.getByTestId('admin-tab-items').click();
   await page.getByTestId('admin-item-new').click();
   await page.getByTestId('item-name-input').fill('iPhone 15 拍摄机 #2');

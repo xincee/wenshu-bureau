@@ -123,6 +123,14 @@ export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string | ChatContentPart[];
 }
+export interface ToolMessage {
+  role: 'assistant' | 'tool';
+  content: string | null;
+  tool_call_id?: string;
+  tool_calls?: ToolCall[];
+}
+export interface ToolCall {id:string;type:'function';function:{name:string;arguments:string}}
+export interface ChatTool {type:'function';function:{name:string;description:string;parameters:Record<string,unknown>}}
 
 export class AiError extends Error {
   constructor(message: string, public code: 'off' | 'auth' | 'rate' | 'network' | 'timeout' | 'notfound' | 'server' | 'cancel' | 'bad') {
@@ -185,6 +193,11 @@ export interface ChatOptions {
 
 /** One chat completion (non-streaming). Resolves with the reply text. */
 export async function chat(o: ChatOptions): Promise<string> {
+  const message = await completion(o);
+  if (typeof message?.content !== 'string') throw new AiError('模型没有返回文字结果', 'bad');
+  return message.content;
+}
+export async function completion(o: Omit<ChatOptions,'messages'> & {messages:(ChatMessage|ToolMessage)[]}, tools?: ChatTool[]): Promise<ToolMessage> {
   const f: FetchLike = o.fetchImpl ?? ((url, init) => fetch(url, init));
   const key = (o.key ?? '').trim();
   const timeout = AbortSignal.timeout(o.timeoutMs ?? 120000);
@@ -195,7 +208,7 @@ export async function chat(o: ChatOptions): Promise<string> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify({ model: o.model, messages: o.messages, stream: false, temperature: o.temperature ?? 0.2,
-        ...(o.maxTokens ? { max_tokens: o.maxTokens } : {}), ...(o.responseFormat ? { response_format: o.responseFormat } : {}) }),
+        ...(tools ? {tools, tool_choice:'required'} : {}), ...(o.maxTokens ? { max_tokens: o.maxTokens } : {}), ...(o.responseFormat ? { response_format: o.responseFormat } : {}) }),
       signal,
     });
   } catch (e) {
@@ -210,9 +223,9 @@ export async function chat(o: ChatOptions): Promise<string> {
     throw new AiError('AI 服务返回的不是预期的格式，请检查接口地址是不是 OpenAI 兼容接口（通常以 /v1 结尾）', 'bad');
   }
   if (j?.error) throw new AiError(`AI 服务返回错误：${redact(String(j.error?.message ?? j.error), key).slice(0, 160)}`, 'server');
-  const text = j?.choices?.[0]?.message?.content;
-  if (typeof text !== 'string') throw new AiError('AI 服务返回的不是预期的格式，请检查接口地址是不是 OpenAI 兼容接口（通常以 /v1 结尾）', 'bad');
-  return text;
+  const message = j?.choices?.[0]?.message;
+  if (!message || typeof message !== 'object') throw new AiError('AI 服务返回的不是预期的格式，请检查接口地址是不是 OpenAI 兼容接口（通常以 /v1 结尾）', 'bad');
+  return message;
 }
 
 /** Query available model IDs from an OpenAI-compatible `/models` endpoint (with Ollama `/api/tags` fallback). */

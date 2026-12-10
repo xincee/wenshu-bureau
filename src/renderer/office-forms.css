@@ -1,0 +1,151 @@
+.office-forms { --of-ink:#202020; --of-muted:#525252; --of-edge:#c6c6c6; --of-tint:#f4f4f4; background:#f5f5f5;color:var(--of-ink);border:1px solid var(--of-edge);border-radius:12px;padding:18px;margin:14px 0;display:grid;grid-template-columns:minmax(214px,.75fr) minmax(0,2fr);gap:20px;min-width:0;font:14px/1.55 "Microsoft YaHei UI",sans-serif;color-scheme:light;container-type:inline-size; }
+ .v5-admin .seg.seg-text {max-width:100%;flex-wrap:wrap}
+.trade-desk,.trade-editor,.trade-detail {min-width:0;box-sizing:border-box;border:1px solid #ccc;background:#fff;color:#222;padding:16px;border-radius:8px;margin:12px 0;font:14px/1.55 "Microsoft YaHei UI",sans-serif;color-scheme:light}
+.trade-desk * {box-sizing:border-box}
+.trade-desk.sales-desk {background:#fcfcfa;border:0;padding:20px 18px;container-type:inline-size}
+.sales-desk .trade-bar h3 {font-size:22px;letter-spacing:.03em;font-weight:620}
+.sales-navigation,.sales-follow,.sales-view,.sales-lane header,.sales-card .card-meta,.sales-card footer,.card-dates {display:flex;align-items:center;gap:7px}
+.sales-navigation {justify-content:space-between;flex-wrap:wrap;margin:20px 0 12px}
+.sales-follow {gap:4px;flex-wrap:wrap}
+.trade-desk .sales-follow button {border:0;background:transparent;color:#575951;display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:20px}
+.trade-desk .sales-follow button[aria-pressed=true] {background:#27372f;color:white}
+.sales-follow b {font:600 12px/1.4 "Segoe UI",sans-serif}
+.sales-view {border:1px solid #d6d8d2;border-radius:8px;padding:2px;gap:2px}
+.trade-desk .sales-view button {border:0;background:transparent;font-size:13px}
+.trade-desk .sales-view button[aria-pressed=true] {background:#e6e9e3;color:#20352a;font-weight:600}
+.sales-desk .sales-filters {display:flex;justify-content:flex-start;align-items:end}
+.sales-filters label:first-child {width:min(320px,100%)}
+.sales-desk .sales-filters input,.sales-desk .sales-filters select {border-color:#d4d8d1;border-radius:6px}
+.sales-desk .trade-totals {background:transparent;color:#444c45;border-top:1px solid #dedfd9;padding:9px 0;margin:12px 0;gap:14px;font-size:13px}
+.purchase-views {display:flex;justify-content:flex-end;margin:8px 0}
+.supplier-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px}
+.supplier-card {background:#f7f8f4;border:1px solid #dbe0d8;border-radius:12px;padding:15px}
+.supplier-card>small {color:#58655d}.trade-desk .supplier-card h4 {font-size:17px}
+.supplier-money {display:flex;align-items:baseline;gap:10px;margin:15px 0 0}
+.supplier-money span {font-size:12px;color:#53594f}.supplier-money strong {font:600 20px "Segoe UI",sans-serif}
+.supplier-card progress {width:100%;height:5px;accent-color:#637f6d}
+.supplier-contracts {display:grid;gap:4px;margin-top:10px}
+.trade-desk .supplier-contracts button {display:flex;justify-content:space-between;border:0;border-top:1px solid #d9ded8;border-radius:0;background:transparent;padding:8px 0;font-size:13px}
+.supplier-contracts span {color:#59655d}
+.sales-board {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+.sales-lane {--lane-bg:#f4f1e9;--lane-dot:#a88543;background:var(--lane-bg);border-radius:12px;padding:10px;min-height:126px;transition:box-shadow .15s}
+.sales-lane.blue {--lane-bg:#edf1f5;--lane-dot:#69839b}
+.sales-lane.sage {--lane-bg:#ebf2ee;--lane-dot:#568573}
+.sales-lane.lilac {--lane-bg:#f1eef4;--lane-dot:#8b7b9e}
+.sales-lane.drop-target {box-shadow:inset 0 0 0 2px var(--lane-dot)}
+.sales-lane header {padding:0 4px 9px}
+.sales-lane h4 {font-weight:600;font-size:14px}
+.lane-dot {width:8px;height:8px;background:var(--lane-dot);border-radius:50%}
+.lane-count {margin-left:auto;font-size:12px;color:#535852}
+.sales-card {background:white;border:1px solid #00000012;border-radius:9px;box-shadow:0 2px 5px #151e1910;padding:12px;margin:0 0 9px;cursor:grab}
+.sales-card:last-child {margin-bottom:0}.sales-card.selected {outline:2px solid var(--lane-dot)}.sales-card.dragging {opacity:.5}
+.sales-card .card-meta {justify-content:space-between;flex-direction:row;padding:0}
+.sales-desk .card-meta button,.sales-desk button.card-party {padding:0;background:transparent;border:0;text-align:left}
+.sales-desk .card-meta button {font:12px/1.5 Consolas,monospace;color:#51594f}
+.sales-card .card-meta>span {font-size:12px;color:#666c65}
+.sales-desk button.card-party {margin:7px 0 0;font-size:16px;font-weight:620;overflow-wrap:anywhere}
+.card-product {margin:3px 0;font-size:13px;color:#586059;overflow-wrap:anywhere}
+.card-value {font:600 20px/1.5 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:9px 0 3px}
+.card-value small {font:500 12px "Segoe UI",sans-serif;color:#565d57}
+.card-dates,.sales-card footer {justify-content:space-between;font-size:12px;color:#505851}
+.card-dates b {font-weight:500;font-variant-numeric:tabular-nums}
+.card-overdue {display:block;color:#7b382d;margin-top:5px}
+.sales-card footer {border-top:1px solid #eee;margin-top:10px;padding-top:8px}
+.sales-desk .sales-card footer select {background:var(--lane-bg);border:0;border-radius:12px;padding:2px 7px;font-size:12px;color:#333}
+.lane-empty {text-align:center;border:1px dashed #0002;padding:15px 4px;border-radius:8px;color:#626962;font-size:13px}
+@container(max-width:850px){.sales-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:470px){.sales-board{grid-template-columns:1fr}.sales-navigation{align-items:flex-start;gap:10px}}
+@media(prefers-reduced-motion:reduce){.sales-lane{transition:none}}
+
+.trade-desk :is(h3,h4) {margin:6px 0;color:#222}
+.trade-desk :is(input,select,textarea,button){font:inherit;border:1px solid #bbb;background:white;color:#222;padding:5px 8px;border-radius:4px;min-width:0}
+.trade-desk button,.trade-desk summary {cursor:pointer}
+.trade-desk button:disabled {opacity:.5}
+.trade-desk button:hover {background:#eee}
+.trade-desk button.trade-primary {background:#282828;color:white}
+.trade-desk label {display:grid;gap:3px;font-size:13px;color:#454545}
+.trade-desk :focus-visible{outline:2px solid #444;outline-offset:2px}
+.trade-bar,.trade-totals,.trade-stats,.trade-file,.trade-filters {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.trade-grid,.trade-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:10px 0}
+.trade-totals,.trade-stats {justify-content:flex-start;font-variant-numeric:tabular-nums;background:#f6f6f6;padding:10px;margin:10px 0}
+.trade-stats div {padding:0 10px}.trade-stats b {display:block}
+.trade-scroll {overflow:auto;max-height:50vh;border:1px solid #ccc}
+.trade-scroll table {width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;color:#222;font-size:13px}
+.trade-scroll th,.trade-scroll td {text-align:left;border-right:1px solid #ddd;border-bottom:1px solid #ddd;white-space:nowrap;padding:7px;font-variant-numeric:tabular-nums}
+.trade-scroll th {position:sticky;top:0;background:#f0f0f0;z-index:1}
+.trade-scroll :is(th,td):first-child {position:sticky;left:0;background:white}
+.trade-scroll th:first-child {background:#eee;z-index:2}
+.trade-scroll td button {padding:3px 7px}.trade-scroll tr[aria-selected=true] td {background:#ededed}
+.trade-detail section,.trade-detail details,.trade-ai,.trade-request {border-top:1px solid #ddd;margin-top:14px;padding-top:10px}
+.trade-drop {padding:14px;border:1px dashed #888;margin:10px 0}
+.trade-file {justify-content:flex-start}.trade-file details {margin:0;border:0;padding:0}
+.trade-desk pre {white-space:pre-wrap;max-height:220px;overflow:auto}
+.trade-desk [role=alert],.trade-desk [role=status] {overflow-wrap:anywhere}
+.office-forms * {box-sizing:border-box}
+.office-forms :is(input,textarea,select,button) {font:inherit;color:var(--of-ink);letter-spacing:normal;text-transform:none}
+.office-forms :is(input,textarea,select) {border:1px solid var(--of-edge);background:white;border-radius:5px;padding:7px 9px;width:100%;min-width:0}
+.office-forms :is(button,summary) {cursor:pointer}
+.office-forms button {border:1px solid var(--of-edge);background:white;border-radius:6px;padding:7px 12px;min-height:36px}
+.office-forms button:hover {background:var(--of-tint)}
+.office-forms button.of-primary {background:#303030;border-color:#303030;color:white}
+.office-forms button:disabled {opacity:.52;cursor:default}
+.office-forms :focus-visible {outline:2px solid #444444;outline-offset:2px}
+.office-forms h3 {font-size:16px;margin:0;color:var(--of-ink);font-weight:650;letter-spacing:.02em}
+.office-forms label,.of-stack,.of-tools {display:grid;gap:5px;align-content:start}
+.office-forms label,.office-forms summary,.office-forms small {font-size:13px;color:var(--of-muted)}
+.of-tools,.of-stack {gap:13px}
+.of-tools {padding:4px 0;min-width:0}
+.of-tools details {padding-bottom:12px;border-bottom:1px solid var(--of-edge)}
+.of-tools details[open] summary {margin-bottom:10px}
+.office-forms .of-check {display:flex;align-items:center;gap:8px}
+.of-check input {width:auto}
+.of-main,.of-paper,.of-fields label {min-width:0}
+.of-feedback:empty {display:none}
+.of-feedback {padding:8px 0 12px;color:var(--of-ink);overflow-wrap:anywhere}
+.of-paper,.of-empty,.of-archive {background:#fff;border:1px solid var(--of-edge);padding:clamp(14px,2.4vw,30px);border-radius:8px}
+.of-paper header {display:flex;align-items:center;gap:14px;border-bottom:2px solid #595959;padding-bottom:16px;margin-bottom:16px}
+.of-paper header div {flex:1;overflow-wrap:anywhere}
+.of-paper header span {font-size:13px;color:var(--of-muted)}
+.office-forms .of-paper header h3 {font-size:21px;line-height:1.45}
+.of-logo {object-fit:contain;max-width:106px;height:36px}
+.of-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.of-fields textarea,.of-table textarea {resize:vertical;field-sizing:content}
+.of-table {overflow-x:auto;margin:20px 0 10px}
+.office-forms table {border-collapse:collapse;width:100%;font-size:13px}
+.office-forms :is(td,th) {border:1px solid var(--of-edge);padding:4px;text-align:left;min-width:64px}
+.office-forms th {background:var(--of-tint);color:var(--of-ink);padding:6px}
+.office-forms td textarea {border:0;min-height:32px;padding:4px}
+.office-forms :is(td,th):last-child:has(button),.office-forms th:empty {width:36px;min-width:30px}
+.of-table td button {border:0;padding:1px 6px}
+.of-actions,.of-entry,.of-signed {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.of-actions b {font-variant-numeric:tabular-nums;margin-left:auto}
+.of-signed,.of-sign {border-top:1px solid var(--of-edge);margin-top:20px;padding-top:14px;color:var(--of-muted)}
+.of-sum {margin-left:auto;text-align:right;display:grid;gap:3px}
+.of-sum span {font-size:13px;color:var(--of-muted)}
+.of-paper.pay-paper header {position:relative;display:block;text-align:center}
+.of-paper.pay-paper header div {padding:0 min(16%,100px)}
+.of-paper.pay-paper header .of-logo {position:absolute;top:5px;left:0;width:15%}
+.of-paper.pay-paper header>small {position:absolute;right:0;top:0}
+.pay-scroll {overflow-x:auto}
+.office-forms .pay-grid {table-layout:fixed;min-width:500px}
+.office-forms .pay-grid th {text-align:center;font-size:13px;font-weight:600;line-height:1.5}
+.office-forms .pay-grid :is(td,th) {min-width:0;padding:5px;vertical-align:middle}
+.pay-grid textarea {border:0;field-sizing:content;resize:vertical}
+.office-forms .pay-grid .pay-sign-cell {height:78px;text-align:center}
+.pay-sign-cell img {width:100%;max-height:38px;object-fit:contain}
+.pay-sign-cell small {display:block}
+.office-forms .pay-grid .pay-note {font-size:12px;color:var(--of-muted);padding:8px}
+.of-signed img {width:145px;height:48px;object-fit:contain}
+.of-sign {display:grid;gap:10px}
+.of-sign canvas {width:min(100%,320px);height:auto;border:1px dashed #888888;background:white;touch-action:none;cursor:crosshair}
+.of-footer {justify-content:flex-end;margin-top:10px}
+.of-empty {padding:32px}
+.of-archive {margin-top:20px}
+.of-archive h3,.of-archive>input {margin-bottom:10px}
+.of-entry {padding:6px 0;border-top:1px solid var(--of-edge);justify-content:space-between}
+.office-forms .of-entry button:first-child {border:0;display:grid;text-align:left;flex:1}
+@media(max-width:960px){.office-forms{grid-template-columns:1fr}.of-tools{grid-template-columns:repeat(2,minmax(0,1fr))}.of-tools h3,.of-tools details,.of-tools label:has(textarea){grid-column:1/-1}}
+@media(max-width:620px){.of-tools,.of-fields{grid-template-columns:1fr}.office-forms{padding:12px}}
+
+.office-forms .of-paper th {background:white}
+.office-forms .of-paper :is(th,td) {border-color:#a5a5a5}

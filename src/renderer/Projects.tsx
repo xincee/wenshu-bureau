@@ -2033,7 +2033,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         busy={decisionBusy} sources={decisionSources} onAction={changeScore} onAddEvidence={addDecisionEvidence}
         onOpenProject={(id) => { setDecisionOpen(false); onOpenProject(id); }} onPrepare={flush}
         onClose={() => setDecisionOpen(false)} onOpenFile={(id) => { setDecisionOpen(false); onSelect(id); }} />}
-      {clue && decision && lifecycleOpen && <DecisionLifecycle decision={decision} items={items} busy={decisionBusy}
+      {clue && decision && lifecycleOpen && <DecisionLifecycle projectId={projectId} decision={decision} items={items} busy={decisionBusy}
         onClose={() => setLifecycleOpen(false)} onAction={changeScore} onExport={exportDecision} onReopen={recreateDecision} />}
       {clue && premiseEditor && byId.has(premiseEditor) && <PremiseEditor item={byId.get(premiseEditor)!} files={decisionBoard.files}
         onClose={() => setPremiseEditor(null)} onSave={(premise) => savePremise(premiseEditor, premise)} />}

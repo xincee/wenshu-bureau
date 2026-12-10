@@ -1,3 +1,10 @@
+import type {SkillInput,SkillOutput} from '../core/office-skills';
+import type {OfficeTask} from '../core/office-agenda';
+import type {InvoiceFields,InvoiceRecord,InvoiceDirection} from '../core/invoices';
+import type { TradeKind, FileKind, TradeView, OrderInput } from '../core/trade-types';
+import type {ExtractedSale} from '../core/trade-ai';
+import type { ArchiveEntry, Company, FormDraft } from '../core/company-form';
+type FormRecord = { entry: ArchiveEntry; form: FormDraft };
 import type { SpreadsheetPreview } from '../core/content';
 import type { FileRow, QueryFilter, RootRec, SmartFolder, AppConfig, VersionGroupInfo, BatchRec, TagInfo, UnfinishedKind, MetaSnapshot, ContentMode, TriageKey, StartupView } from '../core/store';
 import type { FieldDef, NewFieldDef } from '../core/fields';
@@ -409,6 +416,46 @@ export const api = {
   onboardingApply: (folders: string[], templateId: string, contentMode: ContentMode = 'off') => call<OnboardingResult>('onboardingApply', folders, templateId, contentMode),
   // ---- v0.4.5+ 行政台账（物料登记领用 + 公章软件盖章 + 工作手机号及名下社媒账号）
   adminSummary: () => call<AdminSummary>('adminSummary'),
+  invoiceList:()=>call<{entries:InvoiceRecord[];root:string}>('invoiceList'),
+  invoiceImport:(p:string,c:string,d:InvoiceDirection,text:string)=>call<InvoiceRecord>('invoiceImport',p,c,d,text),
+  invoiceCorrect:(id:string,fields:InvoiceFields,rev:number)=>call<InvoiceRecord>('invoiceCorrect',id,fields,rev),
+  invoiceLocate:(id:string)=>call<void>('invoiceLocate',id),
+  invoiceChooseRoot:()=>call<string>('invoiceChooseRoot'),
+  tradeLink:(id:string)=>call<{returned:string;id:string;requestId:string}|null>('tradeLink',id),
+  tradeContracts:(id:string)=>call<{file:string;name:string}[]>('tradeContracts',id),
+  purchaseContractGenerate:(id:string)=>call<{file:string;created:boolean}>('purchaseContractGenerate',id),
+  saleContracts:(id:string)=>call<{file:string;name:string}[]>('saleContracts',id),
+  saleContractGenerate:(id:string)=>call<{file:string;created:boolean}>('saleContractGenerate',id),
+  officeContracts:()=>call<{file:string;name:string}[]>('officeContracts'),
+  officeOpenContract:(file:string)=>call<void>('officeOpenContract',file),
+  officeRevealReport:(file:string)=>call<void>('officeRevealReport',file),
+  officeDecisionProjects:()=>call<{id:number;name:string}[]>('officeDecisionProjects'),
+  runOfficeSkill:(input:SkillInput,ai:boolean)=>call<SkillOutput>('runOfficeSkill',input,ai),
+  officeTasks:()=>call<{asOf:string; tasks:OfficeTask[]}>('officeTasks'),
+  officeTaskAdvice:(ids:string[])=>call<string>('officeTaskAdvice',ids),
+  tradeList:()=>call<TradeView[]>('tradeList'),
+  tradeSave:(input:OrderInput,id?:string,revision?:number)=>call<string>('tradeSave',input,id,revision),
+  tradeTransfer:(id:string,input:{token:string;date:string;amount:string;note:string;reference:string;fileId:string;requestId?:string})=>call<void>('tradeTransfer',id,input),
+  tradeVoid:(id:string,token:string,reason:string)=>call<void>('tradeVoid',id,token,reason),
+  tradeReturn:(id:string,req:string,reason:string)=>call<void>('tradeReturn',id,req,reason),
+  tradeRequest:(id:string,input:{amount:string;reason:string;previous?:string;token:string})=>call<string>('tradeRequest',id,input),
+  tradeAttach:(id:string,path:string,text?:string)=>call<string>('tradeAttach',id,path,text),
+  tradeFileKind:(id:string,f:string,k:FileKind)=>call<void>('tradeFileKind',id,f,k),
+  tradeOpenFile:(id:string,f:string)=>call<void>('tradeOpenFile',id,f),
+  tradeExport:(kind:TradeKind,ids:string[])=>call<boolean>('tradeExport',kind,ids),
+  tradeExtract:(text:string)=>call<ExtractedSale>('tradeExtract',text),
+  tradeCases:()=>call<{id:number;name:string}[]>('tradeCases'),
+  tradeDecisionForm:(id:number)=>call<ArchiveEntry>('tradeDecisionForm',id),
+  formCompanies: () => call<Company[]>('formCompanies'),
+  formSaveCompany: (company:Company) => call<Company[]>('formSaveCompany',company),
+  formImportText: () => call<{name:string; text:string}|null>('formImportText'),
+  formGenerate: (text:string,company:Company,preset:string,ai:boolean) => call<FormRecord>('formGenerate',text,company,preset,ai),
+  formArchive: (form:FormDraft,status:'草稿'|'已签字'|'已导出'|'手写空表') => call<FormRecord>('formArchive',form,status),
+  formSignPayment:(key:string,role:import('../core/company-form').PaymentRole,name:string,image:string)=>call<FormRecord>('formSignPayment',key,role,name,image),
+  formEntries: () => call<ArchiveEntry[]>('formEntries'),
+  formRead: (key:string) => call<FormRecord>('formRead',key),
+  formLocate: (key:string) => call<void>('formLocate',key),
+  formSaveCopy: (key:string,format:'docx'|'xlsx'|'choose'='xlsx') => call<boolean>('formSaveCopy',key,format),
   adminListItems: (filter: { q?: string; category?: string; mode?: string; onlyLow?: boolean } = {}) => call<AdminItem[]>('adminListItems', filter),
   adminSaveItem: (input: AdminItemInput) => call<AdminItem>('adminSaveItem', input),
   adminDeleteItem: (id: number) => call<void>('adminDeleteItem', id),

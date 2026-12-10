@@ -8,6 +8,8 @@ import type { Board, BoardItem } from '../core/projects';
 import type { FileRow } from '../core/store';
 import { clueLocation } from './ClueCharts';
 import { biText } from './i18n';
+import {api} from './api';
+import type {SkillOutput} from '../core/office-skills';
 import { Modal } from './ui';
 import { DecisionTemplates, PeerReviewPanel, SimilarCases } from './DecisionCollaboration';
 import { applyDecisionTemplate, findDecisionTemplate, type DecisionTemplateId } from '../core/decision-templates';
@@ -33,6 +35,12 @@ export function DecisionWorkbench({ projectId, decision, board, busy, onAction, 
   const [tab, setTab] = useState<'settings' | 'scores' | 'review'>('settings');
   const [score, setScore] = useState<{ option: BoardItem; criterion: DecisionCriterion } | null>(null);
   const [vote, setVote] = useState('');
+  const [report,setReport]=useState<SkillOutput|null>(null),[reportBusy,setReportBusy]=useState(false),[reportError,setReportError]=useState('');
+  async function analyze() {
+    setReportBusy(true);setReportError('');
+    try {await onPrepare();setReport(await api.runOfficeSkill({skill:'analyze_decision',source:'',instruction:'',company:'',direction:'收票',projectId,files:[]},false));}
+    catch(e){setReportError(String(e));}finally{setReportBusy(false);}
+  }
   const options = decisionOptions(board.items);
   const totals = decision ? weightedTotals(decision, options.map((option) => option.id)) : [];
   const name = (id: string) => {
@@ -41,6 +49,9 @@ export function DecisionWorkbench({ projectId, decision, board, busy, onAction, 
   };
   const controlsDisabled = busy || readOnly;
   return <Modal width={860} title={biText('决策评分', 'Decision scoring')} className="clue-reading-modal clue-score-modal" onClose={onClose}>
+    {decision&&<div className="clue-decision-setup"><button className="btn btn-sm" disabled={reportBusy||busy} onClick={()=>void analyze()}>{reportBusy?'分析中…':'本地分析方案与假设'}</button>
+      {reportError&&<p role="alert">{reportError}</p>}{report&&<details open><summary>{report.title}</summary>
+      <pre style={{whiteSpace:'pre-wrap'}}>{report.summary}</pre><button className="btn btn-sm" onClick={()=>void api.officeRevealReport(report.reportPath!).catch(e=>setReportError(String(e)))}>定位报告</button></details>}</div>}
     {!decision ? <>
       <div className="clue-decision-start">
         <p>{biText('开启评分后，墙上会添加「维持现状」作为对照。右键卡片可将它设为选项。', 'Scoring adds a status-quo baseline. Right-click a card to make it an option.')}</p>
