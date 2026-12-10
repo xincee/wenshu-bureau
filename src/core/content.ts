@@ -123,7 +123,7 @@ export interface SpreadsheetPreview {
   truncated: boolean;
 }
 
-function parseDelimitedRows(text: string, sep: string, maxRows: number, maxCols: number): { rows: string[][]; truncated: boolean } {
+function parseDelimitedRows(text: string, sep: string, maxRows: number, maxCols: number, preserveRows = false): { rows: string[][]; truncated: boolean } {
   const rows: string[][] = [];
   let row: string[] = [];
   let cur = '';
@@ -135,7 +135,7 @@ function parseDelimitedRows(text: string, sep: string, maxRows: number, maxCols:
     cur = '';
   };
   const pushRow = () => {
-    if (row.length === 1 && row[0] === '' && rows.length === 0) {
+    if (!preserveRows && row.length === 1 && row[0] === '' && rows.length === 0) {
       row = [];
       return;
     }
@@ -191,7 +191,7 @@ function colRefToIndex(ref: string): number {
 export function parseSpreadsheetPreview(buf: Uint8Array, ext: string, maxRows = 200, maxCols = 30, locateRows = false): SpreadsheetPreview {
   const e = ext.toLowerCase().replace(/^\./, '');
   if (e === 'csv' || e === 'tsv') {
-    const { rows, truncated } = parseDelimitedRows(decodeText(buf), e === 'tsv' ? '\t' : ',', maxRows, maxCols);
+    const { rows, truncated } = parseDelimitedRows(decodeText(buf), e === 'tsv' ? '\t' : ',', maxRows, maxCols, locateRows);
     return { sheets: [{ name: e.toUpperCase(), rows }], truncated };
   }
   const files = unzipSync(buf, { filter: (f) => /^xl\/(workbook\.xml|sharedStrings\.xml|worksheets\/sheet\d+\.xml)$/.test(f.name) });
@@ -383,21 +383,21 @@ export class ContentIndex implements ContentSearch {
     this.db.close();
   }
 
-  set(fileId: number, text: string, method: string, pageStarts?: number[]) {
+  set(fileId: number, text: string, method: string, pageStarts?: number[], totalPages?: number) {
     const t = normalizeText(text);
-    const source = pageStarts?.length ? JSON.stringify({ method, pageStarts }) : method;
+    const source = pageStarts?.length ? JSON.stringify({ method, pageStarts, totalPages }) : method;
     this.db.run('INSERT INTO texts (file_id, text, method, updated_at) VALUES (?,?,?,?) ON CONFLICT(file_id) DO UPDATE SET text = excluded.text, method = excluded.method, updated_at = excluded.updated_at', [fileId, t, source, Date.now()]);
     this.touch();
   }
 
-  get(fileId: number): { text: string; method: string; updatedAt: number; pageStarts?: number[] } | undefined {
+  get(fileId: number): { text: string; method: string; updatedAt: number; pageStarts?: number[]; totalPages?: number } | undefined {
     const r = this.all('SELECT text, method, updated_at FROM texts WHERE file_id = ?', [fileId])[0];
     if (!r) return;
     const result = { text: String(r.text), method: String(r.method ?? ''), updatedAt: Number(r.updated_at) };
     if (result.method.startsWith('{')) {
       try {
         const data = JSON.parse(result.method);
-        if (typeof data.method === 'string' && Array.isArray(data.pageStarts)) return { ...result, method: data.method, pageStarts: data.pageStarts };
+        if (typeof data.method === 'string' && Array.isArray(data.pageStarts)) return { ...result, method: data.method, pageStarts: data.pageStarts, ...(Number.isSafeInteger(data.totalPages) ? { totalPages: data.totalPages } : {}) };
       } catch { /* legacy or corrupted cache metadata */ }
     }
     return result;
@@ -411,13 +411,13 @@ export class ContentIndex implements ContentSearch {
     return this.all('SELECT file_id FROM clue_texts').map((r) => Number(r.file_id));
   }
 
-  setClueText(fileId: number, fingerprint: string, source: { text: string; pageStarts?: number[]; tables?: string[] }) {
+  setClueText(fileId: number, fingerprint: string, source: { text: string; pageStarts?: number[]; tables?: string[]; limited?: boolean; totalPages?:number }) {
     this.db.run('INSERT OR REPLACE INTO clue_texts (file_id, fingerprint, text, pages) VALUES (?, ?, ?, ?)',
-      [fileId, fingerprint, normalizeText(source.text), JSON.stringify({ pageStarts: source.pageStarts, tables: source.tables })]);
+      [fileId, fingerprint, normalizeText(source.text), JSON.stringify({ pageStarts: source.pageStarts, tables: source.tables, limited:source.limited, totalPages:source.totalPages })]);
     this.touch();
   }
 
-  getClueText(fileId: number, fingerprint: string): { text: string; pageStarts?: number[]; tables?: string[] } | undefined {
+  getClueText(fileId: number, fingerprint: string): { text: string; pageStarts?: number[]; tables?: string[]; limited?: boolean; totalPages?:number } | undefined {
     const row = this.all('SELECT text, pages FROM clue_texts WHERE file_id = ? AND fingerprint = ?', [fileId, fingerprint])[0];
     if (row) return { text: String(row.text), ...JSON.parse(String(row.pages)) };
   }

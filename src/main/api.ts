@@ -45,7 +45,8 @@ import { ask } from '../core/kbsearch';
 import { draftBatches, MAX_BATCHES, parseReconcileReply, PER_FILE_CHARS, proposalToInput, reconcileMessages, runAnswer, runDraft, type ChatFn, type DraftFile, type ReconcileProposal } from '../core/kbai';
 import { buildHandbook, handbookDocx, handbookMarkdown, selectForHandbook, type HandbookOptions } from '../core/kbexport';
 import { ClueJobs } from './clue-jobs';
-import type { ClueChatFn, ClueText } from '../core/clueai';
+import { extractEntries } from '../core/clue-table';
+import { findClueSource, type ClueChatFn, type ClueText } from '../core/clueai';
 import { clueFingerprint, type ClueSettings } from '../core/clue-types';
 
 export interface Paths {
@@ -124,6 +125,7 @@ export class Api {
     chat: (id, signal) => this.clueChat(id, signal),
     budget: () => this.aiConfig().budgetChars,
     decisionQuestion: (id) => this.clueConfig(id).settings.decisionQuestion,
+    fullText: (id) => { const c = this.clueConfig(id); return c.local || c.settings.fullTextHost === c.host; },
   });
   private docLoopRunning = false;
   private contentPaused = false;
@@ -970,7 +972,7 @@ export class Api {
   }
 
   /** Result from the OCR window. */
-  saveContentResult(id: number, res: { text?: string; method?: string; status: string; pages?: string[] }) {
+  saveContentResult(id: number, res: { text?: string; method?: string; status: string; pages?: string[]; totalPages?: number }) {
     this.contentRunning.delete(id);
     const priority = this.clueOcrInFlight.get(id);
     this.clueOcrInFlight.delete(id);
@@ -993,12 +995,12 @@ export class Api {
       text = parts.filter(Boolean).join('\n');
     }
     if (priority) {
-      if (text) priority.source = { text: normalizeText(text), pageStarts: starts };
+      if (text) priority.source = { text: normalizeText(text), pageStarts: starts, totalPages: res.totalPages };
       const f = this.store.getFile(id);
       const root = f && this.store.getRoot(f.rootId);
       if (!root || !contentJobKind(f!.ext, root.contentMode)) return true;
     }
-    if (res.status === 'ok' && text.trim()) this.content?.set(id, text, method, starts);
+    if (res.status === 'ok' && text.trim()) this.content?.set(id, text, method, starts, res.totalPages);
     const status = res.status === 'ok' && !text.trim() ? 'empty' : res.status;
     this.store.run('UPDATE files SET text_status = ?, text_at = ? WHERE id = ?', [status, Date.now(), id]);
     if (res.status === 'ok' && text.trim()) this.onContentIndexed(id, text, method);
@@ -1180,8 +1182,14 @@ export class Api {
   }
 
   private cachedClueText(file: FileRow): ClueText | undefined {
-    return this.content?.getClueText(file.id, clueFingerprint(file)) ??
-      (file.textStatus === 'ok' ? this.content?.get(file.id) : undefined);
+    const cached = this.content?.getClueText(file.id, clueFingerprint(file));
+    const indexed = cached ?? (file.textStatus === 'ok' ? this.content?.get(file.id) : undefined);
+    if (!indexed) return;
+    if ((file.ext === 'pdf' && !indexed.totalPages) || (['xlsx','xlsm','csv','tsv'].includes(file.ext) && cached?.limited === undefined)) {
+      if (fs.existsSync(file.path)) return;
+      return {...indexed, limited: true};
+    }
+    return indexed;
   }
 
   private async readClueText(file: FileRow, signal: AbortSignal): Promise<ClueText> {
@@ -1190,7 +1198,7 @@ export class Api {
     const ext = file.ext.toLowerCase();
     const fingerprint = clueFingerprint(file);
     const cached = this.cachedClueText(file);
-    const sheet = ['xlsx', 'xlsm'].includes(ext);
+    const sheet = ['xlsx', 'xlsm', 'csv', 'tsv'].includes(ext);
     if (cached && (!sheet || cached.tables?.length) && (ext !== 'pdf' || cached.pageStarts?.length)) return cached;
     if (!fs.existsSync(file.path)) {
       if (cached) return cached;
@@ -1211,7 +1219,7 @@ export class Api {
         const range = first === last ? `${column(first)}${n}` : `${column(first)}${n}:${column(last)}${n}`;
         return [{ text: cells.slice(first, last + 1).join(' | '), table: `${s.name}!${range}` }];
       }));
-      source = { text: normalizeText(rows.map((row) => row.text).join('\n')), tables: rows.map((row) => row.table) };
+      source = { text: normalizeText(rows.map((row) => row.text).join('\n')), tables: rows.map((row) => row.table), limited: book.truncated };
     } else if (DOC_EXT.includes(ext)) {
       source = { text: await extractDocText(file.path, ext) };
     } else if (this.content && (PDF_EXT.includes(ext) || OCR_IMAGE_EXT.includes(ext))) {
@@ -1279,12 +1287,41 @@ export class Api {
     const before = this.clueConfig(id);
     const safePatch = { ...patch };
     if (safePatch.cloudHost && safePatch.cloudHost !== before.host) throw new Error('AI 服务已更换，请重新核对地址');
+    if (safePatch.fullTextHost && safePatch.fullTextHost !== before.host) throw new Error('请先核对本项目使用的云端服务地址');
     delete safePatch.folders;
+    if (safePatch.inquiries) {
+      const project = projects.getProject(this.store, id);
+      if (project?.status !== 'active' || project.decisionClosedAt !== undefined) throw new Error('案件为只读');
+      const previous = before.settings.inquiries ?? [];
+      const added = safePatch.inquiries.filter((r) => !previous.some((p) => p.rowId===r.rowId && p.field===r.field && p.question===r.question));
+      safePatch.inquiries = [...previous,...added].slice(-500);
+    }
     projects.updateClueSettings(this.store, id, safePatch);
     this.store.save();
     const after = this.clueConfig(id);
-    if (!after.available) this.clueJobs.cancel(id);
+    if (!after.available || before.settings.fullTextHost && !after.settings.fullTextHost) this.clueJobs.cancel(id);
     return after;
+  }
+
+  async clueCurrentRevision(id: number, key: string) {
+    const [itemId, version] = String(key).split('/');
+    const board = projects.getBoard(this.store,id);
+    const item = board.items.find((i) => i.id === itemId && i.type === 'file');
+    const old = version === 'prev' ? item?.meta?.previousExtract : item?.meta?.clueExtract;
+    if (!item || !old || board.boardSkin !== 'clue') throw new Error('请选择一份已有摘录的文件');
+    const group = this.store.getVersionGroupOf(old.fileId);
+    const file = this.store.getFile(group?.currentFileId ?? old.fileId);
+    if (!file) throw new Error('当前版文件未在资料库中找到');
+    if (!fs.existsSync(file.path)) throw new Error('当前版原文件暂不可访问');
+    const source = await this.readClueText(file,new AbortController().signal);
+    const {entries,truncated} = extractEntries(source,file.name,itemId,file.id);
+    const clues = old.clues.flatMap((c) => {
+      const q = findClueSource(source,itemId,file.id,c.snippet);
+      return q ? [{...c,...q}] : [];
+    });
+    return {name:file.name, extract:{fileId:file.id,fingerprint:clueFingerprint(file),entries,clues},
+      limited:truncated || !!source.limited || source.text.length>=60000 || !!source.pageStarts?.includes(0) ||
+        (source.totalPages ?? 0) > (source.pageStarts?.length ?? 0)};
   }
 
   clueRun(id: number, ids?: string[], fresh: string[] = []) {

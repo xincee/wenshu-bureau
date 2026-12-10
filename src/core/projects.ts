@@ -44,6 +44,7 @@ export interface BoardItemMeta {
   aiConfidence?: number;
   userFixed?: boolean;
   clueExtract?: ClueExtract;
+  previousExtract?: ClueExtract;
   clueFact?: ClueFact;
   derivedKind?: 'relation' | 'synthesis';
   collapsed?: boolean;
@@ -299,6 +300,8 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   if (r.userFixed === true) out.userFixed = true;
   const extraction = cleanClueExtract(r.clueExtract);
   if (extraction) out.clueExtract = extraction;
+  const previous = cleanClueExtract(r.previousExtract);
+  if (previous && previous.fileId === extraction?.fileId && previous.fingerprint !== extraction.fingerprint) out.previousExtract = previous;
   const clueFact = cleanClueFact(r.clueFact);
   if (clueFact) out.clueFact = clueFact;
   if (r.derivedKind === 'relation' || r.derivedKind === 'synthesis') out.derivedKind = r.derivedKind;

@@ -73,18 +73,20 @@ export function ClueThreadReview({ edge, files, endpoints, onOpen, onClose, onSe
   );
 }
 
-export function ClueDocumentReview({ extract, files, onOpen, onClose, onSplit, readOnly = false }: {
+export function ClueDocumentReview({ extract, files, onOpen, onClose, onSplit, onQuestion, readOnly = false }: {
   extract: ClueExtract; files: Map<number, FileRow>; onOpen: (id: number) => void; onClose: () => void; onSplit: (facts: ClueFact[]) => void;
-  readOnly?: boolean;
+  readOnly?: boolean; onQuestion: () => void;
 }) {
   const [decision, setDecision] = useState(false);
   return <Modal width={840} className="clue-reading-modal" title={biText('要点与分析', 'Highlights and analysis')} onClose={onClose}
     footer={<><button className="btn" disabled={!files.has(extract.fileId)} onClick={() => onOpen(extract.fileId)}>{biText('打开原文件', 'Open source file')} ↗</button>
+      {!readOnly && <button className="btn" onClick={onQuestion}>{biText('按问题精读','Read for a question')}</button>}
       {!readOnly && <button className="btn btn-primary" onClick={() => onSplit(extract.clues)}>{biText('拆出便签', 'Split into notes')}</button>}</>}>
     <div className="clue-doc-heading">
       <h3>{files.get(extract.fileId)?.name ?? biText('证物出处', 'Evidence sources')}</h3>
       <span>{clueDocLabel(extract.docType)}{extract.date && ` · ${extract.date}`}</span>
     </div>
+    <Coverage extract={extract} />
     <div className="tabs">
       <button className={!decision ? 'on' : ''} onClick={() => setDecision(false)}>{biText('要点与分析', 'Highlights and analysis')}</button>
       <button className={decision ? 'on' : ''} onClick={() => setDecision(true)}>{biText('决策依据', 'Decision evidence')}</button>
@@ -113,6 +115,19 @@ export function ClueDocumentReview({ extract, files, onOpen, onClose, onSplit, r
   </Modal>;
 }
 
+function Coverage({extract}: {extract: ClueExtract}) {
+  const c = extract.coverage;
+  if (!c) return <p className="muted small">{biText('旧分析未记录阅读范围，可重新整理。','Run analysis again to record reading coverage.')}</p>;
+  return <details className="clue-coverage">
+    <summary>{biText('阅读范围','Reading coverage')} · {c.read} / {c.blocks} {biText('段可提取正文','indexed sections')}
+      {(c.limited || c.unavailablePages.length > 0) && ' · ' + biText('有内容待核对','Check remaining content')}</summary>
+    <p>{biText('已送入模型的提取文字行号','Indexed lines sent to the model')} · {c.ranges.map((r) => r.start === r.end ? r.start : r.start+'–'+r.end).join('、')}</p>
+    {c.read < c.blocks && <p>{biText('在「决策依据」填写问题可逐段阅读。使用云端模型时，在项目 AI 设置中开启全文精读。','Enter a decision question to read all sections. For cloud models, enable full-text reading in the project AI settings.')}</p>}
+    {c.limited && <p>{biText('资料达到提取范围上限，仍需核对原文件。','Source extraction was limited. Check the original file.')}</p>}
+    {!!c.unavailablePages.length && <p>{biText('未提取到文字的页码','Pages without readable text')} · {c.unavailablePages.join('、')}</p>}
+  </details>;
+}
+
 const ANALYSIS_LABELS = {
   interpretation: ['解读', 'Interpretation'], risk: ['风险', 'Risk'], followup: ['待核对', 'Follow-up'],
 } as const;
@@ -127,7 +142,7 @@ const DIMENSIONS = {
   sensitivity: { title: ['结论对条件变化的敏感度', 'Sensitivity to changing conditions'], missing: ['检查价格、时间或需求变到什么程度会改变选择。', 'Check how much price, timing or demand would need to change to alter the choice.'] },
 } as const;
 
-function DecisionSources({ quotes, files, onOpen }: {
+export function DecisionSources({ quotes, files, onOpen }: {
   quotes: ClueQuote[]; files: Map<number, FileRow>; onOpen: (id: number) => void;
 }) {
   if (!quotes.length) return null;
@@ -207,6 +222,7 @@ export function ClueDecision({ items, files, question, canAnalyze, onApply, onOp
       </label>}
       {!!conflicts && <span>{biText(`${conflicts} 条矛盾待核对`, `${conflicts} conflicts to review`)}</span>}
     </div>
+    {extract && <Coverage extract={extract} />}
     <DecisionEvidence extract={extract} comparison={comparison} files={files} onOpen={onOpen} />
   </Modal>;
 }
@@ -235,6 +251,10 @@ export function ClueOptions({ config, job, pending, onClose, onSave, onRetry, on
     {config.ready && !config.local && <label className="form-row checkbox">
       <input type="checkbox" checked={config.settings.cloudHost === config.host} onChange={(e) => onSave({ cloudHost: e.target.checked ? config.host : '' })} />
       {biText(`允许把本项目的资料正文节选发送到 ${config.host}`, `Allow sending excerpts from this project to ${config.host}`)}
+    </label>}
+    {config.ready && !config.local && config.settings.cloudHost === config.host && <label className="form-row checkbox">
+      <input type="checkbox" checked={config.settings.fullTextHost === config.host} onChange={(e) => onSave({fullTextHost:e.target.checked ? config.host : ''})}/>
+      {biText('按问题精读时允许向此服务分段发送本项目文件的全部可提取正文','Allow sending all indexed text in sections to this endpoint for question-led reading')}
     </label>}
     <label className="form-row checkbox"><input type="checkbox" checked={config.settings.autoConfirm}
       onChange={(e) => onSave({ autoConfirm: e.target.checked })} />{biText('高置信度普通关联自动确认（≥ 85%）', 'Auto-confirm ordinary links at ≥ 85% confidence')}</label>

@@ -37,7 +37,7 @@ const partyName = (name: string) => name.trim().replace(/[,(（].*$/, '')
 const nonParty = /^(?:本次|本项目|本公司|首次|第一批|公司|国内|供应商|项目|采购|车轮|轮毂|销售|产品|设备|订单|报价|售后|最新|旧版|正式|最终|测试|同一事[项件]|r?\d+)(?:\s|$)/;
 const sections = (value: string) => value.split(/[\r\n。！？；;]+/).filter(Boolean);
 
-function scopeOf(document: ClauseDocument) {
+export function scopeOf(document: ClauseDocument) {
   const lines = document.text.trim().split(/\r?\n/).slice(0, 12).map(normalize);
   const header = lines.join('\n');
   const sellers = lines.flatMap((line) => {
@@ -153,7 +153,7 @@ function explicitPolicy(sentence: string): Term | undefined {
   return { key: 'policy', unit: '', value: rule.yes.includes(word) ? 'yes' : 'no', basis: `${rule.type}:${predicate}` };
 }
 
-function termValues(value: string): Term[] {
+export function termValues(value: string): Term[] {
   const results: Term[] = [];
   for (const phrase of sections(normalize(value))) {
     const s = phrase.trim();

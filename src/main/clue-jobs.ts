@@ -26,6 +26,7 @@ export class ClueJobs {
     chat: (id: number, signal: AbortSignal) => ClueChatFn;
     budget: () => number;
     decisionQuestion: (id: number) => string;
+    fullText?: (id: number) => boolean;
   }) {}
 
   state(id: number): ClueJobState {
@@ -113,8 +114,11 @@ export class ClueJobs {
             try {
               const indexed = cache.get(id);
               const source = indexed?.source ?? await this.source.read(file, signal);
-              const unchanged = indexed?.extract.decisionQuestion === question;
-              const extract = unchanged ? indexed.extract : await analyzeClueFile(id, file, source, chat, this.source.budget(), question);
+              const fullText = this.source.fullText?.(project) ?? true;
+              const coverage = indexed?.extract.coverage;
+              const unchanged = !!indexed && !!coverage && indexed.extract.decisionQuestion === question &&
+                (!question || !fullText || coverage.read === coverage.blocks);
+              const extract = unchanged ? indexed.extract : await analyzeClueFile(id, file, source, chat, this.source.budget(), question, fullText);
               signal.throwIfAborted();
               if (!unchanged) batch.cards.push({ itemId: id, x: item.x, y: item.y, fresh, extract });
               cache.set(id, { item, file, source, extract });

@@ -152,7 +152,9 @@ export function applyClueBatch(
     if (result.fresh && !item.meta?.userFixed && item.x === result.x && item.y === result.y) fresh.add(item.id);
     const compact = fresh.has(item.id) && file.thumb !== 'ok' &&
       /^(txt|docx|xlsx|xlsm|csv|tsv|pdf|eml|md)$/i.test(file.ext) && item.h === CARD_H;
-    return { ...item, ...(compact ? { h: 152 } : {}), meta: { ...item.meta, role, clueExtract: result.extract, aiConfidence: result.extract.confidence } };
+    return { ...item, ...(compact ? { h: 152 } : {}), meta: { ...item.meta, role,
+      ...(item.meta?.clueExtract && item.meta.clueExtract.fingerprint !== result.extract.fingerprint ? {previousExtract:item.meta.clueExtract} : {}),
+      clueExtract: result.extract, aiConfidence: result.extract.confidence } };
   });
   const fixed = items.filter((item) => !fresh.has(item.id));
   const left = Math.min(0, ...fixed.map((i) => i.x));

@@ -1,4 +1,26 @@
 .pb-board.skin-clue,
+.clue-coverage { margin: 10px 0; color: var(--text-2); font-size: 12px; }
+.clue-comparison .tabs { margin-bottom: 16px; }
+.clue-comparison h4 { margin: 0 0 8px; font-size: 14px; }
+.clue-comparison details summary, .clue-coverage summary { cursor: pointer; }
+.clue-table-scroll { overflow: auto; }
+.clue-matrix { border-collapse: collapse; width: 100%; min-width: 630px; table-layout: fixed; font-size: 13px; }
+.clue-matrix caption { text-align: left; color: var(--text-2); padding: 0 0 12px; }
+.clue-matrix th, .clue-matrix td { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.clue-matrix th:first-child { width: 20%; }
+.clue-matrix small, .clue-cell small { display: block; font-size: 12px; font-weight: 400; color: var(--text-2); }
+.clue-cell { width: 100%; text-align: left; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 4px; cursor: pointer; }
+.clue-cell span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font: inherit; }
+.clue-cell.empty { color: var(--text-2); }
+.clue-cell[aria-pressed=true], .clue-cell:hover { border-color: var(--line); background: var(--control-bg); }
+.clue-cell-detail, .clue-change, .clue-result, .clue-inquiries section { margin: 14px 0; padding: 14px; border: 1px solid var(--line); border-radius: 6px; }
+.clue-input-grid, .clue-revision-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); gap: 12px; margin: 10px 0 16px; }
+.clue-input-grid label { display: grid; gap: 5px; }
+.clue-input-grid .input { width: 100%; min-width: 0; }
+.clue-revision-pair > div { padding: 10px; background: var(--control-bg); border-radius: 4px; overflow-wrap: anywhere; }
+.clue-revision-pair p, .clue-cell-detail p, .clue-result p { margin: 6px 0; }
+.clue-impact { display: grid; justify-items: start; gap: 6px; font-size: 13px; }
+.clue-inquiries textarea { display: block; width: 100%; margin: 6px 0 10px; line-height: 1.65; resize: vertical; }
 .clue-reading-modal {
   --clue-sans: "Microsoft YaHei UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
   font-family: var(--clue-sans);

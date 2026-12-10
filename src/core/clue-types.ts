@@ -1,3 +1,6 @@
+import { cleanEntries, type Entry } from './clue-table';
+import type { ReadingCoverage } from './clue-reading';
+
 export const CLUE_DOC_TYPES = ['报价单', '合同', '邮件', '质检报告', '发票', '聊天记录', '会议纪要', '图片证照', '表格数据', '其它'] as const;
 export const CLUE_KINDS = ['价格', '交期', '质量', '条款', '资质', '风险', '承诺', '数字', '其它'] as const;
 export const CLUE_ROLES = ['option', 'evidence', 'premise', 'hypothesis', 'case'] as const;
@@ -35,6 +38,7 @@ export interface ClueQuote {
   line: number;
   page?: number;
   table?: string;
+  columnLabel?: string;
 }
 
 export interface ClueFact extends ClueQuote {
@@ -64,14 +68,20 @@ export interface ClueExtract {
   decision: { dimension: DecisionDimension; basis: 'stated' | 'inferred' | 'missing'; text: string; quotes: ClueQuote[] }[];
   decisionQuestion: string;
   measurements: ClueMeasure[];
+  coverage?: ReadingCoverage;
+  entries?: Entry[];
+  tableLimited?: boolean;
 }
 
 export function clueFingerprint(file: Pick<import('./store').FileRow, 'size' | 'mtime' | 'hashPartial'>): string {
   return `${file.mtime}:${file.size}:${file.hashPartial ?? ''}`;
 }
 
+export interface InquiryRecord { rowId: string; field: import('./clue-table').Field; question: string; at: number }
 export interface ClueSettings {
+  inquiries?: InquiryRecord[];
   cloudHost: string;
+  fullTextHost?: string;
   autoConfirm: boolean;
   autoNew: boolean;
   autoNotes: boolean;
@@ -83,7 +93,13 @@ export interface ClueSettings {
 export function clueSettings(raw: unknown): ClueSettings {
   const o = object(raw);
   return {
+    ...(Array.isArray(o?.inquiries) ? { inquiries: o.inquiries.slice(-500).flatMap((value): InquiryRecord[] => {
+      const r = object(value); const rowId = text(r?.rowId, 500), question = text(r?.question, 300);
+      return rowId && question && ['price','freight','delivery','payment','warranty'].includes(String(r?.field)) && typeof r?.at === 'number'
+        ? [{rowId, field: r.field as InquiryRecord['field'], question, at:r.at}] : [];
+    }) } : {}),
     cloudHost: text(o?.cloudHost, 250),
+    ...(o?.fullTextHost && o.fullTextHost === o.cloudHost ? {fullTextHost: text(o.fullTextHost,250)} : {}),
     autoConfirm: o?.autoConfirm === true,
     autoNew: o?.autoNew === true,
     autoNotes: o?.autoNotes !== false,
@@ -122,13 +138,24 @@ export function cleanClueQuote(raw: unknown): ClueQuote | null {
       typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1) return null;
   const table = text(q?.table, 100);
   return { fileId, itemId, snippet, line, ...(typeof page === 'number' && Number.isSafeInteger(page) && page > 0 ? { page } : {}),
-    ...(table ? { table } : {}) };
+    ...(table ? { table, ...(text(q?.columnLabel,80) ? {columnLabel:text(q?.columnLabel,80)} : {}) } : {}) };
 }
 
 export function cleanClueFact(raw: unknown): ClueFact | null {
   const q = cleanClueQuote(raw);
   const o = object(raw);
   return q && member(CLUE_KINDS, o?.kind) ? { ...q, kind: o.kind, entities: strings(o.entities, 12, 80) } : null;
+}
+
+function cleanCoverage(value: unknown): ReadingCoverage | undefined {
+  const c = object(value);
+  if (!c || !Number.isSafeInteger(c.blocks) || !Number.isSafeInteger(c.read) || Number(c.read) <= 0 || Number(c.blocks) < Number(c.read)) return;
+  return {blocks: Number(c.blocks), read: Number(c.read), limited: c.limited === true,
+    ranges: (Array.isArray(c.ranges) ? c.ranges : []).slice(0,500).flatMap((v) => {
+      const r = object(v);
+      return r && Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end) && Number(r.start)>0 && Number(r.end)>=Number(r.start)
+        ? [{start:Number(r.start),end:Number(r.end)}] : [];
+    }), unavailablePages: (Array.isArray(c.unavailablePages) ? c.unavailablePages : []).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0,200)};
 }
 
 export function cleanClueExtract(raw: unknown): ClueExtract | undefined {
@@ -176,6 +203,8 @@ export function cleanClueExtract(raw: unknown): ClueExtract | undefined {
     fileId, fingerprint, docType: o.docType, role: o.role, confidence: rating,
     summary: text(o.summary, 150) || clues[0].snippet,
     ...(dateQuote?.fileId === fileId && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date, dateQuote } : {}),
+    ...(object(o.coverage) ? {coverage: cleanCoverage(o.coverage)} : {}),
+    ...(Array.isArray(o.entries) ? {entries: cleanEntries(o.entries, fileId), tableLimited:o.tableLimited === true} : {}),
     parties: strings(o.parties, 15, 80), clues, analysis, decision, decisionQuestion: text(o.decisionQuestion, 600), measurements,
   };
 }

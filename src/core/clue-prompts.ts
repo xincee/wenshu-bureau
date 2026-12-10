@@ -45,6 +45,7 @@ export const EXTRACT_CLUES = [
   '日期要是文件自身的日期，格式 YYYY-MM-DD。对统计量使用一致的指标名，例如含税单价、承诺交期、检验合格率；保留原单位，不能换算。',
   '结构示例：{"docType":"报价单","role":"option","confidence":0.9,"summary":"L3","date":"2026-12-01","dateQuote":"L2","parties":[],"clues":[{"text":"L3","kind":"价格","entities":[]}],"measurements":[{"metric":"含税单价","value":480,"unit":"元","quote":"L3"}],"analysis":[{"kind":"interpretation","text":"简短分析","quotes":["L3"]}],"decision":[]}',
   '保留最重要的 1–4 条 clues 和最多 4 项 measurements，给出 1–3 条有依据的 analysis。kind 可用 interpretation（影响）、risk（风险）、followup（待核对）。每条最多 80 字，标明推断或不确定性，缺少依据就省略。',
+  '本次输入可能只是全文的一段。只就可见原文作答；未见证据时写出待核对的问题。若整段无有用依据，clues 可留空。',
   'decisionQuestion 为空时 decision 留 []。否则围绕问题分析最相关的维度，一维最多一条：{"dimension":"goal","basis":"stated","text":"简短结论或待查问题","quotes":["L1"]}。',
   'dimension：goal（要解决什么、成功标准）；options（文件支持的方案及现状基线）；constraints（预算、合规、时限、最低要求）；tradeoffs（成本、收益、资源、交付的取舍）；risks（不确定性、证据缺口、主要风险）；sensitivity（哪些条件变化会改变结论，需要补什么来检验）。',
   'basis 为 stated（原文明示）、inferred（受原文支持的推断）、missing（说明目前还要核对什么）。stated、inferred 必须有文件原文依据。用户问题作为评估目标，不当作原文证据。不得编造选项价格、概率、权重、分数或推荐结论；没有可比对象时明确需要现状或替代方案。',

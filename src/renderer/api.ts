@@ -352,6 +352,7 @@ export const api = {
   } | null>('decisionReviewImport', id),
   clueConfig: (id: number) => call<ClueConfiguration>('clueConfig', id),
   clueSaveSettings: (id: number, patch: Partial<import('../core/clue-types').ClueSettings>) => call<ClueConfiguration>('clueSaveSettings', id, patch),
+  clueCurrentRevision: (id: number, item: string) => call<{name:string;extract:import('../core/clue-revisions').RevisionDocument;limited:boolean}>('clueCurrentRevision',id,item),
   clueRun: (id: number, ids?: string[], fresh?: string[]) => call<import('../core/clue-types').ClueJobState>('clueRun', id, ids, fresh),
   clueJob: (id: number) => call<import('../core/clue-types').ClueJobState>('clueJob', id),
   clueCancel: (id: number) => call<void>('clueCancel', id),

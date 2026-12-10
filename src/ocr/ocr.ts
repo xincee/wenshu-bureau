@@ -105,7 +105,7 @@ async function doPdf(job: Job) {
       page.cleanup();
     }
     const layer = parts.join('\n');
-    if (!looksScanned(layer, pages)) return { status: 'ok', text: layer, method: 'pdf-text', pages: parts };
+    if (!looksScanned(layer, pages)) return { status: 'ok', text: layer, method: 'pdf-text', pages: parts, totalPages: doc.numPages };
     if (!job.ocr) return { status: 'skipped', text: '', method: '' };
     const out: string[] = [];
     for (let i = 1; i <= Math.min(doc.numPages, MAX_OCR_PAGES); i++) {
@@ -125,7 +125,7 @@ async function doPdf(job: Job) {
       page.cleanup();
     }
     const combined = parts.map((part, i) => [part.trim(), out[i]?.trim()].filter(Boolean).join('\n'));
-    return { status: 'ok', text: combined.join('\n'), method: 'ocr', pages: combined };
+    return { status: 'ok', text: combined.join('\n'), method: 'ocr', pages: combined, totalPages: doc.numPages };
   } finally {
     // pdf.js 6: the loading task owns the document and its worker.
     await task.destroy().catch(() => undefined);

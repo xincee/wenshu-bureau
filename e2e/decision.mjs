@@ -219,6 +219,25 @@ export async function runDecision({ electron, require, appDir, runDir, check, sh
     const denied = await call('saveBoard', project.id, { items: [], edges: [] }).then(() => false, () => true);
     check('结案：画布只读，界面快捷键和 IPC 均保留原案', denied && JSON.stringify((await call('getBoard', project.id)).items) === JSON.stringify(frozen.items));
     await shot('05-结案只读.png');
+    if (phase >= 6) {
+      const name = '供方报价-v2.txt';
+      fs.writeFileSync(path.join(dir,name),'2026-12-11 含税单价为 520 元，运费已包含在报价中。');
+      await call('rescan',root.id);
+      const revised = (await call('query',{rootId:root.id,allVersions:true})).find((f) => f.name===name);
+      await call('createVersionGroup',[quote.id,revised.id]);
+      await page.getByTestId('clue-compare').click();
+      await modal().getByRole('button',{name:'版本影响',exact:true}).click();
+      await modal().getByLabel('旧版文件').selectOption('quote');
+      await modal().getByRole('button',{name:'与资料库当前版核对'}).click();
+      await modal().getByText(/结案决定引用了这条依据/).first().waitFor();
+      const affected = modal().locator('.clue-change').filter({hasText:'520 元'});
+      check('版本影响：已结案项目直接核对库内新版，定位依赖旧价的评分和决定',
+        (await affected.innerText()).includes('480 元') && (await affected.innerText()).includes('成本') &&
+        (await affected.innerText()).includes('结案决定') &&
+        JSON.stringify((await call('getBoard',project.id)).items)===JSON.stringify(frozen.items));
+      await shot('11-旧报价影响结案决定.png');
+      await page.keyboard.press('Escape');
+    }
     await page.getByTestId('clue-case-open').click();
     await modal().getByRole('button', { name: '重新立案', exact: true }).click();
     await page.getByTestId('project-name').filter({ hasText: '采购决策评分 · 重新立案' }).waitFor();

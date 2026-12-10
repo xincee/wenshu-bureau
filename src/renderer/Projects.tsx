@@ -10,6 +10,7 @@ import { OWNER_LABEL } from '../core/knowledge';
 import { AiModal } from './Ai';
 import { BoardDiscoverPanel, BoardHarvestModal, BoardPerspectiveDialog } from './BoardAiModals';
 import { ClueBendGrip, ClueDefs, ClueEdge, ClueEvidenceCard, ClueLegend } from './ClueBoard';
+import { ClueComparison } from './ClueComparison';
 import { ClueCharts, ClueNoteGroups, clueLocation } from './ClueCharts';
 import { ClueDecision, ClueDocumentReview, ClueOptions, ClueThreadReview } from './ClueReview';
 import { DecisionReasoningPanel, DecisionWorkbench, PremiseEditor } from './DecisionWorkbench';
@@ -227,7 +228,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const clue = skin === 'clue';
   const [clueConfig, setClueConfig] = useState<ClueConfiguration | null>(null);
   const [clueJob, setClueJob] = useState<ClueJobState>({ status: 'idle', total: 0, completed: 0, failures: [] });
-  const [cluePanel, setCluePanel] = useState<'charts' | 'options' | 'decision' | null>(null);
+  const [cluePanel, setCluePanel] = useState<'charts' | 'comparison' | 'options' | 'decision' | null>(null);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [decisionOpen, setDecisionOpen] = useState(false);
   const [lifecycleOpen, setLifecycleOpen] = useState(false);
@@ -1587,6 +1588,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               : biText('AI 设置', 'AI options')}
           </button>
           </>}
+          <button className="btn btn-sm" data-testid="clue-compare" onClick={() => setCluePanel('comparison')}>{biText('条款对照', 'Compare terms')}</button>
           <button className="btn btn-sm" data-testid="clue-charts" onClick={() => setCluePanel('charts')}>{biText('图表', 'Charts')}</button>
           {!readOnly && <button className="btn btn-sm" data-testid="clue-decision" onClick={() => setCluePanel('decision')}>{biText('决策依据', 'Decision evidence')}</button>}
           <button className="btn btn-sm" data-testid="clue-score-open" onClick={() => setDecisionOpen(true)}>{biText('决策评分', 'Decision scoring')}</button>
@@ -2020,6 +2022,12 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         )}
       </div>
 
+      {cluePanel === 'comparison' && <ClueComparison projectId={projectId} items={items} edges={board.edges} files={files} decision={decision}
+        history={clueConfig?.settings.inquiries ?? []} readOnly={readOnly || archived}
+        onRecord={async (records) => setClueConfig(await api.clueSaveSettings(projectId,{inquiries:records}))}
+        onClose={() => setCluePanel(null)} onOpen={(id) => {setCluePanel(null);onSelect(id);}}
+        onFocus={(id) => {setCluePanel(null);const i = byId.get(id);if(i){setSel(new Set([id]));setSelEdge(null);centerOn(i);}}}
+        onThread={(id) => {setCluePanel(null);setClueThread(id);}}/>}
       {cluePanel === 'charts' && <ClueCharts items={items} files={files} onOpen={(id) => { setCluePanel(null); onSelect(id); }} onClose={() => setCluePanel(null)} />}
       {clue && decisionOpen && <DecisionWorkbench projectId={projectId} decision={decision} board={decisionBoard} readOnly={archived || readOnly}
         busy={decisionBusy} sources={decisionSources} onAction={changeScore} onAddEvidence={addDecisionEvidence}
@@ -2042,7 +2050,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onConfirmAll={() => markClueEdges(pendingClueEdges.filter((edge) => edge.meta?.relationType !== '矛盾冲突').map((edge) => edge.id), 'confirmed')}
         onRetry={() => void runClueAi(clueJob.failures.map((f) => f.itemId))}
         onSave={(patch) => void attempt(async () => setClueConfig(await api.clueSaveSettings(projectId, patch)))} />}
-      {clueDocument && <ClueDocumentReview extract={clueDocument} files={files} readOnly={readOnly}
+      {clueDocument && <ClueDocumentReview onQuestion={() => {setClueDocument(null);setCluePanel('decision');}} extract={clueDocument} files={files} readOnly={readOnly}
         onOpen={(id) => { setClueDocument(null); onSelect(id); }} onClose={() => setClueDocument(null)} onSplit={splitClueNotes} />}
       {board.edges.filter((e) => e.id === clueThread).map((edge) => <ClueThreadReview key={edge.id} edge={edge} files={files}
         readOnly={readOnly}

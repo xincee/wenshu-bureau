@@ -1,5 +1,7 @@
-import { parseJsonReply, pickText, type ChatMessage, type JsonReplySchema } from './ai';
-import { buildFileContext } from './fileai';
+import { parseJsonReply, type ChatMessage, type JsonReplySchema } from './ai';
+import { readingPlan, quoteAt, type ReadingLine, type ClueText } from './clue-reading';
+import { extractEntries } from './clue-table';
+export type { ClueText } from './clue-reading';
 import { findQuote, queryTerms, squash, type TextIndex } from './kbsearch';
 import { RELATION_TYPES, type BoardEdge, type BoardItem } from './projects';
 import {
@@ -12,13 +14,6 @@ import type { FileRow } from './store';
 
 export const CLUE_TEXT_BUDGET = 5500;
 export type ClueChatFn = (messages: ChatMessage[], schema: JsonReplySchema) => Promise<string>;
-
-export interface ClueText {
-  text: string;
-  /** One offset per original PDF page in the indexed text. */
-  pageStarts?: number[];
-  tables?: string[];
-}
 
 function numberedQuotes(lines: string[]): Record<string, string> {
   return Object.fromEntries(lines.map((line, index) => [`L${index + 1}`, line]));
@@ -38,14 +33,7 @@ export function findClueSource(input: ClueText, itemId: string, fileId: number, 
   const literal = input.text.indexOf(quote);
   const line = literal < 0 ? found.line : input.text.slice(0, literal).split('\n').length;
   const snippet = literal < 0 ? found.exact : quote.replace(/\s*\n\s*/g, ' ');
-  const starts = input.pageStarts ?? [];
-  let page = starts.length - 1;
-  while (page >= 0 && (starts[page] <= 0 || starts[page] > line)) page--;
-  return {
-    fileId, itemId, snippet, line: page < 0 ? line : line - starts[page] + 1,
-    ...(page < 0 ? {} : { page: page + 1 }),
-    ...(input.tables?.[line - 1] ? { table: input.tables[line - 1] } : {}),
-  };
+  return quoteAt(input, itemId, fileId, snippet, line);
 }
 
 function namesInText(value: unknown, words: string) {
@@ -76,13 +64,38 @@ function measureInQuote(value: number, unit: string, quote: string): boolean {
 }
 
 export async function analyzeClueFile(
-  itemId: string, file: FileRow, input: ClueText, chat: ClueChatFn, budget = CLUE_TEXT_BUDGET, decisionQuestion = '',
+  itemId: string, file: FileRow, input: ClueText, chat: ClueChatFn, budget = CLUE_TEXT_BUDGET, decisionQuestion = '', fullText = true,
 ): Promise<ClueExtract> {
-  const picked = pickText(input.text, Math.min(budget, CLUE_TEXT_BUDGET), '报价 价格 数量 规格 交货 交期 有效期 验收 付款 日期 运费 缺陷');
-  const ctx = buildFileContext({ path: '', ext: file.ext, size: file.size, textSnippet: picked.text }, { includeImages: false });
-  if (!ctx.text) throw new Error('no-text');
-  const sources = numberedQuotes(ctx.text.split('\n').flatMap((line) =>
-    /^…（(?:中间|后面)省略）…?$/.test(line) ? [] : line.trim().match(/.{1,240}/gu) ?? []));
+  const { selected, coverage } = readingPlan(input, budget, decisionQuestion, queryTerms(decisionQuestion || '单价 交付 日期 质保 付款 运费'), fullText);
+  if (!selected.length) throw new Error('no-text');
+  const parts: ClueExtract[] = [];
+  for (const {lines} of selected) {
+    const extract = await analyzePass(itemId, file, input, chat, lines, decisionQuestion);
+    if (extract) parts.push(extract);
+  }
+  if (!parts.length) throw new Error('no-citations');
+  const combined = parts[0];
+  const {entries, truncated} = extractEntries(input, file.name, itemId, file.id);
+  const decision = combined.decision.map((d) => ({...d}));
+  for (const part of parts.slice(1)) {
+    for (const d of part.decision) {
+      const i = decision.findIndex((old) => old.dimension === d.dimension);
+      if (i < 0) decision.push(d);
+      else if (decision[i].basis === 'missing' && d.basis !== 'missing') decision[i] = d;
+      else if (d.basis !== 'missing' && decision[i].text !== d.text && decision[i].quotes.length < 3) {
+        decision[i] = {...decision[i], text: [decision[i].text,d.text].join(' / '),
+          basis: d.basis === 'inferred' ? 'inferred' : decision[i].basis, quotes:[...decision[i].quotes,...d.quotes]};
+      }
+    }
+  }
+  return cleanClueExtract({...combined, clues:parts.flatMap((p) => p.clues), analysis:parts.flatMap((p) => p.analysis),
+    measurements:parts.flatMap((p) => p.measurements), parties:[...new Set(parts.flatMap((p) => p.parties))],
+    decision, coverage, entries, tableLimited: truncated})!;
+}
+
+async function analyzePass(itemId: string, file: FileRow, input: ClueText, chat: ClueChatFn,
+  lines: ReadingLine[], decisionQuestion: string): Promise<ClueExtract | undefined> {
+  const sources = numberedQuotes(lines.map((line) => line.value));
   const output = parseJsonReply(await chat([
     { role: 'system', content: EXTRACT_CLUES },
     { role: 'user', content: JSON.stringify({ name: file.name, types: CLUE_DOC_TYPES, kinds: CLUE_KINDS, decisionQuestion,
@@ -90,7 +103,16 @@ export async function analyzeClueFile(
   ], extractSchema(Object.keys(sources))));
   const raw = object(output);
   if (!raw) throw new Error('no-result');
-  const cite = (quote: unknown) => findClueSource(input, itemId, file.id, resolveQuote(sources, quote));
+  const cite = (ref: unknown) => {
+    if (typeof ref !== 'string') return null;
+    const id = ref.trim().toUpperCase();
+    const numbered = /^L[1-9]\d*$/.test(id);
+    const snippet = numbered ? sources[id] : ref.trim();
+    if (!snippet) return null;
+    const matches = numbered ? [lines[Number(id.slice(1))-1]] : lines.filter((line) => line.value.includes(snippet));
+    if (matches.length !== 1 || !matches[0]) return null;
+    return quoteAt(input,itemId,file.id,snippet,matches[0].line);
+  };
   const seen = new Set<string>();
   const clues: ClueFact[] = [];
   for (const value of Array.isArray(raw.clues) ? raw.clues.slice(0, 20) : []) {
@@ -100,7 +122,7 @@ export async function analyzeClueFile(
     seen.add(quote.snippet);
     clues.push({ ...quote, kind: c.kind, entities: namesInText(c.entities, input.text) });
   }
-  if (!clues.length) throw new Error('no-citations');
+  if (!clues.length) return;
   const date = text(raw.date, 10);
   const dateQuote = cite(raw.dateQuote);
   const withQuotes = (value: unknown, limit: number) => (Array.isArray(value) ? value.slice(0, limit) : []).flatMap((entry) => {

@@ -1,3 +1,4 @@
+import { checkComparisons } from './clue-comparison.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -64,7 +65,13 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
       }
       const input = JSON.parse(body.messages.at(-1).content);
       let result;
-      if (input.name) {
+      if (input.name?.startsWith('专项-')) {
+        const facts = input.text.split('\n').filter((s) => /转授权|单价|出厂|到货|运费/.test(s)).map((s) => ({
+          text:s.split(' | ')[0], kind:s.includes('单价')?'价格':/出厂|到货/.test(s)?'交期':'条款',
+        }));
+        result = {clues:facts,docType:input.name.endsWith('eml')?'邮件':'报价单',role:'evidence'};
+      } else if (input.anchor?.name?.startsWith('专项-')) result = {relations:[]};
+      else if (input.name) {
         analyses++;
         questions.add(input.decisionQuestion);
         const index = Number(input.name.slice(0, 2)) - 1;
@@ -291,6 +298,8 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
     check('AI 线索墙：决策页区分原文明示、推断和待补证据', await modal.getByText('原文明示', { exact: true }).count() === 1 &&
       await modal.getByText('AI 推断', { exact: true }).count() === 1 &&
       await modal.getByText('待补证据', { exact: true }).count() === 4);
+    await page.keyboard.press('Escape');
+    await checkComparisons({page,call,drop,runDir,check,shot,until});
   } finally {
     await app?.close();
     server.closeAllConnections();
