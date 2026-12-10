@@ -19,6 +19,8 @@ export type ItemType = 'file' | 'note' | 'text' | 'frame' | 'knowledge';
 export type Arrow = 'end' | 'both' | 'none';
 export type EdgeKind = 'normal' | 'relation' | 'synthesis';
 export type BoardSkin = 'standard' | 'clue';
+export interface ClueBend { x: number; y: number }
+export const MAX_CLUE_BEND = 10000;
 
 export interface BoardEvidence {
   snippet: string;
@@ -53,6 +55,8 @@ export interface BoardEdgeMeta {
   suggested?: boolean;
   cardId?: string;
   perspective?: string;
+  /** Offset of the thread's midpoint, relative to its automatic curve in world coordinates. */
+  clueBend?: ClueBend;
 }
 
 export interface BoardItem {
@@ -282,6 +286,12 @@ export function sanitizeEdgeMeta(raw: unknown): BoardEdgeMeta | null {
   if (typeof r.suggested === 'boolean') out.suggested = r.suggested;
   if (typeof r.cardId === 'string' && r.cardId.trim()) out.cardId = r.cardId.trim().slice(0, 40);
   if (typeof r.perspective === 'string' && r.perspective.trim()) out.perspective = r.perspective.trim().slice(0, 80);
+  const bend = r.clueBend as Partial<ClueBend> | null;
+  if (bend && typeof bend.x === 'number' && typeof bend.y === 'number' && Number.isFinite(bend.x) && Number.isFinite(bend.y)) {
+    const x = Math.max(-MAX_CLUE_BEND, Math.min(MAX_CLUE_BEND, bend.x));
+    const y = Math.max(-MAX_CLUE_BEND, Math.min(MAX_CLUE_BEND, bend.y));
+    if (x || y) out.clueBend = { x, y };
+  }
   return Object.keys(out).length ? out : null;
 }
 
@@ -769,6 +779,7 @@ export function upsertBoardEdge(
   }
   const existing = input.id ? board.edges.find((e) => e.id === input.id) : undefined;
   const id = existing?.id ?? (input.id && ID_RE.test(input.id) ? input.id : newItemId('e'));
+  const meta = input.meta !== undefined ? { ...input.meta, clueBend: input.meta?.clueBend ?? existing?.meta?.clueBend } : existing?.meta;
   const edge: BoardEdge = {
     id,
     from: input.from,
@@ -777,7 +788,7 @@ export function upsertBoardEdge(
     arrow: input.arrow ?? existing?.arrow ?? 'end',
     color: input.color !== undefined ? input.color : (existing?.color ?? ''),
     kind: parseEdgeKind(input.kind ?? existing?.kind ?? 'normal'),
-    meta: sanitizeEdgeMeta(input.meta !== undefined ? input.meta : (existing?.meta ?? null)),
+    meta: sanitizeEdgeMeta(meta),
   };
   const nextEdges = existing
     ? board.edges.map((e) => (e.id === id ? edge : e))
@@ -828,6 +839,7 @@ export function upsertSynthesisHubEdges(
         cardId: opts.hubId,
         perspective: opts.perspective,
         summary: opts.summary,
+        clueBend: prev?.meta?.clueBend,
       }),
     };
   });

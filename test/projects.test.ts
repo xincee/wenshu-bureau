@@ -6,7 +6,7 @@ import { scanRoot } from '../src/core/indexer';
 import { mentionedFileIds, mentionText, notePlainText, parseInline, parseNote, todoCounts, toggleTodo } from '../src/core/notes';
 import {
   addFilesToProject, boardEvidence, createProject, deleteProject, frameOf, getBoard, getNote, getProject, listProjects, placeCards, projectsForFile, saveBoard, saveNote,
-  searchProjects, setArchived, updateProject,
+  searchProjects, setArchived, updateProject, upsertBoardEdge,
 } from '../src/core/projects';
 import { exportProjectDocx } from '../src/core/exportDocx';
 import { backupDbBytes, makeBackup, readBackup } from '../src/core/backup';
@@ -66,6 +66,23 @@ describe('projects', () => {
   it('only presents literal, located evidence excerpts from the local text index', () => {
     expect(boardEvidence('\r\n  \r\n  Warranty lasts 24 months.\r\nSource detail')).toEqual({ snippet: 'Warranty lasts 24 months.', line: 3 });
     expect(boardEvidence('  \r\n ')).toBeNull();
+  });
+
+  it('keeps a hand-adjusted thread through a semantic edge update and an appearance change', async () => {
+    const { store } = await setup();
+    const { id } = createProject(store, '手动排版');
+    const clueBend = { x: -24, y: 58 };
+    saveBoard(store, id, {
+      items: [{ id: 'a', type: 'note' }, { id: 'b', type: 'note', x: 300 }],
+      edges: [{ id: 'thread', from: 'a', to: 'b', kind: 'relation', meta: { clueBend, relationType: '因果' } }],
+    });
+    const edge = upsertBoardEdge(store, id, { id: 'thread', from: 'a', to: 'b', meta: { relationType: '前置条件' } });
+    expect(edge.meta).toEqual({ clueBend, relationType: '前置条件' });
+    updateProject(store, id, { boardSkin: 'clue' });
+    updateProject(store, id, { boardSkin: 'standard' });
+    expect(getBoard(store, id).edges[0]).toEqual(edge);
+    saveBoard(store, id, { items: getBoard(store, id).items, edges: [{ ...edge, meta: { relationType: '前置条件' } }] });
+    expect(getBoard(store, id).edges[0].meta).toEqual({ relationType: '前置条件' });
   });
 
   it('create / rename / unique names / archive / delete (files untouched)', async () => {

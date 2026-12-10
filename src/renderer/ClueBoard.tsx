@@ -9,10 +9,10 @@ export function ClueDefs() {
   return (
     <>
       <filter id="clue-thread-shadow" x="-35%" y="-65%" width="170%" height="230%">
-        <feDropShadow dx="0" dy="2" stdDeviation="1.3" floodOpacity=".55" />
+        <feDropShadow dx="0" dy="1" stdDeviation=".6" floodOpacity=".16" />
       </filter>
       {Object.entries(CLUE_THREADS).map(([kind, style]) => (
-        <marker key={kind} id={`clue-arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+        <marker key={kind} id={`clue-arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
           <path fill={style.ink} d="M0 0 10 5 0 10z" />
         </marker>
       ))}
@@ -25,7 +25,10 @@ export const ClueEdge = memo(function ClueEdge({ edge, from, to, selected, dimme
   edge: BoardEdge; from: BoardItem; to: BoardItem; selected: boolean; dimmed: boolean; analyze: boolean;
 }) {
   const { locale } = useLocale();
-  const { d, label, angle } = clueCurve(cluePin(from), cluePin(to), edge.id);
+  const start = cluePin(from);
+  const end = cluePin(to);
+  const { d, control, label, angle } = clueCurve(start, end, edge.id, edge.meta?.clueBend);
+  const flat = (start.x === end.x && control.x === start.x) || (start.y === end.y && control.y === start.y);
   const thread = clueThread(edge);
   const { ink, width, dash } = CLUE_THREADS[thread];
   const marker = `url(#clue-arrow-${thread})`;
@@ -34,9 +37,8 @@ export const ClueEdge = memo(function ClueEdge({ edge, from, to, selected, dimme
       data-testid="board-edge" data-edge-kind={edge.kind ?? 'normal'} data-clue-edge={edge.id} data-thread={thread}
     >
       <path d={d} className="pb-edge-hit" fill="none" />
-      <path d={d} className="clue-string" fill="none" stroke={ink} strokeWidth={selected ? width + 1.5 : width}
+      <path d={d} className={`clue-string ${flat ? 'flat' : ''}`} fill="none" stroke={ink} strokeWidth={selected ? width + .8 : width}
         strokeDasharray={dash.join(' ') || undefined} markerEnd={edge.arrow !== 'none' ? marker : undefined} markerStart={edge.arrow === 'both' ? marker : undefined} />
-      {!dash.length && <path d={d} className="clue-string-sheen" transform="translate(0,-.7)" />}
       {(edge.label || analyze) && (
         <foreignObject x={label.x - 100} y={label.y - 15} width="200" height="30"
           transform={`rotate(${angle} ${label.x} ${label.y})`} style={{ overflow: 'visible' }}
@@ -52,6 +54,25 @@ export const ClueEdge = memo(function ClueEdge({ edge, from, to, selected, dimme
     </g>
   );
 });
+
+export function ClueBendGrip({ edge, from, to, onDown }: {
+  edge: BoardEdge; from: BoardItem; to: BoardItem; onDown: React.MouseEventHandler<SVGSVGElement>;
+}) {
+  const { locale } = useLocale();
+  const { label } = clueCurve(cluePin(from), cluePin(to), edge.id, edge.meta?.clueBend);
+  return (
+    <svg className="pb-edges clue-grip-layer" width="1" height="1" overflow="visible" onMouseDown={onDown} onDoubleClick={(event) => event.stopPropagation()}>
+      <g className="clue-bend-grip" data-clue-edge={edge.id} transform={`translate(${label.x} ${label.y})`}>
+        <line x1="0" y1={edge.label ? 10 : 0} x2="0" y2="24" />
+        <circle cx="0" cy="23" r="12" className="clue-bend-hit" data-testid="clue-bend-grip">
+          <title>{biText('拖动调整弧度', 'Drag to adjust the thread', locale)}</title>
+        </circle>
+        <circle cx="0" cy="23" r="7" className="clue-bend-knob" />
+        <circle cx="0" cy="23" r="2" className="clue-bend-dot" />
+      </g>
+    </svg>
+  );
+}
 
 export function ClueEvidenceCard({ item, file, kb, number, children, evidence, state, onOpen }: {
   item: BoardItem; file?: FileRow; kb?: KbCard; number: number; children?: React.ReactNode; evidence?: BoardEvidence;
@@ -69,7 +90,7 @@ export function ClueEvidenceCard({ item, file, kb, number, children, evidence, s
     <div className="clue-evidence" title={knowledge ? name : file?.path ?? item.filePath}>
       <div className="clue-badges">
         <span>{biText('证物', 'Evidence', locale)} {clueNumber(number)}</span>
-        <span style={{ background: tag.ink }}>{tag.label}</span>
+        <span>{tag}</span>
       </div>
       <div className="clue-filename" data-testid={knowledge ? 'kbcard-question' : undefined}>{name}</div>
       {children}
@@ -79,8 +100,8 @@ export function ClueEvidenceCard({ item, file, kb, number, children, evidence, s
           <button type="button" onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); onOpen(); }}
             title={biText('在文件详情中查看原文', 'View the source in file details', locale)}
-          >{biText(`原文第 ${evidence.line} 行 ↗`, `Source line ${evidence.line} ↗`, locale)}</button>
-        ) : <span>{biText(`原文第 ${evidence.line} 行`, `Source line ${evidence.line}`, locale)}</span>)}
+          >{biText(`提取文字第 ${evidence.line} 行 ↗`, `Indexed text, line ${evidence.line} ↗`, locale)}</button>
+        ) : <span>{biText(`提取文字第 ${evidence.line} 行`, `Indexed text, line ${evidence.line}`, locale)}</span>)}
         {warning && <span className="clue-warning">{warning}</span>}
       </div>
     </div>
@@ -97,7 +118,7 @@ export function ClueLegend() {
     synthesis: biText('综合线', 'Synthesis', locale),
   };
   return (
-    <details className="clue-legend" open onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+    <details className="clue-legend" onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       <summary>{biText('连线图例', 'Thread legend', locale)}</summary>
       <ul>{Object.entries(CLUE_THREADS).map(([kind, style]) => (
         <li key={kind}>

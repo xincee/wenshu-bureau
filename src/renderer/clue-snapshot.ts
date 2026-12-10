@@ -1,7 +1,7 @@
 import type { BoardEdge, BoardEvidence, BoardItem, KbCard } from '../core/projects';
 import type { FileRow } from '../core/store';
 import { thumbUrl } from './api';
-import { clueAngle, clueCurve, clueFileTag, clueNumber, cluePin, clueThread, CLUE_THREADS } from './clue-appearance';
+import { clueAngle, clueBounds, clueCurve, clueFileTag, clueNumber, cluePin, clueThread, CLUE_THREADS } from './clue-appearance';
 import { biText } from './i18n';
 import { CLUE } from './snapshot-colors';
 
@@ -23,20 +23,12 @@ export async function renderClueSnapshot(
   evidence: Record<number, BoardEvidence>, archived: boolean,
 ): Promise<string | null> {
   if (!board.items.length) return null;
-  // Include the rotated bottom corners and the sag of otherwise horizontal threads.
-  const corners = board.items.flatMap((item) => {
-    const pin = cluePin(item);
-    const angle = clueAngle(item.id) * Math.PI / 180;
-    return [-item.w / 2, item.w / 2].flatMap((x) => [0, item.h].map((y) => ({
-      x: pin.x + x * Math.cos(angle) - y * Math.sin(angle),
-      y: pin.y + x * Math.sin(angle) + y * Math.cos(angle),
-    })));
-  });
+  const bounds = clueBounds(board.items, board.edges);
   const pad = 62;
-  const minX = Math.min(...corners.map((p) => p.x)) - pad;
-  const minY = Math.min(...corners.map((p) => p.y)) - pad;
-  const width = Math.max(...corners.map((p) => p.x)) - minX + pad;
-  const height = Math.max(...corners.map((p) => p.y)) - minY + pad;
+  const minX = bounds.x - pad;
+  const minY = bounds.y - pad;
+  const width = bounds.w + pad * 2;
+  const height = bounds.h + pad * 2;
   const scale = Math.min(2, 1800 / width, 1800 / height);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * scale));
@@ -63,9 +55,16 @@ export async function renderClueSnapshot(
   shade.addColorStop(1, CLUE.vignette);
   g.fillStyle = shade;
   g.fillRect(0, 0, width, height);
-  g.strokeStyle = wood ? g.createPattern(wood, 'repeat') ?? CLUE.wood : CLUE.wood;
-  g.lineWidth = 11;
-  g.strokeRect(5, 5, width - 10, height - 10);
+  g.strokeStyle = CLUE.wood;
+  g.lineWidth = 5;
+  g.strokeRect(2.5, 2.5, width - 5, height - 5);
+  if (wood) {
+    g.save();
+    g.globalAlpha = .12;
+    g.strokeStyle = g.createPattern(wood, 'repeat') ?? CLUE.wood;
+    g.strokeRect(2.5, 2.5, width - 5, height - 5);
+    g.restore();
+  }
   g.translate(-minX, -minY);
   g.textBaseline = 'top';
 
@@ -118,16 +117,26 @@ export async function renderClueSnapshot(
     if (!stampOnly) {
       g.save();
       g.shadowColor = CLUE.cardShadow;
-      g.shadowOffsetY = 6;
-      g.shadowBlur = 10;
+      g.shadowOffsetY = 3;
+      g.shadowBlur = 6;
       const color = frame ? CLUE.folder : sticky ? CLUE.note[item.color] ?? CLUE.note.yellow : CLUE.evidence;
-      fill(color, 0, 0, w, h);
+      g.fillStyle = color;
+      g.beginPath();
+      g.roundRect(0, 0, w, h, 5);
+      g.fill();
       g.restore();
       const texture = frame ? manila : type === 'file' || type === 'knowledge' ? paper : null;
       if (texture) {
+        g.save();
+        g.clip();
+        g.globalAlpha = .22;
         g.fillStyle = g.createPattern(texture, 'repeat') ?? color;
         g.fillRect(0, 0, w, h);
+        g.restore();
       }
+      g.strokeStyle = CLUE.cardLine;
+      g.lineWidth = .65;
+      g.stroke();
       if (frame) { g.restore(); return; }
     }
     g.save();
@@ -140,35 +149,34 @@ export async function renderClueSnapshot(
       label(`${biText('案卷', 'Case file')} ${clueNumber(frameIds.indexOf(item.id) + 1)}`, 13, 16, w / 2);
       g.save();
       g.translate(w - 13, 12);
-      g.rotate(.1);
+      g.rotate(-.07);
       g.textAlign = 'right';
       g.fillStyle = CLUE.red;
       const stamp = archived ? biText('已归档', 'Archived') : biText('侦办中', 'Open');
       const stampW = g.measureText(stamp).width;
       g.strokeStyle = CLUE.red;
-      g.lineWidth = 2;
-      g.strokeRect(-stampW - 9, 0, stampW + 10, 21);
+      g.lineWidth = 1;
+      g.strokeRect(-stampW - 9, 0, stampW + 10, 19);
       g.fillText(stamp, -4, 5);
       g.restore();
-      g.font = `22px "Clue Kai", ${SANS}`;
+      g.font = `600 17px ${SANS}`;
       label(item.text || biText('分组', 'Group'), 13, 39, w - 26);
     } else if (type === 'file' || type === 'knowledge') {
       const tag = clueFileTag(item, file);
       const fileLabel = `${biText('证物', 'Evidence')} ${clueNumber(evidenceIds.indexOf(item.id) + 1)}`;
-      g.font = `bold 11px ${SANS}`;
-      const tagW = g.measureText(tag.label).width + 10;
-      fill(CLUE.label, 13, 15, g.measureText(fileLabel).width + 10, 17);
-      fill(tag.ink, w - tagW - 13, 15, tagW, 17);
-      g.fillStyle = CLUE.lightInk;
-      g.fillText(fileLabel, 18, 17);
-      g.fillText(tag.label, w - tagW - 8, 17);
+      g.font = `600 10px ${SANS}`;
+      const tagW = g.measureText(tag).width + 10;
+      fill(CLUE.placeholder, w - tagW - 13, 15, tagW, 16);
+      g.fillStyle = CLUE.label;
+      g.fillText(fileLabel, 13, 17);
+      g.fillText(tag, w - tagW - 8, 17);
       g.fillStyle = CLUE.ink;
       g.font = `600 13px ${SANS}`;
-      label(file?.name ?? kn?.question ?? (type === 'knowledge' ? item.text : item.fileName), 13, 38, w - 26);
+      label(file?.name ?? kn?.question ?? (type === 'knowledge' ? item.text : item.fileName), 13, 36, w - 26);
       const source = quote?.snippet ?? kn?.excerpt;
       const im = file && thumbnails.get(file.id);
       const photoH = h - 67 - (source ? 54 : 0);
-      let y = 59;
+      let y = 56;
       if (im && photoH > 0 && w > 26) {
         const s = Math.min((w - 26) / im.width, photoH / im.height);
         fill(CLUE.placeholder, 13, y, w - 26, photoH);
@@ -177,33 +185,33 @@ export async function renderClueSnapshot(
       }
       if (source) {
         fill(CLUE.highlight, 13, y, w - 26, 38);
-        fill(CLUE.pending, 13, y, 3, 38);
+        fill(CLUE.pending, 13, y, 2, 38);
         g.fillStyle = CLUE.ink;
-        g.font = `15px "Clue Kai", ${SANS}`;
+        g.font = `13px "Clue Kai", ${SANS}`;
         write(source, w - 42, y + 3, y + 20, 17, 21);
         y += 42;
       }
       if (quote) {
-        g.font = `11px ${SANS}`;
+        g.font = `10px ${SANS}`;
         g.fillStyle = CLUE.mutedInk;
-        label(biText(`原文第 ${quote.line} 行`, `Source line ${quote.line}`), 13, y, w - 26);
+        label(biText(`提取文字第 ${quote.line} 行`, `Indexed text, line ${quote.line}`), 13, y, w - 26);
       }
     } else {
-      g.font = type === 'text' ? `22px "Clue Scrawl", ${SANS}` : `25px "Clue Hand", ${SANS}`;
-      write(item.text, w - 26, sticky ? 21 : 13, h - 18, sticky ? 30 : 25);
+      g.font = type === 'text' ? `15px "Clue Scrawl", ${SANS}` : `17px "Clue Hand", ${SANS}`;
+      write(item.text, w - 26, sticky ? 17 : 12, h - 15, sticky ? 24 : 20);
     }
     g.restore();
-    if (sticky) fill(CLUE.tape, w * .28, -5, w * .44, 20);
-    const radial = g.createRadialGradient(w / 2 - 4, -4, 1, w / 2, 0, 11);
+    if (sticky) fill(CLUE.tape, w * .35, -3, w * .3, 15);
+    const radial = g.createRadialGradient(w / 2 - 2, -2, 1, w / 2, 0, 7);
     radial.addColorStop(0, CLUE.pinLight);
     radial.addColorStop(.6, CLUE.red);
     radial.addColorStop(1, CLUE.pinDark);
     g.fillStyle = radial;
     g.shadowColor = CLUE.pinShadow;
-    g.shadowOffsetY = 3;
-    g.shadowBlur = 4;
+    g.shadowOffsetY = 2;
+    g.shadowBlur = 3;
     g.beginPath();
-    g.arc(w / 2, 0, 11, 0, Math.PI * 2);
+    g.arc(w / 2, 0, 7, 0, Math.PI * 2);
     g.fill();
     g.restore();
   };
@@ -217,7 +225,7 @@ export async function renderClueSnapshot(
     if (!from || !to) continue;
     const start = cluePin(from);
     const end = cluePin(to);
-    const { control, label: mid, angle } = clueCurve(start, end, edge.id);
+    const { control, label: mid, angle } = clueCurve(start, end, edge.id, edge.meta?.clueBend);
     const thread = clueThread(edge);
     const style = CLUE_THREADS[thread];
     g.save();
@@ -226,32 +234,19 @@ export async function renderClueSnapshot(
     g.lineCap = 'round';
     g.setLineDash(style.dash);
     g.shadowColor = CLUE.threadShadow;
-    g.shadowBlur = 3;
-    g.shadowOffsetY = 2;
+    g.shadowBlur = 1;
+    g.shadowOffsetY = 1;
     g.beginPath();
     g.moveTo(start.x, start.y);
     g.quadraticCurveTo(control.x, control.y, end.x, end.y);
     g.stroke();
-    if (!style.dash.length) {
-      g.save();
-      g.translate(0, -.7);
-      g.shadowBlur = 0;
-      g.shadowOffsetY = 0;
-      g.strokeStyle = CLUE.threadSheen;
-      g.lineWidth = .8;
-      g.beginPath();
-      g.moveTo(start.x, start.y);
-      g.quadraticCurveTo(control.x, control.y, end.x, end.y);
-      g.stroke();
-      g.restore();
-    }
     const arrow = (p: typeof start) => {
       const a = Math.atan2(p.y - control.y, p.x - control.x);
       g.fillStyle = style.ink;
       g.beginPath();
       g.moveTo(p.x, p.y);
-      g.lineTo(p.x - 13 * Math.cos(a - .45), p.y - 13 * Math.sin(a - .45));
-      g.lineTo(p.x - 13 * Math.cos(a + .45), p.y - 13 * Math.sin(a + .45));
+      g.lineTo(p.x - 8 * Math.cos(a - .45), p.y - 8 * Math.sin(a - .45));
+      g.lineTo(p.x - 8 * Math.cos(a + .45), p.y - 8 * Math.sin(a + .45));
       g.fill();
     };
     if (edge.arrow !== 'none') arrow(end);
@@ -262,11 +257,14 @@ export async function renderClueSnapshot(
       g.translate(mid.x, mid.y);
       g.rotate(angle * Math.PI / 180);
       const caption = thread === 'conflict' ? `×  ${edge.label}` : edge.label;
-      g.font = thread === 'conflict' ? `bold 14px ${SANS}` : `20px "Clue Scrawl", ${SANS}`;
+      g.font = `500 11px ${SANS}`;
       const textW = Math.min(g.measureText(caption).width, 182);
-      fill(thread === 'conflict' ? CLUE.red : CLUE.paper, -textW / 2 - 7, -13, textW + 14, 26);
-      g.fillStyle = thread === 'conflict' ? CLUE.lightInk : style.ink;
-      label(caption, -textW / 2, -10, textW);
+      fill(thread === 'conflict' ? CLUE.conflictPaper : CLUE.paper, -textW / 2 - 6, -9, textW + 12, 18);
+      g.strokeStyle = CLUE.cardLine;
+      g.lineWidth = .7;
+      g.strokeRect(-textW / 2 - 6, -9, textW + 12, 18);
+      g.fillStyle = thread === 'conflict' ? CLUE.red : CLUE.label;
+      label(caption, -textW / 2, -7, textW);
       g.restore();
     }
   }

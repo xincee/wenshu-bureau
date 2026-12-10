@@ -5,12 +5,12 @@ import {
   type DiscoverySuggestion, type EdgeKind, type FileRow, type KbCard, type KbEntry,
   type KbPrefill, type ProjectRec, type Viewport,
 } from './api';
-import { CARD_H, CARD_W, frameOf, KB_CARD_H, KB_CARD_W, type BoardSkin, type BoardEvidence } from '../core/projects';
+import { CARD_H, CARD_W, frameOf, KB_CARD_H, KB_CARD_W, MAX_CLUE_BEND, type BoardSkin, type BoardEvidence, type ClueBend } from '../core/projects';
 import { OWNER_LABEL } from '../core/knowledge';
 import { AiModal } from './Ai';
 import { BoardDiscoverPanel, BoardHarvestModal, BoardPerspectiveDialog } from './BoardAiModals';
-import { ClueDefs, ClueEdge, ClueEvidenceCard, ClueLegend } from './ClueBoard';
-import { clueAngle, clueCurve, clueNumber, cluePin, clueTape } from './clue-appearance';
+import { ClueBendGrip, ClueDefs, ClueEdge, ClueEvidenceCard, ClueLegend } from './ClueBoard';
+import { clueAngle, clueBounds, clueCurve, clueNumber, cluePin, clueTape } from './clue-appearance';
 import { renderClueSnapshot } from './clue-snapshot';
 import { canDrop, DRAG_MIME, idsFromDrop, kbIdsFromDrop, setDragIds, setDragKb } from './dnd';
 import { Thumb } from './Grid';
@@ -37,6 +37,16 @@ export interface BoardKb {
 
 type Snap = { items: BoardItem[]; edges: BoardEdge[] };
 type Tool = 'select' | 'hand' | 'note' | 'text' | 'frame' | 'link';
+
+function bendThread(board: Snap, id: string, bend?: ClueBend): Snap {
+  return { ...board, edges: board.edges.map((edge) => {
+    if (edge.id !== id) return edge;
+    const meta = { ...edge.meta };
+    if (bend && (bend.x || bend.y)) meta.clueBend = bend;
+    else delete meta.clueBend;
+    return { ...edge, meta: Object.keys(meta).length ? meta : null };
+  }) };
+}
 
 // On screen the note and group colours are theme variables; the exported picture uses the fixed PAPER colours.
 const NOTE_COLORS: Record<string, string> = Object.fromEntries(['yellow', 'green', 'blue', 'pink', 'purple', 'gray', 'ai'].map((c) => [c, `var(--note-${c})`]));
@@ -282,7 +292,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     // Cards added from elsewhere (detail panel「加到项目」) show up too, as long as nothing here is waiting to be saved.
     if (dataVersion && loaded && saving === 'saved') {
       void api.getBoard(projectId).then((b) => {
-        if (saveTimer.current) return;
+        if (saveTimer.current || drag.current?.t === 'bend') return;
         // (a knowledge entry deleted elsewhere also changes the cards: the links are gone)
         const links = (list: BoardItem[]) => list.map((i) => `${i.id}:${i.kbId ?? ''}`).join(',');
         if (b.items.length !== boardRef.current.items.length || b.edges.length !== boardRef.current.edges.length || links(b.items) !== links(boardRef.current.items)) applyData(b);
@@ -304,7 +314,8 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     clearTimeout(saveTimer.current);
     saveTimer.current = null;
     setSaving('saving');
-    const b = boardRef.current;
+    const currentDrag = drag.current;
+    const b = currentDrag?.t === 'bend' ? bendThread(boardRef.current, currentDrag.id, currentDrag.initial) : boardRef.current;
     const p = api.saveBoard(projectId, { items: b.items, edges: b.edges, viewport: vpRef.current }).then(
       () => setSaving((s) => (s === 'saving' ? 'saved' : s)),
       (e) => {
@@ -383,7 +394,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     const el = wrap.current;
     if (!el) return;
     if (!items.length) return setVp({ x: 60, y: 60, zoom: 1 });
-    const b = bbox(items);
+    const b = clue ? clueBounds(items, boardRef.current.edges) : bbox(items);
     const legend = clue ? el.querySelector<HTMLElement>('.clue-legend') : null;
     const bottomInset = clue ? Math.max(76, (legend?.offsetHeight ?? 0) + 29) : 40;
     const visibleHeight = el.clientHeight - bottomInset + 40;
@@ -686,6 +697,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     | { t: 'box'; sx: number; sy: number; add: Set<string> }
     | { t: 'move'; sx: number; sy: number; start: Map<string, { x: number; y: number }>; before: Snap; moved: boolean; click?: string }
     | { t: 'resize'; id: string; sx: number; sy: number; w: number; h: number; before: Snap }
+    | { t: 'bend'; id: string; sx: number; sy: number; initial?: ClueBend; moved: boolean }
     | { t: 'link'; from: string };
   const drag = useRef<Drag | null>(null);
 
@@ -761,6 +773,30 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     const w = toWorld(e.clientX, e.clientY);
     setLinkDraft({ from: it.id, x: w.x, y: w.y });
   };
+  const onClueThreadDown = (event: React.MouseEvent<SVGSVGElement>) => {
+    if (event.button !== 0 || tool !== 'select' || space.current) return;
+    const id = (event.target as Element).closest('[data-clue-edge]')?.getAttribute('data-clue-edge');
+    const edge = boardRef.current.edges.find((item) => item.id === id);
+    if (!edge) return;
+    event.stopPropagation();
+    setEditing(null);
+    setSelEdge(edge.id);
+    setSel(new Set());
+    const point = toWorld(event.clientX, event.clientY);
+    drag.current = { t: 'bend', id: edge.id, sx: point.x, sy: point.y, initial: edge.meta?.clueBend, moved: false };
+  };
+  const finishBend = (bend: Extract<Drag, { t: 'bend' }>, cancel = false) => {
+    if (!bend.moved) return;
+    const next = boardRef.current;
+    const before = bendThread(next, bend.id, bend.initial);
+    if (cancel) {
+      boardRef.current = before;
+      setBoard(before);
+    } else {
+      const value = next.edges.find((edge) => edge.id === bend.id)?.meta?.clueBend;
+      if (value?.x !== bend.initial?.x || value?.y !== bend.initial?.y) commit(next, before);
+    }
+  };
   useEffect(() => {
     const move = (e: MouseEvent) => {
       const d = drag.current;
@@ -770,6 +806,17 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         return;
       }
       const w = toWorld(e.clientX, e.clientY);
+      if (d.t === 'bend') {
+        const dx = Math.round(w.x - d.sx);
+        const dy = Math.round(w.y - d.sy);
+        if (!d.moved && (Math.abs(dx) + Math.abs(dy)) * vpRef.current.zoom < 3) return;
+        d.moved = true;
+        const limit = (n: number) => Math.max(-MAX_CLUE_BEND, Math.min(MAX_CLUE_BEND, n));
+        const next = bendThread(boardRef.current, d.id, { x: limit((d.initial?.x ?? 0) + dx), y: limit((d.initial?.y ?? 0) + dy) });
+        boardRef.current = next;
+        setBoard(next);
+        return;
+      }
       if (d.t === 'box') setBox({ x1: d.sx, y1: d.sy, x2: w.x, y2: w.y });
       if (d.t === 'move') {
         const dx = Math.round(w.x - d.sx);
@@ -793,6 +840,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
       const d = drag.current;
       drag.current = null;
       if (!d) return;
+      if (d.t === 'bend') { finishBend(d); return; }
       if (d.t === 'box') {
         setBox(null);
         const w = toWorld(e.clientX, e.clientY);
@@ -814,11 +862,19 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         setTool('select');
       }
     };
+    const blur = () => {
+      const d = drag.current;
+      if (d?.t !== 'bend') return;
+      drag.current = null;
+      finishBend(d);
+    };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
+    window.addEventListener('blur', blur);
     return () => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
+      window.removeEventListener('blur', blur);
     };
   }, [projectId]);
 
@@ -847,7 +903,14 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
       if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); e.stopPropagation(); redo(); return; }
       if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); e.stopPropagation(); setSel(new Set(boardRef.current.items.map((i) => i.id))); return; }
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); deleteSel(); return; }
-      if (e.key === 'Escape') { setSel(new Set()); setSelEdge(null); setTool('select'); return; }
+      if (e.key === 'Escape') {
+        const currentDrag = drag.current;
+        if (currentDrag?.t === 'bend') {
+          drag.current = null;
+          finishBend(currentDrag, true);
+        }
+        setSel(new Set()); setSelEdge(null); setTool('select'); return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const tk: Record<string, Tool> = { v: 'select', h: 'hand', n: 'note', t: 'text', f: 'frame', l: 'link' };
       if (tk[k]) setTool(tk[k]);
@@ -903,6 +966,8 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   const selItems = items.filter((i) => sel.has(i.id));
   const selNonFrame = selItems.filter((i) => i.type !== 'frame');
   const edge = board.edges.find((e) => e.id === selEdge) ?? null;
+  const gripFrom = clue && edge ? byId.get(edge.from) : undefined;
+  const gripTo = clue && edge ? byId.get(edge.to) : undefined;
   const single = selItems.length === 1 ? selItems[0] : null;
   const counts = useMemo(() => ({ files: items.filter((i) => i.type === 'file').length, dangling: items.filter((i) => i.type === 'file' && (i.fileId === null || !files.has(i.fileId))).length, kb: items.filter((i) => i.type === 'knowledge').length }), [items, files]);
 
@@ -1200,14 +1265,14 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   };
 
   const toolButtons = ([
-    ['select', 'pointer', '选择（V）', 'Select (V)', '选择', 'Select'],
+    ['select', 'pointer', '选择（V）', 'Select (V)', '移动', 'Move'],
     ['hand', 'hand', '拖动画面（H，或按住空格）', 'Pan (H or hold Space)', '平移', 'Pan'],
     ['note', 'note', '便签（N）', 'Note (N)', '便签', 'Note'],
     ['text', 'text', '文字（T）', 'Text (T)', '文字', 'Text'],
     ['frame', 'frame', '框 / 分组（F）', 'Frame (F)', '案卷', 'Frame'],
     ['link', 'link', '连线（L）：从一张卡片拖到另一张', 'Link (L): drag between cards', '连线', 'Link'],
   ] as const).map(([t, icon, zh, en, compactZh, compactEn]) => {
-    const title = clue ? biText(zh, en) : zh;
+    const title = clue ? (t === 'select' ? biText('拖动卡片或连线（V）', 'Move cards or threads (V)') : biText(zh, en)) : zh;
     return <button key={t} className={`pb-tool ${tool === t ? 'on' : ''}`} title={title} aria-label={title}
       aria-pressed={tool === t} onClick={() => setTool(t)} data-testid={`tool-${t}`}><Icon name={icon} size={16} />{clue && <span>{biText(compactZh, compactEn)}</span>}</button>;
   });
@@ -1372,7 +1437,11 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
             )}
             {edge && (
               <>
-                <b>{edge.kind === 'relation' ? '青蓝关联线' : edge.kind === 'synthesis' ? '金橙综合线' : '连线'}</b>
+                <b>{edge.kind === 'relation'
+                  ? (clue ? biText('关联线', 'Relation') : '青蓝关联线')
+                  : edge.kind === 'synthesis'
+                    ? (clue ? biText('综合线', 'Synthesis') : '金橙综合线')
+                    : (clue ? biText('连线', 'Thread') : '连线')}</b>
                 {(() => {
                   const ea = byId.get(edge.from);
                   const eb = byId.get(edge.to);
@@ -1393,6 +1462,11 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
                   <option value="none">无箭头 —</option>
                 </select>
                 <button className="btn btn-xs" data-testid="edge-label" onClick={async () => { const l = await promptDialog('连线上的文字', '例如：依据、改版、发给客户', edge.label); if (l !== null) commit({ ...boardRef.current, edges: boardRef.current.edges.map((x) => (x.id === edge.id ? { ...x, label: l } : x)) }); }}>标注文字</button>
+                {clue && (edge.meta?.clueBend
+                  ? <button className="btn btn-xs" data-testid="clue-reset-bend" onClick={() => commit(bendThread(boardRef.current, edge.id))}>
+                    {biText('恢复默认弧度', 'Reset curve')}
+                  </button>
+                  : <span className="muted small">{biText('拖线身或圆点调弧度', 'Drag the thread or its handle to reshape it')}</span>)}
               </>
             )}
             <button className="btn btn-xs" onClick={deleteSel} data-testid="board-delete"><Icon name="x" size={13} /> {edge && !selItems.length ? '删除连线' : '从画布移除'}</button>
@@ -1401,13 +1475,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
 
         <div className="pb-world" style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
           <svg className="pb-edges" width="1" height="1" overflow="visible"
-            onMouseDown={clue ? (ev) => {
-              const id = (ev.target as Element).closest('[data-clue-edge]')?.getAttribute('data-clue-edge');
-              if (!id) return;
-              ev.stopPropagation();
-              setSelEdge(id);
-              setSel(new Set());
-            } : undefined}
+            onMouseDown={clue ? onClueThreadDown : undefined}
             onDoubleClick={clue ? async (ev) => {
               const id = (ev.target as Element).closest('[data-clue-edge]')?.getAttribute('data-clue-edge');
               const e = boardRef.current.edges.find((x) => x.id === id);
@@ -1583,6 +1651,8 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
                 ]))}
             />
           ))}
+          {tool === 'select' && edge && gripFrom && gripTo && visibleEdges.includes(edge) &&
+            <ClueBendGrip edge={edge} from={gripFrom} to={gripTo} onDown={onClueThreadDown} />}
         </div>
         {clue && <>
           <ClueLegend />

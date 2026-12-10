@@ -17,7 +17,7 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
   for (const [name, text] of Object.entries(texts)) fs.writeFileSync(path.join(lib, name), text);
   const launch = () => electron.launch({
     executablePath: require('electron'),
-    args: ['--no-sandbox', '--disable-dev-shm-usage', process.env.SUKU_APP_PATH || appDir],
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-backgrounding-occluded-windows', process.env.SUKU_APP_PATH || appDir],
     env: { ...process.env, SUKU_E2E: '1', SUKU_DATA_DIR: dataDir, SUKU_NO_OCR: '1' },
     timeout: 60000,
   });
@@ -78,9 +78,11 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
     check('线索墙：原创新软木纹理已随应用加载', asset[0] === 1024 && asset[1] === 1024);
     const rotation = await wall.locator('[data-item="file1"]').evaluate((el) => el.style.transform);
     const legend = wall.locator('.clue-legend');
+    const startsCollapsed = !(await legend.evaluate((node) => node.open));
     await legend.locator('summary').click();
-    check('线索墙：图例可以收起', !(await legend.evaluate((node) => node.open)));
+    const canOpen = await legend.evaluate((node) => node.open);
     await legend.locator('summary').click();
+    check('线索墙：图例默认收起，也可以展开和收回', startsCollapsed && canOpen && !(await legend.evaluate((node) => node.open)));
 
     const appearances = [];
     for (const [theme, label] of THEMES) {
@@ -119,7 +121,7 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
       const pin = getComputedStyle(wall.querySelector('.clue-pin')).backgroundImage;
       style.remove();
       sheet.disabled = false;
-      return color === 'rgb(155, 106, 62)' && paper === 'rgb(255, 254, 251)' && pin.includes('radial-gradient');
+      return color === 'rgb(242, 239, 230)' && paper === 'rgb(255, 254, 250)' && pin.includes('radial-gradient');
     });
     check('线索墙：美术文件加载失败时仍有软木底色、白纸和图钉', fallback);
     await wall.locator('[data-item="file1"] .clue-source button').click();
@@ -132,20 +134,24 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, pngDoc);
-    await page.getByTestId('project-export').click();
-    await page.getByTestId('export-go').click();
-    await page.getByTestId('export-go').waitFor({ state: 'hidden' });
     const { unzipSync } = require('fflate');
-    const doc = unzipSync(fs.readFileSync(pngDoc));
-    const snapshot = Object.entries(doc).find(([name]) => name.startsWith('word/media/') && name.endsWith('.png'))?.[1];
-    assert.ok(snapshot?.length, 'Word should embed the clue wall PNG');
+    const exportSnapshot = async () => {
+      await page.getByTestId('project-export').click();
+      await page.getByTestId('export-go').click();
+      await page.getByTestId('export-go').waitFor({ state: 'hidden' });
+      const doc = unzipSync(fs.readFileSync(pngDoc));
+      const png = Object.entries(doc).find(([name]) => name.startsWith('word/media/') && name.endsWith('.png'))?.[1];
+      assert.ok(png?.length, 'Word should embed the clue wall PNG');
+      return Buffer.from(png);
+    };
+    const snapshot = await exportSnapshot();
     fs.writeFileSync(path.join(shots, '导出画布.png'), snapshot);
     const decoded = await app.evaluate(({ nativeImage }, png) => {
       const image = nativeImage.createFromBuffer(Buffer.from(png, 'base64'));
       const { width, height } = image.getSize();
       return { width, height, first: [...image.toBitmap().slice(0, 3)] };
     }, Buffer.from(snapshot).toString('base64'));
-    check('线索墙：Word 内嵌导出的软木墙 PNG', decoded.width > 1000 && decoded.height > 500 && decoded.first.every((n) => n < 120));
+    check('线索墙：Word 内嵌导出的浅色线索墙 PNG', decoded.width > 1000 && decoded.height > 500 && decoded.first.every((n) => n > 140));
 
     await skin.selectOption('standard');
     await wall.locator('.clue-pin').first().waitFor({ state: 'detached' });
@@ -153,6 +159,55 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
     check('线索墙：标准 → 线索墙 → 标准保留卡片、连线和视口', JSON.stringify(before) === JSON.stringify(again));
     await skin.selectOption('clue');
     await wall.locator('.clue-pin').first().waitFor();
+    const readSaved = async () => {
+      await page.waitForFunction(() => document.querySelector('[data-testid="board-status"]')?.textContent?.includes('已保存'));
+      return call('getBoard', project.id);
+    };
+    const mouseDrag = async ({ x, y }, dx, dy) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 9 });
+      await page.mouse.up();
+    };
+    const thread = wall.locator('[data-clue-edge="s2"] .clue-string');
+    const defaultCurve = await thread.getAttribute('d');
+    const onCurve = await thread.evaluate((line) => {
+      const spot = line.getPointAtLength(line.getTotalLength() * .36).matrixTransform(line.getScreenCTM());
+      return { x: spot.x, y: spot.y };
+    });
+    await mouseDrag(onCurve, -12, 30);
+    const grip = wall.getByTestId('clue-bend-grip');
+    await grip.waitFor();
+    const adjusted = await thread.getAttribute('d');
+    const changed = await readSaved();
+    const offset = changed.edges.find((e) => e.id === 's2')?.meta?.clueBend;
+    const anchors = (d) => { const fields = d.split(' '); return JSON.stringify([fields.slice(1, 3), fields.slice(-2)]); };
+    check('线索墙：鼠标拖线身可独立调整弧度，两端图钉和卡片位置保留',
+      adjusted !== defaultCurve && anchors(adjusted) === anchors(defaultCurve) && offset?.x === -12 && offset?.y === 30 &&
+      JSON.stringify(changed.items) === JSON.stringify(before.items));
+    await page.getByTestId('board-undo').click();
+    check('线索墙：撤销拖线后恢复原来的路径', await thread.getAttribute('d') === defaultCurve);
+    await page.getByTestId('board-redo').click();
+    check('线索墙：重做拖线后恢复手动弧度', await thread.getAttribute('d') === adjusted);
+    await page.getByTestId('clue-reset-bend').click();
+    const reset = await readSaved();
+    check('线索墙：恢复默认弧度会清除手动偏移', await thread.getAttribute('d') === defaultCurve &&
+      !reset.edges.find((e) => e.id === 's2')?.meta?.clueBend);
+    const gripRect = await grip.boundingBox();
+    await mouseDrag({ x: gripRect.x + gripRect.width / 2, y: gripRect.y + gripRect.height / 2 }, 8, 32);
+    const manualCurve = await thread.getAttribute('d');
+    const nudged = await readSaved();
+    const adjustedAgain = nudged.edges.find((e) => e.id === 's2')?.meta?.clueBend;
+    check('线索墙：拖圆点手柄也可调弧度', adjustedAgain?.x === 8 && adjustedAgain?.y === 32 && manualCurve !== defaultCurve);
+    await page.screenshot({ path: path.join(shots, '线索墙-拖线排版.png') });
+    const editedSnapshot = await exportSnapshot();
+    check('线索墙：Word 导出的 PNG 保留拖线调整', !editedSnapshot.equals(snapshot));
+    fs.writeFileSync(path.join(shots, '导出画布-手调弧度.png'), editedSnapshot);
+    const pin = await wall.locator('[data-item="note1"] .clue-pin').boundingBox();
+    await mouseDrag({ x: pin.x + pin.width / 2, y: pin.y + 5 }, 18, 14);
+    const moved = await readSaved();
+    check('线索墙：直接抓住图钉可拖动卡片', moved.items.find((i) => i.id === 'note1')?.x === 369 &&
+      moved.items.find((i) => i.id === 'note1')?.y === 294);
     await app.close();
     app = await launch();
     page = await app.firstWindow();
@@ -161,6 +216,10 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
     const pinned = page.locator('.skin-clue [data-item="file1"]');
     await pinned.waitFor();
     check('线索墙：重启记住外观和同一张卡的角度', await pinned.evaluate((el) => el.style.transform) === rotation);
+    const reopened = await call('getBoard', project.id);
+    check('线索墙：重启保留手调弧度和拖动后的卡片位置',
+      await page.locator('[data-clue-edge="s2"] .clue-string').getAttribute('d') === manualCurve &&
+      reopened.items.find((i) => i.id === 'note1')?.x === 369 && reopened.items.find((i) => i.id === 'note1')?.y === 294);
     await page.setViewportSize({ width: 1100, height: 680 });
     await page.getByTestId('board-fit').click();
     const getBox = (selector) => page.locator(selector).boundingBox();
