@@ -56,6 +56,7 @@ export type {
 export { BOARD_PERSPECTIVES, RELATION_TYPES, computeSourceHash, isDerivedCardStale };
 export type Confidence = 'high' | 'medium' | 'low';
 export type BoardData = Board & { fileState: Record<number, 'ok' | 'offline' | 'missing'>; evidence: Record<number, BoardEvidence> };
+export type ClueConfiguration = { ready: boolean; available: boolean; local: boolean; host: string; settings: import('../core/clue-types').ClueSettings };
 export interface AiRequest { kind: 'ask' | 'summary' | 'extract' | 'classify'; fileIds?: number[]; projectId?: number; question?: string }
 export interface AiPreview {
   host: string; model: string; provider: string;
@@ -338,6 +339,13 @@ export const api = {
   archiveProject: (id: number, archived: boolean) => call<ProjectRec>('archiveProject', id, archived),
   deleteProject: (id: number) => call('deleteProject', id),
   getBoard: (id: number) => call<BoardData>('getBoard', id),
+  clueConfig: (id: number) => call<ClueConfiguration>('clueConfig', id),
+  clueSaveSettings: (id: number, patch: Partial<import('../core/clue-types').ClueSettings>) => call<ClueConfiguration>('clueSaveSettings', id, patch),
+  clueRun: (id: number, ids?: string[], fresh?: string[]) => call<import('../core/clue-types').ClueJobState>('clueRun', id, ids, fresh),
+  clueJob: (id: number) => call<import('../core/clue-types').ClueJobState>('clueJob', id),
+  clueCancel: (id: number) => call<void>('clueCancel', id),
+  clueAcknowledged: (id: number, batchId: number) => call<void>('clueAcknowledged', id, batchId),
+  clueFolderPending: (id: number) => call<number[]>('clueFolderPending', id),
   saveBoard: (id: number, b: { items: BoardItem[]; edges: BoardEdge[]; viewport?: Viewport | null }) => call<{ items: number; edges: number }>('saveBoard', id, b),
   saveViewport: (id: number, vp: Viewport) => call<void>('saveViewport', id, vp),
   addToProject: (id: number, fileIds: number[], at?: { x: number; y: number }) => call<{ added: number; skipped: number; itemIds: string[] }>('addToProject', id, fileIds, at),
@@ -346,7 +354,7 @@ export const api = {
   saveProjectNote: (id: number, body: string) => call<{ body: string; updatedAt: number | null }>('saveProjectNote', id, body),
   noteFiles: (id: number) => call<FileRow[]>('noteFiles', id),
   searchProjects: (q: string) => call<ProjectHit[]>('searchProjects', q),
-  fileIdsByPaths: (paths: string[]) => call<{ ids: number[]; missing: string[] }>('fileIdsByPaths', paths),
+  fileIdsByPaths: (paths: string[], clueProjectId?: number) => call<{ ids: number[]; missing: string[] }>('fileIdsByPaths', paths, clueProjectId),
   exportProject: (id: number, opts: { thumbnails?: boolean; snapshot?: string | null }) => call<string | null>('exportProject', id, opts),
   // ---- 画布 ↔ 知识库
   kbFromCards: (projectId: number, itemIds: string[]) => call<CardPrefill>('kbFromCards', projectId, itemIds),

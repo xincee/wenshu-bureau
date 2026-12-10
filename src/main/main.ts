@@ -632,7 +632,7 @@ app.whenReady().then(async () => {
   registerProtocol(paths);
 
   const methods = new Set(
-    Object.getOwnPropertyNames(Api.prototype).filter((n) => n !== 'constructor' && !['startAll', 'stopAll', 'checkOnline', 'maybeAutoBackup', 'attachContent', 'afterScan', 'onContentIndexed', 'docLoop', 'pendingSql', 'clearClipboardOnQuit', 'vaultIdleCheck', 'watchRoot', 'unwatchRoot', 'applyChanges', 'aiConfig', 'aiKeys', 'aiChat', 'draftFiles'].includes(n)),
+    Object.getOwnPropertyNames(Api.prototype).filter((n) => n !== 'constructor' && !['startAll', 'stopAll', 'checkOnline', 'maybeAutoBackup', 'attachContent', 'afterScan', 'onContentIndexed', 'docLoop', 'pendingSql', 'clearClipboardOnQuit', 'vaultIdleCheck', 'watchRoot', 'unwatchRoot', 'applyChanges', 'aiConfig', 'aiKeys', 'aiChat', 'draftFiles', 'cachedClueText', 'readClueText', 'clueChat', 'requireCluePermission', 'queueClueFolderFiles'].includes(n)),
   );
   ipcMain.handle('suku:call', async (_e, method: string, ...args: unknown[]) => {
     if (!methods.has(method)) throw new Error(`unknown method ${method}`);

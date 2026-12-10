@@ -121,7 +121,7 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
       const pin = getComputedStyle(wall.querySelector('.clue-pin')).backgroundImage;
       style.remove();
       sheet.disabled = false;
-      return color === 'rgb(242, 239, 230)' && paper === 'rgb(255, 254, 250)' && pin.includes('radial-gradient');
+      return color === 'rgb(239, 242, 236)' && paper === 'rgb(253, 254, 252)' && pin.includes('radial-gradient');
     });
     check('线索墙：美术文件加载失败时仍有软木底色、白纸和图钉', fallback);
     await wall.locator('[data-item="file1"] .clue-source button').click();

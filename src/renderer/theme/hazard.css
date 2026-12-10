@@ -308,9 +308,9 @@
   --marquee-bg: color-mix(in srgb, var(--hz-orange) 14%, transparent);
   --sel-glow: transparent;
   --canvas-text-sel-bg: var(--hz-orange-soft);
-  --brand-a: var(--hz-orange);
-  --brand-b: var(--hz-orange);
   --on-brand: var(--hz-on-orange);
+  --bureau-mark-bg: #304b41;
+  --bureau-mark-ink: #f9fbf8;
   --vault-icon-a: var(--hz-orange);
   --vault-icon-b: var(--hz-orange);
 
@@ -597,8 +597,6 @@
 :root[data-theme^="hazard"] .hz-led { width: 6px; height: 6px; flex: none; background: var(--hz-green); box-shadow: 0 0 8px var(--hz-glow-green); animation: hz-pulse 2.2s ease-in-out infinite; }
 @keyframes hz-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 :root[data-theme^="hazard"] .brand { font-size: 18px; letter-spacing: 1.5px; white-space: nowrap; text-shadow: 0 0 12px var(--hz-glow-orange); }
-:root[data-theme^="hazard"] .logo { clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); font-size: 17px; box-shadow: 0 0 10px var(--hz-glow-orange); }
-:root[data-theme^="hazard"] .empty-logo { clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px); }
 :root[data-theme^="hazard"] .vault-icon { clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
 :root[data-theme^="hazard"] .search { border-color: var(--hz-control-line); }
 :root[data-theme^="hazard"] .sidebar { border-right-color: var(--hz-frame); box-shadow: inset -1px 0 12px var(--hz-glow-orange); background-image: repeating-linear-gradient(180deg, var(--hz-tick) 0 1px, transparent 1px 16px); background-size: 5px 100%; background-position: right top; background-repeat: no-repeat; }

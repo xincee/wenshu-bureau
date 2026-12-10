@@ -105,7 +105,7 @@ async function doPdf(job: Job) {
       page.cleanup();
     }
     const layer = parts.join('\n');
-    if (!looksScanned(layer, pages)) return { status: 'ok', text: layer, method: 'pdf-text' };
+    if (!looksScanned(layer, pages)) return { status: 'ok', text: layer, method: 'pdf-text', pages: parts };
     if (!job.ocr) return { status: 'skipped', text: '', method: '' };
     const out: string[] = [];
     for (let i = 1; i <= Math.min(doc.numPages, MAX_OCR_PAGES); i++) {
@@ -124,7 +124,8 @@ async function doPdf(job: Job) {
       out.push(await ocrCanvas(c));
       page.cleanup();
     }
-    return { status: 'ok', text: [layer.trim(), ...out].filter(Boolean).join('\n'), method: 'ocr' };
+    const combined = parts.map((part, i) => [part.trim(), out[i]?.trim()].filter(Boolean).join('\n'));
+    return { status: 'ok', text: combined.join('\n'), method: 'ocr', pages: combined };
   } finally {
     // pdf.js 6: the loading task owns the document and its worker.
     await task.destroy().catch(() => undefined);
@@ -143,7 +144,7 @@ async function loop() {
     idleRounds = 0;
     for (const job of jobs) {
       status(`处理 ${job.name}`);
-      let res: { status: string; text?: string; method?: string };
+      let res: { status: string; text?: string; method?: string; pages?: string[] };
       try {
         if (job.size > MAX_BYTES) res = { status: 'skipped' };
         else res = job.kind === 'pdf' ? await doPdf(job) : await doImage(job);

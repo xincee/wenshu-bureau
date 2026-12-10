@@ -10,7 +10,12 @@ import { OWNER_LABEL } from '../core/knowledge';
 import { AiModal } from './Ai';
 import { BoardDiscoverPanel, BoardHarvestModal, BoardPerspectiveDialog } from './BoardAiModals';
 import { ClueBendGrip, ClueDefs, ClueEdge, ClueEvidenceCard, ClueLegend } from './ClueBoard';
-import { clueAngle, clueBounds, clueCurve, clueNumber, cluePin, clueTape } from './clue-appearance';
+import { ClueCharts, ClueNoteGroups, clueLocation } from './ClueCharts';
+import { ClueDecision, ClueDocumentReview, ClueOptions, ClueThreadReview } from './ClueReview';
+import { applyClueBatch, clueNoteGroups, clueNotesToAdd } from '../core/clue-layout';
+import type { ClueExtract, ClueFact, ClueJobState, ClueRole } from '../core/clue-types';
+import type { ClueConfiguration } from './api';
+import { clueBounds, clueCardAngle, clueCurve, clueNumber, cluePin, clueTape } from './clue-appearance';
 import { renderClueSnapshot } from './clue-snapshot';
 import { canDrop, DRAG_MIME, idsFromDrop, kbIdsFromDrop, setDragIds, setDragKb } from './dnd';
 import { Thumb } from './Grid';
@@ -212,6 +217,14 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   highlightItem?: string | null; kb?: BoardKb;
 }) {
   const clue = skin === 'clue';
+  const [clueConfig, setClueConfig] = useState<ClueConfiguration | null>(null);
+  const [clueJob, setClueJob] = useState<ClueJobState>({ status: 'idle', total: 0, completed: 0, failures: [] });
+  const [cluePanel, setCluePanel] = useState<'charts' | 'options' | 'decision' | null>(null);
+  const [clueThread, setClueThread] = useState<string | null>(null);
+  const [clueDocument, setClueDocument] = useState<ClueExtract | null>(null);
+  const [folderPending, setFolderPending] = useState<number[]>([]);
+  const claimedClueBatch = useRef<number | undefined>(undefined);
+  const reviewAfterClue = useRef<string | undefined>(undefined);
   const [board, setBoard] = useState<Snap>({ items: [], edges: [] });
   const [evidence, setEvidence] = useState<BoardData['evidence']>({});
   const [kbCards, setKbCards] = useState<Map<number, KbCard>>(new Map());
@@ -287,6 +300,24 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     void api.getBoard(projectId).then((b) => { if (active) setEvidence(b.evidence); }).catch(() => {});
     return () => { active = false; };
   }, [projectId, clue]);
+  useEffect(() => {
+    if (!clue) return;
+    let active = true;
+    void api.clueConfig(projectId).then((c) => { if (active) setClueConfig(c); }).catch(() => {});
+    const poll = () => void api.clueJob(projectId).then((next) => {
+      if (active) setClueJob((previous) =>
+        previous.status === next.status && previous.total === next.total && previous.completed === next.completed &&
+        previous.phase === next.phase && previous.failures.length === next.failures.length && previous.batch?.id === next.batch?.id &&
+        (!next.batch || claimedClueBatch.current === next.batch.id)
+          ? previous : next);
+    }).catch(() => {});
+    poll();
+    const interval = setInterval(poll, 900);
+    const folders = () => void api.clueFolderPending(projectId).then((ids) => { if (active) setFolderPending(ids); }).catch(() => {});
+    folders();
+    const unsubscribe = window.suku.on((event) => { if (event.type === 'clue-new-files' && event.projectId === projectId) folders(); });
+    return () => { active = false; clearInterval(interval); unsubscribe(); };
+  }, [projectId, clue, state.ai.enabled]);
   useEffect(() => {
     // Library changes (renames, files gone): refresh card info without touching the history.
     // Cards added from elsewhere (detail panel「加到项目」) show up too, as long as nothing here is waiting to be saved.
@@ -434,7 +465,8 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   // ---------------------------------------------------------------- item helpers
   const maxZ = () => boardRef.current.items.reduce((m, i) => Math.max(m, i.z), 0);
   const addItem = (type: BoardItem['type'], at: { x: number; y: number }, patch: Partial<BoardItem> = {}) => {
-    const size = type === 'note' ? { w: 200, h: 160 } : type === 'text' ? { w: 240, h: 44 } : { w: 520, h: 360 };
+    const size = type === 'note' ? (clue ? { w: 264, h: 172 } : { w: 200, h: 160 })
+      : type === 'text' ? { w: 240, h: 44 } : { w: 520, h: 360 };
     const it: BoardItem = {
       id: newId(type[0]), type, x: Math.round(at.x - (type === 'frame' ? 0 : size.w / 2)), y: Math.round(at.y - (type === 'frame' ? 0 : size.h / 2)), ...size,
       z: type === 'frame' ? -1 : maxZ() + 1, color: type === 'note' ? 'yellow' : type === 'frame' ? 'gray' : '', text: type === 'frame' ? '分组' : type === 'text' ? '文字' : '',
@@ -518,8 +550,85 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
       await reload();
       setSel(new Set(r.itemIds));
       onChanged();
+      if (clue) void api.clueFolderPending(projectId).then(setFolderPending).catch(() => {});
+      if (clue && clueConfig?.available) {
+        reviewAfterClue.current = r.itemIds.length === 1 ? r.itemIds[0] : undefined;
+        void attempt(async () => setClueJob(await api.clueRun(projectId, r.itemIds, r.itemIds)));
+      }
     }
     toast(r.added ? `已加到画布：${r.added} 个文件${r.skipped ? `（${r.skipped} 个已经在画布上）` : ''}` : '这些文件已经在画布上了', r.added ? 'ok' : 'info');
+  };
+
+  useEffect(() => {
+    const batch = clueJob.batch;
+    if (!clue || !batch || !clueConfig || !loaded || saving !== 'saved' || claimedClueBatch.current === batch.id || drag.current) return;
+    claimedClueBatch.current = batch.id;
+    const current = boardRef.current;
+    void (async () => {
+      try {
+        const latest = await api.getBoard(projectId);
+        if (boardRef.current !== current || saveTimer.current || drag.current) { claimedClueBatch.current = undefined; return; }
+        const known = new Set(current.items.map((i) => i.id));
+        const items = [...current.items, ...latest.items.filter((i) => !known.has(i.id))];
+        const newFiles = new Map(latest.files.map((f) => [f.id, f]));
+        const next = applyClueBatch({ items, edges: current.edges }, batch, newFiles, () => newId('cl'),
+          clueConfig.settings.autoConfirm, clueConfig.settings.autoNotes ? () => newId('cn') : undefined);
+        setFiles(newFiles);
+        setFileState(latest.fileState);
+        commit(next, current);
+        if (items.length && items.every((item) => !item.meta?.userFixed &&
+          batch.cards.some((card) => card.fresh && card.itemId === item.id && card.x === item.x && card.y === item.y))) {
+          setSel(new Set());
+          fit(next.items);
+        }
+        const reviewId = reviewAfterClue.current;
+        if (reviewId && batch.cards.some((card) => card.itemId === reviewId)) {
+          reviewAfterClue.current = undefined;
+          if (!cluePanel && !clueDocument) setClueDocument(next.items.find((item) => item.id === reviewId)?.meta?.clueExtract ?? null);
+        }
+        // The completion is acknowledged only after the usual board save has persisted it.
+        await flush();
+        const saved = await api.getBoard(projectId);
+        const savedItems = new Map(saved.items.map((i) => [i.id, i]));
+        const savedEdges = new Set(saved.edges.map((e) => e.id));
+        if (next.edges.some((e) => e.id.startsWith('cl') && !savedEdges.has(e.id)) ||
+          next.items.some((i) => (i.meta?.clueExtract || i.meta?.clueFact) &&
+            (!savedItems.has(i.id) || savedItems.get(i.id)?.meta?.clueExtract?.fingerprint !== i.meta.clueExtract?.fingerprint))) {
+          claimedClueBatch.current = undefined;
+          return;
+        }
+        await api.clueAcknowledged(projectId, batch.id);
+      } catch { claimedClueBatch.current = undefined; }
+    })();
+  }, [clue, clueJob, clueConfig, loaded, saving]);
+
+  const runClueAi = async (ids?: string[]) => {
+    await flush();
+    const state = await attempt(() => api.clueRun(projectId, ids));
+    if (state) setClueJob(state);
+  };
+
+  const splitClueNotes = (facts: ClueFact[]) => {
+    const current = boardRef.current;
+    const additions = clueNotesToAdd(current.items, facts, () => newId('cn'));
+    setClueDocument(null);
+    if (!additions.length) return;
+    commit({ ...current, items: [...current.items, ...additions] });
+    setSel(new Set(additions.map((n) => n.id)));
+    centerOn(additions[0]);
+  };
+
+  const markClueEdges = (ids: string[], status: 'confirmed' | 'rejected', reason?: string) => {
+    const wanted = new Set(ids);
+    const current = boardRef.current;
+    commit({ ...current, edges: current.edges.map((edge) => wanted.has(edge.id) && edge.meta?.status === 'suggested'
+      ? { ...edge, meta: { ...edge.meta, suggested: false, status, rejectReason: reason } } : edge) });
+    setClueThread(null);
+  };
+
+  const setClueRole = (id: string, role: ClueRole) => {
+    const b = boardRef.current;
+    commit({ ...b, items: b.items.map((item) => item.id === id ? { ...item, meta: { ...item.meta, role, userFixed: true } } : item) });
   };
 
   // ---------------------------------------------------------------- 知识库
@@ -852,7 +961,11 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         const hit = boardRef.current.items.filter((i) => i.x < x2 && i.x + i.w > x1 && i.y < y2 && i.y + i.h > y1 && (i.type !== 'frame' || (i.x >= x1 && i.x + i.w <= x2 && i.y >= y1 && i.y + i.h <= y2)));
         setSel(new Set([...d.add, ...hit.map((i) => i.id)]));
       }
-      if (d.t === 'move' && d.moved) commit(boardRef.current, d.before);
+      if (d.t === 'move' && d.moved) {
+        const b = boardRef.current;
+        const mark = wrap.current?.classList.contains('skin-clue');
+        commit(mark ? { ...b, items: b.items.map((i) => d.start.has(i.id) ? { ...i, meta: { ...i.meta, userFixed: true } } : i) } : b, d.before);
+      }
       if (d.t === 'move' && !d.moved && d.click) openKbCard.current(d.click);
       if (d.t === 'resize') commit(boardRef.current, d.before);
       if (d.t === 'link') {
@@ -948,13 +1061,15 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
     snapshot: async () => {
       if (!clue) return renderSnapshot(boardRef.current, files);
       const b = await api.getBoard(projectId);
-      return renderClueSnapshot(boardRef.current, files, b.kb, b.evidence, archived);
+      return renderClueSnapshot(boardRef.current, files, b.kb, b.evidence, archived, clueConfig?.settings.groups);
     },
     flush,
   };
 
   // ---------------------------------------------------------------- render
   const items = board.items;
+  const noteGroups = useMemo(() => clue && clueConfig?.settings.groups !== false ? clueNoteGroups(items) : [], [clue, clueConfig?.settings.groups, items]);
+  const pendingClueEdges = useMemo(() => board.edges.filter((e) => e.meta?.status === 'suggested'), [board.edges]);
   const byId = new Map(items.map((i) => [i.id, i]));
   const framesList = useMemo(() => items.filter((i) => i.type === 'frame'), [items]);
   const ordered = [...items].sort((a, b) => (a.type === 'frame' ? 0 : 1) - (b.type === 'frame' ? 0 : 1) || a.z - b.z);
@@ -1037,7 +1152,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
   };
 
   const visibleEdges = useMemo(
-    () => board.edges.filter((e) => edgeFilter === 'all' || (e.kind ?? 'normal') === edgeFilter),
+    () => board.edges.filter((e) => e.meta?.status !== 'rejected' && (edgeFilter === 'all' || (e.kind ?? 'normal') === edgeFilter)),
     [board.edges, edgeFilter],
   );
 
@@ -1258,6 +1373,11 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
       { label: '打开', disabled: !f || fileState[f.id] !== 'ok', onClick: () => attempt(() => api.openFile(f!.id)) },
       { label: '在资源管理器中显示', disabled: !f || fileState[f.id] !== 'ok', onClick: () => attempt(() => api.showInFolder(f!.id)) },
       { label: '在素材库中显示详情', disabled: !f, onClick: () => f && onSelect(f.id) },
+      ...(clue ? [
+        { label: biText('设为选项', 'Set as option'), onClick: () => setClueRole(it.id, 'option') },
+        { label: biText('设为前提', 'Set as premise'), onClick: () => setClueRole(it.id, 'premise') },
+        { label: biText('设为证物', 'Set as evidence'), onClick: () => setClueRole(it.id, 'evidence') },
+      ] : []),
       ...(f ? kbMenu([it.id]) : []),
       { label: '', sep: true, onClick: () => {} },
       { label: '从画布移除（文件不动）', testid: 'card-remove', onClick: () => { setSel(new Set([it.id])); setTimeout(() => deleteSel(), 0); } },
@@ -1317,12 +1437,30 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         <button className={`btn btn-sm ${drawer ? 'btn-on' : clue ? 'btn-primary' : ''}`} onClick={() => { setDrawer(!drawer); setKbDrawer(false); setDiscoverOpen(false); }} data-testid="board-add-files"><Icon name="plus" size={14} /> {clue ? biText('添加文件', 'Add files') : '添加文件'}</button>
         {kb && <button className={`btn btn-sm ${kbDrawer ? 'btn-on' : ''}`} onClick={() => { setKbDrawer(!kbDrawer); setDrawer(false); setDiscoverOpen(false); }} data-testid="board-add-kb" title={clue ? biText('把知识条目放到线索墙上', 'Pin a knowledge entry') : '把知识库里的条目放到画布上'}><Icon name="book" size={14} /> {clue ? biText('添加知识', 'Add knowledge') : '添加知识'}</button>}
         <span className="pb-sep" />
-        <button className="btn btn-sm" onClick={() => setHarvestModal({ scopeKind: 'board' })} data-testid="board-harvest-open" title={clue ? biText('从墙上摘取知识并检查重复和冲突', 'Extract knowledge and check for duplicates or conflicts') : '从看板自动梳理提炼知识条目并检查重复与冲突'}>
+        <button className="btn btn-sm" onClick={() => setHarvestModal({ scopeKind: 'board' })} data-testid="board-harvest-open" disabled={clue && !clueConfig?.available}
+          title={clue && !clueConfig?.available ? biText('请先配置并开启 AI', 'Configure and enable AI first') : '从看板自动梳理提炼知识条目并检查重复与冲突'}>
           <Icon name="book" size={14} /> {clue ? biText('摘取知识', 'Extract knowledge') : '摘取知识整合'}
         </button>
-        <button className={`btn btn-sm ${discoverOpen ? 'btn-on' : ''}`} onClick={() => (discoverOpen ? setDiscoverOpen(false) : openDiscover())} data-testid="board-discover-open" title={clue ? biText('发现卡片间的潜在关联', 'Find potential links between cards') : '让 AI 在画布卡片中发现未连线的潜在关联与综合簇'}>
+        {!clue && <button className={`btn btn-sm ${discoverOpen ? 'btn-on' : ''}`} onClick={() => (discoverOpen ? setDiscoverOpen(false) : openDiscover())} data-testid="board-discover-open" title="让 AI 在画布卡片中发现未连线的潜在关联与综合簇">
           <Icon name="ai" size={14} /> {clue ? biText('发现关联', 'Discover links') : '发现隐藏关联'}
-        </button>
+        </button>}
+        {clue && <>
+          <button className="btn btn-sm" data-testid="clue-ai-run" disabled={!clueConfig?.available || clueJob.status === 'running'}
+            title={!clueConfig?.available ? biText('在设置中开启 AI，并核对项目权限', 'Enable AI and check project permissions in settings') : undefined}
+            onClick={() => void runClueAi()}><Icon name="ai" size={14} /> {biText('AI 整理', 'Organize with AI')}</button>
+          <button className="btn btn-sm" data-testid="clue-ai-options" onClick={() => setCluePanel('options')}>
+            {pendingClueEdges.length
+              ? biText(`待核对 ${pendingClueEdges.length}`, `Review ${pendingClueEdges.length}`)
+              : biText('AI 设置', 'AI options')}
+          </button>
+          <button className="btn btn-sm" data-testid="clue-charts" onClick={() => setCluePanel('charts')}>{biText('图表', 'Charts')}</button>
+          <button className="btn btn-sm" data-testid="clue-decision" onClick={() => setCluePanel('decision')}>{biText('决策依据', 'Decision evidence')}</button>
+          {!!folderPending.length && <button className="btn btn-sm" onClick={() => void addFiles(folderPending)}>
+            {biText(`添入 ${folderPending.length} 份新增资料`, `Add ${folderPending.length} new files`)}
+          </button>}
+          <button className="btn btn-sm" data-testid="clue-split-all" disabled={!items.some((i) => i.meta?.clueExtract)}
+            onClick={() => splitClueNotes(items.flatMap((i) => i.meta?.clueExtract?.clues ?? []))}>{biText('拆出便签', 'Split into notes')}</button>
+        </>}
         <span className="pb-sep" />
         {clue ? <select className="input input-xs clue-filter" aria-label={biText('筛选连线', 'Filter threads')}
           value={edgeFilter} onChange={(e) => setEdgeFilter(e.currentTarget.value as typeof edgeFilter)}>
@@ -1374,13 +1512,18 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
           const at = toWorld(e.clientX, e.clientY);
           const kbIds = kbIdsFromDrop(e);
           if (kbIds.length) return void addKnowledge(kbIds, { x: at.x - KB_CARD_W / 2, y: at.y - KB_CARD_H / 2 });
-          const r = await idsFromDrop(e);
+          const r = await idsFromDrop(e, clue ? projectId : undefined);
           if (r.missing.length && !r.ids.length) toast('这些文件还不在文枢里。先把所在文件夹关联进来，再拖到画布上。', 'info');
           else if (r.missing.length) toast(`${r.missing.length} 个文件不在文枢里，没有加到画布`, 'info');
           await addFiles(r.ids, { x: at.x - CARD_W / 2, y: at.y - CARD_H / 2 });
         }}
         data-testid="board-canvas"
       >
+        {clue && clueJob.status === 'running' && <div className="clue-worker-status" role="status" onMouseDown={(e) => e.stopPropagation()}>
+          <span>{clueJob.phase === 'linking' ? biText('正在核对关联', 'Checking relationships')
+            : biText(`正在读第 ${Math.min(clueJob.total, clueJob.completed + 1)}/${clueJob.total} 份文件`, `Reading file ${Math.min(clueJob.total, clueJob.completed + 1)}/${clueJob.total}`)}</span>
+          <button className="btn btn-xs" onClick={() => void api.clueCancel(projectId)}>{biText('取消', 'Cancel')}</button>
+        </div>}
         {(selItems.length > 0 || edge) && (
           <div className="pb-selbar" onMouseDown={(e) => e.stopPropagation()} data-testid="board-selbar">
             {selItems.length > 0 && <b>已选 {selItems.length}</b>}
@@ -1442,6 +1585,9 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
                   : edge.kind === 'synthesis'
                     ? (clue ? biText('综合线', 'Synthesis') : '金橙综合线')
                     : (clue ? biText('连线', 'Thread') : '连线')}</b>
+                {clue && edge.meta?.quotes?.length && <button className="btn btn-xs" data-testid="clue-edge-sources" onClick={() => setClueThread(edge.id)}>
+                  {biText('查看出处', 'View sources')}
+                </button>}
                 {(() => {
                   const ea = byId.get(edge.from);
                   const eb = byId.get(edge.to);
@@ -1474,6 +1620,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         )}
 
         <div className="pb-world" style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
+          {clue && <ClueNoteGroups groups={noteGroups} />}
           <svg className="pb-edges" width="1" height="1" overflow="visible"
             onMouseDown={clue ? onClueThreadDown : undefined}
             onDoubleClick={clue ? async (ev) => {
@@ -1481,6 +1628,7 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
               const e = boardRef.current.edges.find((x) => x.id === id);
               if (!e) return;
               ev.stopPropagation();
+              if (e.meta?.quotes?.length) { setClueThread(e.id); return; }
               const l = await promptDialog(biText('连线上的文字', 'Thread label'), biText('例如：依据、改版、发给客户', 'For example: evidence or revision'), e.label);
               if (l !== null) commit({ ...boardRef.current, edges: boardRef.current.edges.map((x) => x.id === id ? { ...x, label: l } : x) });
             } : undefined}
@@ -1509,7 +1657,8 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
               const kind: EdgeKind = e.kind ?? 'normal';
               const on = e.id === selEdge;
               const dimmed = !!focusActiveIds && !(focusActiveIds.has(e.from) && focusActiveIds.has(e.to)) && !on;
-              const showInlineAnalyze = kind === 'relation' && !e.meta?.cardId && a.type !== 'frame' && b.type !== 'frame';
+              const showInlineAnalyze = kind === 'relation' && !e.meta?.cardId && a.type !== 'frame' && b.type !== 'frame' &&
+                (!clue || !!clueConfig?.available && !e.meta?.quotes?.length);
               if (clue) return <ClueEdge key={e.id} edge={e} from={a} to={b} selected={on} dimmed={dimmed} analyze={showInlineAnalyze} />;
               const p1 = edgePoint(a, center(b));
               const p2 = edgePoint(b, center(a));
@@ -1623,8 +1772,11 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
               clue={clue}
               clueNumberValue={numbers.get(it.id)}
               clueArchived={archived}
+              onClueInspect={it.meta?.clueExtract ? () => setClueDocument(it.meta!.clueExtract!) : undefined}
               clueEvidence={it.fileId === null ? undefined : evidence[it.fileId]}
-              onOpenSource={it.fileId === null ? undefined : () => onSelect(it.fileId!)}
+              onOpenSource={it.meta?.clueFact && files.has(it.meta.clueFact.fileId)
+                ? () => onSelect(it.meta!.clueFact!.fileId)
+                : it.fileId === null ? undefined : () => onSelect(it.fileId!)}
               selected={sel.has(it.id)}
               single={single?.id === it.id}
               editing={editing === it.id}
@@ -1646,6 +1798,11 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
                 ? openContextMenu(e, [...(linked(it) ? [{ label: '打开这条知识', testid: 'card-open-kb', onClick: () => kb?.open(it.kbId!) }] : []), { label: '从画布移除（知识库里的条目不动）', onClick: () => { setSel(new Set([it.id])); setTimeout(() => deleteSel(), 0); } }])
                 : openContextMenu(e, [
                   { label: '编辑文字', onClick: () => setEditing(it.id) },
+                  ...(clue && it.type === 'note' ? [
+                    { label: biText('设为选项', 'Set as option'), onClick: () => setClueRole(it.id, 'option') },
+                    { label: biText('设为前提', 'Set as premise'), onClick: () => setClueRole(it.id, 'premise') },
+                    { label: biText('设为疑问', 'Set as hypothesis'), onClick: () => setClueRole(it.id, 'hypothesis') },
+                  ] : []),
                   ...(it.meta?.derivedKind ? [{ label: '升格进知识库', testid: 'card-promote-kb-menu', onClick: () => void promoteDerivedCard(it) }] : it.type === 'frame' ? [] : kbMenu(sel.has(it.id) && sel.size > 1 ? [...sel] : [it.id])),
                   { label: '从画布移除', onClick: () => { setSel(new Set([it.id])); setTimeout(() => deleteSel(), 0); } },
                 ]))}
@@ -1700,6 +1857,26 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
         )}
       </div>
 
+      {cluePanel === 'charts' && <ClueCharts items={items} files={files} onOpen={(id) => { setCluePanel(null); onSelect(id); }} onClose={() => setCluePanel(null)} />}
+      {cluePanel === 'decision' && clueConfig && <ClueDecision items={items} files={files} question={clueConfig.settings.decisionQuestion}
+        conflicts={pendingClueEdges.filter((edge) => edge.meta?.relationType === '矛盾冲突').length}
+        canAnalyze={clueConfig.available && clueJob.status !== 'running'} onClose={() => setCluePanel(null)}
+        onOpen={(id) => { setCluePanel(null); onSelect(id); }}
+        onApply={(question, analyze) => void attempt(async () => {
+          setClueConfig(await api.clueSaveSettings(projectId, { decisionQuestion: question }));
+          if (analyze) { setCluePanel(null); await runClueAi(); }
+        })} />}
+      {cluePanel === 'options' && clueConfig && <ClueOptions config={clueConfig} job={clueJob} pending={pendingClueEdges}
+        onClose={() => setCluePanel(null)} onOpenThread={(id) => { setCluePanel(null); setClueThread(id); }}
+        onConfirmAll={() => markClueEdges(pendingClueEdges.filter((edge) => edge.meta?.relationType !== '矛盾冲突').map((edge) => edge.id), 'confirmed')}
+        onRetry={() => void runClueAi(clueJob.failures.map((f) => f.itemId))}
+        onSave={(patch) => void attempt(async () => setClueConfig(await api.clueSaveSettings(projectId, patch)))} />}
+      {clueDocument && <ClueDocumentReview extract={clueDocument} files={files}
+        onOpen={(id) => { setClueDocument(null); onSelect(id); }} onClose={() => setClueDocument(null)} onSplit={splitClueNotes} />}
+      {board.edges.filter((e) => e.id === clueThread).map((edge) => <ClueThreadReview key={edge.id} edge={edge} files={files}
+        onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
+        onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
+
       {harvestModal && (
         <BoardHarvestModal
           projectId={projectId}
@@ -1732,12 +1909,12 @@ function BoardCanvas({ projectId, skin, archived, state, dataVersion, onSelect, 
 
 function BoardItemView({
   it, file, fstate, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
-  clue, clueNumberValue, clueArchived, clueEvidence, onOpenSource,
+  clue, clueNumberValue, clueArchived, clueEvidence, onOpenSource, onClueInspect,
   onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
   it: BoardItem; file?: FileRow; fstate?: string; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
-  clue: boolean; clueNumberValue?: number; clueArchived: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void;
+  clue: boolean; clueNumberValue?: number; clueArchived: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
   onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
@@ -1769,7 +1946,7 @@ function BoardItemView({
     if (it.type === 'frame' && !clue) style.background = FRAME_COLORS[it.color] ?? FRAME_COLORS.gray;
   }
   if (clue) {
-    const angle = `${clueAngle(it.id)}deg`;
+    const angle = `${clueCardAngle(it)}deg`;
     if (it.type === 'frame') Object.assign(style, { '--clue-frame-angle': angle });
     else style.transform = `rotate(${angle})`;
   }
@@ -1900,7 +2077,7 @@ function BoardItemView({
     );
   } else if (clue && (it.type === 'file' || it.type === 'knowledge')) {
     body = <ClueEvidenceCard item={it} file={file} kb={it.type === 'knowledge' ? kbCard : undefined}
-      number={clueNumberValue ?? 1} evidence={clueEvidence} state={fstate} onOpen={onOpenSource}>
+      number={clueNumberValue ?? 1} evidence={clueEvidence} state={fstate} onOpen={onOpenSource} onInspect={onClueInspect}>
       {file?.thumb === 'ok' && <div className="clue-thumb"><img src={thumbUrl(file.id, file.mtime)} alt="" draggable={false} loading="lazy" /></div>}
     </ClueEvidenceCard>;
   } else if (it.type === 'file') {
@@ -1952,7 +2129,13 @@ function BoardItemView({
       <div className="pb-frame-title" onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}>{editing ? <input className="input input-xs" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => onText(draft)} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && (e.target as HTMLInputElement).blur()} onMouseDown={stop} /> : it.text || (clue ? biText('分组', 'Group', locale) : '分组')}</div>
     </>;
   } else {
-    body = editing ? editor : <div className={`pb-text-body ${it.type === 'text' ? 'label' : ''}`} title={clue ? it.text : undefined}>{it.text || <span className="muted">{it.type === 'note' ? (clue ? biText('双击写便签', 'Double-click to add a note', locale) : '双击写点什么') : (clue ? biText('双击编辑', 'Double-click to edit', locale) : '双击编辑')}</span>}</div>;
+    body = editing ? editor : <>
+      <div className={`pb-text-body ${it.type === 'text' ? 'label' : ''}`} title={clue ? it.text : undefined}>{it.text || <span className="muted">{it.type === 'note' ? (clue ? biText('双击写便签', 'Double-click to add a note', locale) : '双击写点什么') : (clue ? biText('双击编辑', 'Double-click to edit', locale) : '双击编辑')}</span>}</div>
+      {clue && it.meta?.clueFact && onOpenSource && <button className="clue-note-source" onMouseDown={stop}
+        title={clueLocation(it.meta.clueFact)} onClick={(e) => { e.stopPropagation(); onOpenSource(); }}>
+        {biText('查看原文', 'View source', locale)} ↗
+      </button>}
+    </>;
   }
 
   return (
@@ -1960,6 +2143,7 @@ function BoardItemView({
       className={`pb-item pb-${it.type} ${derivedKind ? `pb-derived is-${derivedKind}` : ''} ${selected ? 'sel' : ''} ${dimmed ? 'dimmed' : ''} ${stale ? 'is-stale' : ''} ${collapsed ? 'is-collapsed' : ''} ${it.color === 'ai' && !derivedKind ? 'ai' : ''}`}
       style={style}
       data-item={it.id}
+      data-clue-fact={clue && it.meta?.clueFact ? true : undefined}
       data-clue-tape={clue && it.type === 'note' && !derivedKind ? clueTape(it.id) : undefined}
       data-testid={`board-item-${it.type}`}
       data-derived-kind={derivedKind ?? undefined}
@@ -2176,7 +2360,7 @@ function ExportModal({ project, onClose, snapshot }: { project: ProjectRec; onCl
 async function renderSnapshotFor(project: ProjectRec) {
   const b = await api.getBoard(project.id);
   const files = new Map(b.files.map((f) => [f.id, f]));
-  return b.boardSkin === 'clue' ? renderClueSnapshot(b, files, b.kb, b.evidence, project.status === 'archived') : renderSnapshot(b, files);
+  return b.boardSkin === 'clue' ? renderClueSnapshot(b, files, b.kb, b.evidence, project.status === 'archived', project.clueSettings.groups) : renderSnapshot(b, files);
 }
 
 /** PNG of the whole canvas (drawn with a 2D canvas: frames, lines, notes, labels and file cards with thumbnails). */

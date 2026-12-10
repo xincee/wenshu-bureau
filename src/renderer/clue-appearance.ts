@@ -16,6 +16,10 @@ export function clueTape(id: string): number {
   return (Math.round((clueAngle(id) + 3) * 100) % 3) + 1;
 }
 
+export function clueCardAngle(item: BoardItem): number {
+  return item.meta?.clueExtract || item.meta?.clueFact ? 0 : clueAngle(item.id) * .36;
+}
+
 export function cluePin(item: BoardItem): Point {
   // Both the card and its pin rotate about the middle of the top edge.
   return { x: item.x + item.w / 2, y: item.y };
@@ -51,7 +55,7 @@ export function clueBounds(items: BoardItem[], edges: BoardEdge[]) {
   for (const item of items) {
     const pin = cluePin(item);
     pins.set(item.id, pin);
-    const angle = clueAngle(item.id) * Math.PI / 180;
+    const angle = clueCardAngle(item) * Math.PI / 180;
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     for (const x of [-item.w / 2, item.w / 2]) {
@@ -86,6 +90,7 @@ export const CLUE_THREADS = {
 export function clueThread(edge: BoardEdge): keyof typeof CLUE_THREADS {
   if (edge.meta?.suggested) return 'pending';
   if (edge.meta?.relationType === '矛盾冲突') return 'conflict';
+  if (edge.meta?.polarity === 'against') return 'contrast';
   if (edge.kind === 'synthesis') return 'synthesis';
   if (edge.meta?.relationType === '对比差异' || edge.meta?.relationType === '前置条件') return 'contrast';
   return 'normal';

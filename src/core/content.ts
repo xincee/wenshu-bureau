@@ -13,7 +13,7 @@ import { chunks, loadSql, defaultWasmPath, type ContentMode, type ContentSearch 
  */
 
 export const MAX_TEXT_CHARS = 60000;
-export const DOC_EXT = ['docx', 'xlsx', 'xlsm', 'pptx', 'txt', 'csv', 'md', 'json', 'xml', 'htm', 'html', 'log'];
+export const DOC_EXT = ['docx', 'xlsx', 'xlsm', 'pptx', 'txt', 'csv', 'md', 'json', 'xml', 'htm', 'html', 'log', 'eml', 'tsv'];
 export const PDF_EXT = ['pdf'];
 /** Images Chromium can decode (and therefore OCR). */
 export const OCR_IMAGE_EXT = ['jpg', 'jpeg', 'png', 'bmp', 'webp', 'gif'];
@@ -119,7 +119,7 @@ export function decodeText(buf: Uint8Array): string {
 }
 
 export interface SpreadsheetPreview {
-  sheets: { name: string; rows: string[][] }[];
+  sheets: { name: string; rows: string[][]; rowNumbers?: number[] }[];
   truncated: boolean;
 }
 
@@ -188,7 +188,7 @@ function colRefToIndex(ref: string): number {
 }
 
 /** Parse CSV/TSV/XLSX/XLSM into structured per-sheet tables for QuickLook preview. */
-export function parseSpreadsheetPreview(buf: Uint8Array, ext: string, maxRows = 200, maxCols = 30): SpreadsheetPreview {
+export function parseSpreadsheetPreview(buf: Uint8Array, ext: string, maxRows = 200, maxCols = 30, locateRows = false): SpreadsheetPreview {
   const e = ext.toLowerCase().replace(/^\./, '');
   if (e === 'csv' || e === 'tsv') {
     const { rows, truncated } = parseDelimitedRows(decodeText(buf), e === 'tsv' ? '\t' : ',', maxRows, maxCols);
@@ -215,20 +215,21 @@ export function parseSpreadsheetPreview(buf: Uint8Array, ext: string, maxRows = 
   }
 
   const sheetPaths = sortedParts(Object.keys(files), /^xl\/worksheets\/sheet\d+\.xml$/);
-  const sheets: { name: string; rows: string[][] }[] = [];
+  const sheets: SpreadsheetPreview['sheets'] = [];
   let truncated = false;
 
   sheetPaths.forEach((sp, idx) => {
     const xml = td.decode(files[sp]);
     const rows: string[][] = [];
-    for (const rm of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+    const rowNumbers: number[] = [];
+    for (const rm of xml.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
       if (rows.length >= maxRows) {
         truncated = true;
         break;
       }
       const rowCells: string[] = [];
       let maxSeenCol = -1;
-      for (const cm of rm[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)) {
+      for (const cm of rm[2].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)) {
         const attrs = cm[1];
         const body = cm[2];
         const ref = /\br="([A-Z]+\d+)"/i.exec(attrs)?.[1] ?? '';
@@ -255,11 +256,15 @@ export function parseSpreadsheetPreview(buf: Uint8Array, ext: string, maxRows = 
         rowCells[col] = val;
         if (col > maxSeenCol) maxSeenCol = col;
       }
-      if (maxSeenCol >= 0 || rowCells.length) rows.push(rowCells);
+      if (maxSeenCol >= 0 || rowCells.length) {
+        const row = Number(/\br="(\d+)"/.exec(rm[1])?.[1]) || (rowNumbers.at(-1) ?? 0) + 1;
+        rowNumbers.push(row);
+        rows.push(rowCells);
+      }
     }
     const maxW = rows.reduce((m, r) => Math.max(m, r.length), 0);
     for (const r of rows) while (r.length < maxW) r.push('');
-    sheets.push({ name: sheetNames[idx] || `Sheet${idx + 1}`, rows });
+    sheets.push({ name: sheetNames[idx] || `Sheet${idx + 1}`, rows, ...(locateRows ? { rowNumbers } : {}) });
   });
 
   if (!sheets.length) sheets.push({ name: 'Sheet1', rows: [] });
@@ -334,6 +339,7 @@ export class ContentIndex implements ContentSearch {
       db = new SQL.Database();
     }
     db.exec('CREATE TABLE IF NOT EXISTS texts (file_id INTEGER PRIMARY KEY, text TEXT NOT NULL, method TEXT, updated_at INTEGER)');
+    db.exec('CREATE TABLE IF NOT EXISTS clue_texts (file_id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, text TEXT NOT NULL, pages TEXT NOT NULL)');
     return new ContentIndex(db, dbPath);
   }
 
@@ -377,19 +383,43 @@ export class ContentIndex implements ContentSearch {
     this.db.close();
   }
 
-  set(fileId: number, text: string, method: string) {
+  set(fileId: number, text: string, method: string, pageStarts?: number[]) {
     const t = normalizeText(text);
-    this.db.run('INSERT INTO texts (file_id, text, method, updated_at) VALUES (?,?,?,?) ON CONFLICT(file_id) DO UPDATE SET text = excluded.text, method = excluded.method, updated_at = excluded.updated_at', [fileId, t, method, Date.now()]);
+    const source = pageStarts?.length ? JSON.stringify({ method, pageStarts }) : method;
+    this.db.run('INSERT INTO texts (file_id, text, method, updated_at) VALUES (?,?,?,?) ON CONFLICT(file_id) DO UPDATE SET text = excluded.text, method = excluded.method, updated_at = excluded.updated_at', [fileId, t, source, Date.now()]);
     this.touch();
   }
 
-  get(fileId: number): { text: string; method: string; updatedAt: number } | undefined {
+  get(fileId: number): { text: string; method: string; updatedAt: number; pageStarts?: number[] } | undefined {
     const r = this.all('SELECT text, method, updated_at FROM texts WHERE file_id = ?', [fileId])[0];
-    return r ? { text: String(r.text), method: String(r.method ?? ''), updatedAt: Number(r.updated_at) } : undefined;
+    if (!r) return;
+    const result = { text: String(r.text), method: String(r.method ?? ''), updatedAt: Number(r.updated_at) };
+    if (result.method.startsWith('{')) {
+      try {
+        const data = JSON.parse(result.method);
+        if (typeof data.method === 'string' && Array.isArray(data.pageStarts)) return { ...result, method: data.method, pageStarts: data.pageStarts };
+      } catch { /* legacy or corrupted cache metadata */ }
+    }
+    return result;
   }
 
   ids(): number[] {
     return this.all('SELECT file_id FROM texts').map((r) => Number(r.file_id));
+  }
+
+  clueIds(): number[] {
+    return this.all('SELECT file_id FROM clue_texts').map((r) => Number(r.file_id));
+  }
+
+  setClueText(fileId: number, fingerprint: string, source: { text: string; pageStarts?: number[]; tables?: string[] }) {
+    this.db.run('INSERT OR REPLACE INTO clue_texts (file_id, fingerprint, text, pages) VALUES (?, ?, ?, ?)',
+      [fileId, fingerprint, normalizeText(source.text), JSON.stringify({ pageStarts: source.pageStarts, tables: source.tables })]);
+    this.touch();
+  }
+
+  getClueText(fileId: number, fingerprint: string): { text: string; pageStarts?: number[]; tables?: string[] } | undefined {
+    const row = this.all('SELECT text, pages FROM clue_texts WHERE file_id = ? AND fingerprint = ?', [fileId, fingerprint])[0];
+    if (row) return { text: String(row.text), ...JSON.parse(String(row.pages)) };
   }
 
   count(): number {
@@ -398,12 +428,17 @@ export class ContentIndex implements ContentSearch {
 
   remove(ids: number[]) {
     if (!ids.length) return;
-    for (const c of chunks(ids, 500)) this.db.run(`DELETE FROM texts WHERE file_id IN (${c.map(() => '?').join(',')})`, c);
+    for (const c of chunks(ids, 500)) {
+      const params = c.map(() => '?').join(',');
+      this.db.run(`DELETE FROM texts WHERE file_id IN (${params})`, c);
+      this.db.run(`DELETE FROM clue_texts WHERE file_id IN (${params})`, c);
+    }
     this.touch();
   }
 
   clear() {
     this.db.run('DELETE FROM texts');
+    this.db.run('DELETE FROM clue_texts');
     this.touch();
   }
 

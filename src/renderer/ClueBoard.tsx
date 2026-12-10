@@ -4,6 +4,7 @@ import type { FileRow } from '../core/store';
 import { clueCurve, clueFileTag, clueNumber, cluePin, clueThread, CLUE_THREADS } from './clue-appearance';
 import { biText, useLocale } from './i18n';
 import { CLUE } from './snapshot-colors';
+import { clueDocLabel, clueLocation } from './ClueCharts';
 
 export function ClueDefs() {
   return (
@@ -74,13 +75,15 @@ export function ClueBendGrip({ edge, from, to, onDown }: {
   );
 }
 
-export function ClueEvidenceCard({ item, file, kb, number, children, evidence, state, onOpen }: {
+export function ClueEvidenceCard({ item, file, kb, number, children, evidence, state, onOpen, onInspect }: {
   item: BoardItem; file?: FileRow; kb?: KbCard; number: number; children?: React.ReactNode; evidence?: BoardEvidence;
-  state?: string; onOpen?: () => void;
+  state?: string; onOpen?: () => void; onInspect?: () => void;
 }) {
   const { locale } = useLocale();
   const tag = clueFileTag(item, file);
   const knowledge = item.type === 'knowledge';
+  const extract = item.meta?.clueExtract;
+  const cite = extract?.clues[0];
   const name = knowledge ? kb?.question ?? item.text : file?.name ?? item.fileName;
   const missing = knowledge ? !kb || kb.missing : !file || state === 'missing';
   const warning = missing
@@ -90,13 +93,19 @@ export function ClueEvidenceCard({ item, file, kb, number, children, evidence, s
     <div className="clue-evidence" title={knowledge ? name : file?.path ?? item.filePath}>
       <div className="clue-badges">
         <span>{biText('证物', 'Evidence', locale)} {clueNumber(number)}</span>
-        <span>{tag}</span>
+        <span>{extract ? clueDocLabel(extract.docType) : tag}</span>
       </div>
       <div className="clue-filename" data-testid={knowledge ? 'kbcard-question' : undefined}>{name}</div>
       {children}
-      {(evidence || kb?.excerpt) && <blockquote className="clue-quote" title={evidence?.snippet ?? kb?.excerpt}>{evidence?.snippet ?? kb?.excerpt}</blockquote>}
+      {(cite || evidence || kb?.excerpt) && <blockquote className="clue-quote" title={cite?.snippet ?? evidence?.snippet ?? kb?.excerpt}>
+        {extract ? extract.clues.slice(0, 2).map((fact) => fact.snippet).join('\n') : evidence?.snippet ?? kb?.excerpt}
+      </blockquote>}
       <div className="clue-source">
-        {evidence && (onOpen ? (
+        {cite && onInspect ? <button type="button" title={clueLocation(cite)} data-testid="clue-card-sources" onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onInspect(); }}>
+          <span>{biText('要点与分析', 'This file’s analysis', locale)} ↗</span>
+          {extract!.clues.length > 1 && <small>{biText(`${extract!.clues.length} 条`, `${extract!.clues.length} clues`, locale)}</small>}
+        </button> : evidence && (onOpen ? (
           <button type="button" onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); onOpen(); }}
             title={biText('在文件详情中查看原文', 'View the source in file details', locale)}

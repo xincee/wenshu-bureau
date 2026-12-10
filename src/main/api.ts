@@ -1,7 +1,8 @@
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, shell } from 'electron';
-import { ContentIndex, contentJobKind, eligibleExts, extractDocText, parseSpreadsheetPreview, DOC_EXT, OCR_IMAGE_EXT, PDF_EXT } from '../core/content';
+import { ContentIndex, contentJobKind, eligibleExts, extractDocText, normalizeText, parseSpreadsheetPreview, DOC_EXT, OCR_IMAGE_EXT, PDF_EXT } from '../core/content';
 import * as reminders from '../core/reminders';
 import * as admin from '../core/admin';
 import { generateAuditCode, nextStampedPath, parsePngDataUrl, sha256Hex, stampPdfBytes, type CrossPageStampOption, type StampPlacement } from '../core/stamp';
@@ -18,7 +19,7 @@ import { DEFAULT_NAMING_RULES, HISTORY_DIR, type NamingRule, type Plan } from '.
 import { isInside } from '../core/protect';
 import { fullHash, imageSize, partialHash } from '../core/scanner';
 import { buildPlan, markPlanSkips, runPlan, undoBatch } from '../core/service';
-import { defaultConfig, type AppConfig, type QueryFilter, type Store } from '../core/store';
+import { defaultConfig, type AppConfig, type FileRow, type QueryFilter, type Store } from '../core/store';
 import type { ThemeId } from '../core/theme';
 import { autoBackup, backupDbBytes, listBackups, makeBackup, readBackup, stamp } from '../core/backup';
 import { buildDailySummary, type DailySummary } from '../core/daily';
@@ -40,6 +41,9 @@ import * as kb from '../core/knowledge';
 import { ask } from '../core/kbsearch';
 import { draftBatches, MAX_BATCHES, parseReconcileReply, PER_FILE_CHARS, proposalToInput, reconcileMessages, runAnswer, runDraft, type ChatFn, type DraftFile, type ReconcileProposal } from '../core/kbai';
 import { buildHandbook, handbookDocx, handbookMarkdown, selectForHandbook, type HandbookOptions } from '../core/kbexport';
+import { ClueJobs } from './clue-jobs';
+import type { ClueText } from '../core/clueai';
+import { clueFingerprint, type ClueSettings } from '../core/clue-types';
 
 export interface Paths {
   userData: string;
@@ -107,6 +111,17 @@ export class Api {
   private busyRoots = new Set<number>();
   /** Files handed to the OCR window and not reported back yet. */
   private contentRunning = new Map<number, number>();
+  private clueOcr = new Map<number, { fingerprint: string; waiters: number; done: boolean; source?: ClueText }>();
+  private clueOcrInFlight = new Map<number, NonNullable<ReturnType<typeof this.clueOcr.get>>>();
+  private clueJobs = new ClueJobs({
+    store: () => this.store,
+    index: () => this.content,
+    cached: (file) => this.cachedClueText(file),
+    read: (file, signal) => this.readClueText(file, signal),
+    chat: (id, signal) => this.clueChat(id, signal),
+    budget: () => this.aiConfig().budgetChars,
+    decisionQuestion: (id) => this.clueConfig(id).settings.decisionQuestion,
+  });
   private docLoopRunning = false;
   private contentPaused = false;
   private lastContent: { id: number; name: string; at: number } | null = null;
@@ -137,7 +152,7 @@ export class Api {
       for (const id of missing) this.store.db.run('UPDATE files SET text_status = NULL WHERE id = ?', [id]);
     });
     const ids = new Set(this.store.all<{ id: number }>('SELECT id FROM files').map((r) => Number(r.id)));
-    const orphans = [...have].filter((id) => !ids.has(id));
+    const orphans = [...new Set([...have, ...c.clueIds()])].filter((id) => !ids.has(id));
     if (orphans.length) c.remove(orphans);
   }
 
@@ -161,6 +176,8 @@ export class Api {
   }
 
   async stopAll() {
+    this.clueJobs.cancelAll(true);
+    this.clueOcr.clear();
     for (const id of [...this.watchers.keys()]) await this.unwatchRoot(id);
   }
 
@@ -182,6 +199,7 @@ export class Api {
       this.emit({ type: 'error', message: `自动规则出错：${e?.message ?? e}` });
     }
     if (newIds.length || updatedIds.length) this.kickContent();
+    if (newIds.length) this.queueClueFolderFiles(newIds);
     // v0.4: a knowledge source whose file came back at the same path is connected again.
     if (newIds.length && kb.relinkMissingSources(this.store)) this.emit({ type: 'kb-changed' });
   }
@@ -929,23 +947,54 @@ export class Api {
     const now = Date.now();
     for (const [id, at] of this.contentRunning) if (now - at > 10 * 60000) this.contentRunning.delete(id);
     const busy = [...this.contentRunning.keys()];
-    const rows = this.store.all<{ id: number; ext: string; name: string; size: number; mode: string }>(
+    const special = [...this.clueOcr].filter(([id, job]) => !job.done && !this.contentRunning.has(id)).slice(0, limit)
+      .flatMap(([id, job]) => {
+        const f = this.store.getFile(id);
+        if (!f || clueFingerprint(f) !== job.fingerprint) { job.done = true; return []; }
+        this.clueOcrInFlight.set(id, job);
+        return [{ id, ext: f.ext, name: f.name, size: f.size, mode: 'ocr' }];
+      });
+    const normal = this.store.all<{ id: number; ext: string; name: string; size: number; mode: string }>(
       `SELECT f.id, f.ext, f.name, f.size, r.content_mode AS mode ${this.pendingSql(['pdf', 'image'])} ${busy.length ? `AND f.id NOT IN (${busy.join(',')})` : ''} ORDER BY f.added_at DESC LIMIT ?`,
-      [limit],
+      [Math.max(0, limit - special.length)],
     );
-    return rows.map((r) => {
+    const specialIds = new Set(special.map((r) => r.id));
+    return [...special, ...normal.filter((r) => !specialIds.has(r.id))].map((r) => {
       this.contentRunning.set(Number(r.id), now);
       return { id: Number(r.id), ext: String(r.ext).toLowerCase(), name: String(r.name), size: Number(r.size), kind: contentJobKind(String(r.ext), r.mode as ContentMode), ocr: r.mode === 'ocr' };
     });
   }
 
   /** Result from the OCR window. */
-  saveContentResult(id: number, res: { text?: string; method?: string; status: string }) {
+  saveContentResult(id: number, res: { text?: string; method?: string; status: string; pages?: string[] }) {
     this.contentRunning.delete(id);
+    const priority = this.clueOcrInFlight.get(id);
+    this.clueOcrInFlight.delete(id);
+    if (priority) {
+      priority.done = true;
+      const file = this.store.getFile(id);
+      if (this.clueOcr.get(id) !== priority || !file || clueFingerprint(file) !== priority.fingerprint) return false;
+    }
     if (!this.store.get('SELECT 1 FROM files WHERE id = ?', [id])) return false;
-    const text = res.status === 'ok' ? (res.text ?? '') : '';
+    let text = res.status === 'ok' ? (res.text ?? '') : '';
     const method = res.method ?? 'ocr';
-    if (res.status === 'ok' && text.trim()) this.content?.set(id, text, method);
+    const starts: number[] = [];
+    if (res.status === 'ok' && Array.isArray(res.pages)) {
+      const parts = res.pages.slice(0, 200).map((p) => typeof p === 'string' ? normalizeText(p) : '');
+      let line = 1;
+      for (const part of parts) {
+        starts.push(part ? line : 0);
+        if (part) line += part.split('\n').length;
+      }
+      text = parts.filter(Boolean).join('\n');
+    }
+    if (priority) {
+      if (text) priority.source = { text: normalizeText(text), pageStarts: starts };
+      const f = this.store.getFile(id);
+      const root = f && this.store.getRoot(f.rootId);
+      if (!root || !contentJobKind(f!.ext, root.contentMode)) return true;
+    }
+    if (res.status === 'ok' && text.trim()) this.content?.set(id, text, method, starts);
     const status = res.status === 'ok' && !text.trim() ? 'empty' : res.status;
     this.store.run('UPDATE files SET text_status = ?, text_at = ? WHERE id = ?', [status, Date.now(), id]);
     if (res.status === 'ok' && text.trim()) this.onContentIndexed(id, text, method);
@@ -1109,12 +1158,136 @@ export class Api {
     return new KeyStore(path.join(this.paths.userData, 'ai-key.bin'), this.hooks.crypt ?? none);
   }
   /** The one gate to the network: throws unless the owner switched AI on and filled in endpoint and model. */
-  private aiChat(): ChatFn {
+  private aiChat(projectId?: number): ChatFn {
     const c = this.aiConfig();
     if (!aiReady(c)) throw new AiError('AI 未开启。请先在 设置 → AI 模型 里填写并打开', 'off');
+    if (projectId !== undefined) this.requireCluePermission(projectId);
     const key = this.aiKeys().get();
     const timeoutMs = isLoopback(c.baseUrl) ? 240_000 : 120_000;
     return (messages) => chat({ baseUrl: c.baseUrl, model: c.model, key, messages, timeoutMs });
+  }
+
+  private requireCluePermission(projectId: number) {
+    if (projects.getProject(this.store, projectId)?.boardSkin === 'clue' && !this.clueConfig(projectId).available) {
+      throw new Error('请在线索墙的 AI 设置里开启当前项目的 AI 权限');
+    }
+  }
+
+  private cachedClueText(file: FileRow): ClueText | undefined {
+    return this.content?.getClueText(file.id, clueFingerprint(file)) ??
+      (file.textStatus === 'ok' ? this.content?.get(file.id) : undefined);
+  }
+
+  private async readClueText(file: FileRow, signal: AbortSignal): Promise<ClueText> {
+    signal.throwIfAborted();
+    const store = this.store;
+    const ext = file.ext.toLowerCase();
+    const fingerprint = clueFingerprint(file);
+    const cached = this.cachedClueText(file);
+    const sheet = ['xlsx', 'xlsm'].includes(ext);
+    if (cached && (!sheet || cached.tables?.length) && (ext !== 'pdf' || cached.pageStarts?.length)) return cached;
+    if (!fs.existsSync(file.path)) {
+      if (cached) return cached;
+      throw new Error('missing');
+    }
+    let source: ClueText;
+    if (sheet) {
+      if (file.size > 60 * 1024 * 1024) throw new Error('no-text');
+      const book = parseSpreadsheetPreview(await fsp.readFile(file.path), ext, 500, 50, true);
+      const column = (index: number) => index < 26 ? String.fromCharCode(65 + index) : `A${String.fromCharCode(65 + index - 26)}`;
+      const rows = book.sheets.flatMap((s) => s.rows.flatMap((row, i) => {
+        const cells = row.map((c) => normalizeText(c).replaceAll('\n', ' '));
+        const first = cells.findIndex(Boolean);
+        if (first < 0) return [];
+        let last = cells.length - 1;
+        while (!cells[last]) last--;
+        const n = s.rowNumbers?.[i] ?? i + 1;
+        const range = first === last ? `${column(first)}${n}` : `${column(first)}${n}:${column(last)}${n}`;
+        return [{ text: cells.slice(first, last + 1).join(' | '), table: `${s.name}!${range}` }];
+      }));
+      source = { text: normalizeText(rows.map((row) => row.text).join('\n')), tables: rows.map((row) => row.table) };
+    } else if (DOC_EXT.includes(ext)) {
+      source = { text: await extractDocText(file.path, ext) };
+    } else if (this.content && (PDF_EXT.includes(ext) || OCR_IMAGE_EXT.includes(ext))) {
+      const queued = this.clueOcr.get(file.id);
+      const job = queued?.fingerprint === fingerprint ? queued : { fingerprint, waiters: 0, done: false };
+      this.clueOcr.set(file.id, job);
+      job.waiters++;
+      this.hooks.ensureOcr?.();
+      const deadline = Date.now() + 120_000;
+      try {
+        const wait = await import('node:timers/promises');
+        while (!job.done && Date.now() < deadline) await wait.setTimeout(350, undefined, { signal });
+        if (!job.done && !cached) throw new Error('ocr-timeout');
+        source = job.source ?? cached ?? { text: '' };
+      } finally {
+        if (--job.waiters === 0 && this.clueOcr.get(file.id) === job) this.clueOcr.delete(file.id);
+      }
+    } else {
+      throw new Error('unsupported');
+    }
+    signal.throwIfAborted();
+    if (!source.text.trim()) throw new Error('no-text');
+    const current = store === this.store ? store.getFile(file.id) : undefined;
+    if (!current || clueFingerprint(current) !== fingerprint) throw new Error('missing');
+    this.content?.setClueText(file.id, fingerprint, source);
+    return source;
+  }
+
+  private clueChat(id: number, signal: AbortSignal): ChatFn {
+    const config = this.clueConfig(id);
+    if (!config.available) throw new Error('线索墙 AI 未开启或当前项目不允许此服务');
+    const c = this.aiConfig();
+    const key = this.aiKeys().get();
+    return (messages) => chat({ baseUrl: c.baseUrl, model: c.model, key, messages, signal, timeoutMs: config.local ? 240_000 : 120_000 });
+  }
+
+  clueConfig(id: number) {
+    const project = projects.getProject(this.store, id);
+    if (!project) throw new Error('项目不存在');
+    const c = this.aiConfig();
+    const local = isLoopback(c.baseUrl);
+    let host = '';
+    try { host = new URL(c.baseUrl).origin; } catch { /* AI has not yet been configured */ }
+    const ready = aiReady(c);
+    const available = ready && project.boardSkin === 'clue' && project.status === 'active' && (local || project.clueSettings.cloudHost === host);
+    return { ready, available, local, host, settings: project.clueSettings };
+  }
+
+  clueSaveSettings(id: number, patch: Partial<ClueSettings>) {
+    const before = this.clueConfig(id);
+    const safePatch = { ...patch };
+    if (safePatch.cloudHost && safePatch.cloudHost !== before.host) throw new Error('AI 服务已更换，请重新核对地址');
+    delete safePatch.folders;
+    projects.updateClueSettings(this.store, id, safePatch);
+    this.store.save();
+    const after = this.clueConfig(id);
+    if (!after.available) this.clueJobs.cancel(id);
+    return after;
+  }
+
+  clueRun(id: number, ids?: string[], fresh: string[] = []) {
+    return this.clueJobs.start(id, ids, fresh);
+  }
+  clueJob(id: number) { return this.clueJobs.state(id); }
+  clueCancel(id: number) { this.clueJobs.cancel(id); }
+  clueAcknowledged(id: number, batchId: number) { this.clueJobs.acknowledge(id, batchId); }
+
+  private queueClueFolderFiles(newIds: number[]) {
+    const projectsWithFolders = projects.listProjects(this.store, { archived: false })
+      .filter((p) => p.boardSkin === 'clue' && p.clueSettings.folders.length);
+    if (!projectsWithFolders.length) return;
+    const files = this.store.query({ ids: newIds, allVersions: true, content: false });
+    for (const p of projectsWithFolders) {
+      const ids = files.filter((f) => p.clueSettings.folders.some((folder) => isInside(folder, f.path))).map((f) => f.id);
+      if (!ids.length) continue;
+      if (p.clueSettings.autoNew && this.clueConfig(p.id).available) {
+        const added = projects.addFilesToProject(this.store, p.id, ids);
+        if (added.itemIds.length) this.clueJobs.start(p.id, added.itemIds, added.itemIds);
+      } else {
+        this.emit({ type: 'clue-new-files', projectId: p.id, ids });
+      }
+    }
   }
   aiStatus() {
     const config = this.aiConfig();
@@ -1122,11 +1295,13 @@ export class Api {
     return { config, ready: aiReady(config), problem: config.baseUrl || config.model ? validateAiConfig(config) : null, hasKey: keys.has(), encryption: keys.canEncrypt(), local: isLoopback(config.baseUrl) };
   }
   aiSaveConfig(patch: Partial<AiConfig>) {
-    const c = normalizeAiConfig({ ...this.aiConfig(), ...patch });
+    const before = this.aiConfig();
+    const c = normalizeAiConfig({ ...before, ...patch });
     const problem = validateAiConfig(c);
     // Half-filled settings can be saved while it is off; switching it on needs a usable endpoint and model.
     if (c.enabled && problem) throw new Error(problem);
     this.store.setConfig({ ai: c });
+    if (!c.enabled || before.baseUrl !== c.baseUrl || before.model !== c.model) this.clueJobs.cancelAll();
     return this.aiStatus();
   }
   aiSetKey(key: string) {
@@ -1698,16 +1873,37 @@ export class Api {
   searchProjects(q: string) {
     return projects.searchProjects(this.store, q);
   }
-  fileIdsByPaths(paths: string[]) {
+  fileIdsByPaths(paths: string[], clueProjectId?: number) {
     const ids: number[] = [];
     const missing: string[] = [];
+    const folders: string[] = [];
+    const project = clueProjectId === undefined ? undefined : projects.getProject(this.store, clueProjectId);
+    const roots = project?.boardSkin === 'clue' ? this.store.listRoots() : [];
+    const indexed = roots.length ? this.store.query({ allVersions: true, content: false }) : [];
     for (const p of paths.slice(0, 500)) {
       const abs = path.resolve(p);
+      if (roots.some((root) => isInside(root.path, abs)) && fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory()) {
+        folders.push(abs);
+        ids.push(...indexed.filter((f) => isInside(abs, f.path)).map((f) => f.id));
+        continue;
+      }
       const r = this.store.get<{ id: number }>('SELECT id FROM files WHERE path = ? OR lower(path) = lower(?)', [abs, abs]);
       if (r) ids.push(Number(r.id));
       else missing.push(p);
     }
-    return { ids, missing };
+    if (project && folders.length) {
+      projects.updateClueSettings(this.store, project.id, { folders: [...project.clueSettings.folders, ...folders] });
+      this.store.save();
+    }
+    return { ids: [...new Set(ids)], missing };
+  }
+
+  clueFolderPending(id: number): number[] {
+    const p = projects.getProject(this.store, id);
+    if (!p || p.boardSkin !== 'clue' || !p.clueSettings.folders.length) return [];
+    const current = new Set(this.store.all<{ file_id: number }>('SELECT DISTINCT file_id FROM project_items WHERE project_id = ? AND type = ?', [id, 'file']).map((row) => Number(row.file_id)));
+    return this.store.query({ allVersions: true, content: false })
+      .filter((f) => !current.has(f.id) && p.clueSettings.folders.some((folder) => isInside(folder, f.path))).map((f) => f.id);
   }
   async exportProject(id: number, opts: { thumbnails?: boolean; snapshot?: string | null } = {}, target?: string) {
     const project = projects.getProject(this.store, id);
@@ -1766,7 +1962,7 @@ export class Api {
 
   // ------------------------------------------------------------------ 看板 AI（收割 / 关联 / 综合 / 发现 / 升格）
   async boardHarvestAnalyze(projectId: number, scope: boardai.HarvestScope) {
-    const send = this.aiChat();
+    const send = this.aiChat(projectId);
     return boardai.harvestBoardKnowledge(this.store, this.content, projectId, scope, send);
   }
   boardHarvestApply(projectId: number, items: boardai.HarvestApplyItem[]) {
@@ -1775,19 +1971,19 @@ export class Api {
     return res;
   }
   async boardAnalyzeRelation(projectId: number, fromId: string, toId: string, opts: boardai.AnalyzeRelationOpts = {}) {
-    const send = this.aiChat();
+    const send = this.aiChat(projectId);
     const res = await boardai.analyzePairRelation(this.store, this.content, projectId, fromId, toId, opts, send);
     if (!res.locked) this.store.save();
     return res;
   }
   async boardAnalyzeSynthesis(projectId: number, sourceItemIds: string[], opts: boardai.AnalyzeSynthesisOpts = {}) {
-    const send = this.aiChat();
+    const send = this.aiChat(projectId);
     const res = await boardai.analyzeMultiSynthesis(this.store, this.content, projectId, sourceItemIds ?? [], opts, send);
     if (!res.locked) this.store.save();
     return res;
   }
   async boardDiscoverConnections(projectId: number) {
-    const send = this.aiChat();
+    const send = this.aiChat(projectId);
     return boardai.discoverBoardConnections(this.store, this.content, projectId, send);
   }
   boardPromoteCardPrefill(projectId: number, cardId: string) {
@@ -1870,6 +2066,7 @@ export class Api {
   async aiRun(runId: string, req: AiRequest) {
     const c = this.aiConfig();
     if (!aiReady(c)) throw new Error('AI 未开启。请先在 设置 → AI 模型 里填写并打开');
+    if (req.projectId !== undefined) this.requireCluePermission(req.projectId);
     const problem = validateAiConfig(c);
     if (problem) throw new Error(problem);
     const key = this.aiKeys().get() ?? '';

@@ -1,4 +1,8 @@
 import type { SqlValue } from 'sql.js';
+import {
+  CLUE_ROLES, cleanClueExtract, cleanClueFact, cleanClueQuote, clueSettings, confidence, member, text,
+  type ClueExtract, type ClueFact, type ClueQuote, type ClueRole, type ClueSettings, type ClueStatus,
+} from './clue-types';
 import { answerPlain } from './kbmark';
 import { getEntry, type KbOwner } from './knowledge';
 import { mentionedFileIds, notePlainText } from './notes';
@@ -34,6 +38,11 @@ export const BOARD_PERSPECTIVES = ['通用洞察', '找商业机会', '复盘找
 export type BoardPerspective = (typeof BOARD_PERSPECTIVES)[number] | (string & {});
 
 export interface BoardItemMeta {
+  role?: ClueRole;
+  aiConfidence?: number;
+  userFixed?: boolean;
+  clueExtract?: ClueExtract;
+  clueFact?: ClueFact;
   derivedKind?: 'relation' | 'synthesis';
   collapsed?: boolean;
   locked?: boolean;
@@ -49,6 +58,11 @@ export interface BoardItemMeta {
 }
 
 export interface BoardEdgeMeta {
+  status?: ClueStatus;
+  quotes?: ClueQuote[];
+  confidence?: number;
+  polarity?: 'supports' | 'against';
+  rejectReason?: string;
   groupId?: string;
   relationType?: string;
   summary?: string;
@@ -132,6 +146,7 @@ export interface ProjectRec {
   description: string;
   status: 'active' | 'archived';
   boardSkin: BoardSkin;
+  clueSettings: ClueSettings;
   color: string;
   createdAt: number;
   updatedAt: number;
@@ -155,13 +170,24 @@ export const KB_CARD_W = 260;
 export const KB_CARD_H = 150;
 
 function mapProject(r: Row): ProjectRec {
+  let settings: unknown;
+  try { settings = JSON.parse(String(r.clue_settings ?? '{}')); } catch { /* default settings */ }
   return {
     id: Number(r.id), name: String(r.name), description: String(r.description ?? ''), status: r.status === 'archived' ? 'archived' : 'active',
     boardSkin: r.board_skin === 'clue' ? 'clue' : 'standard',
+    clueSettings: clueSettings(settings),
     color: String(r.color ?? ''), createdAt: Number(r.created_at ?? 0), updatedAt: Number(r.updated_at ?? 0),
     archivedAt: r.archived_at === null || r.archived_at === undefined ? null : Number(r.archived_at),
     fileCount: Number(r.file_count ?? 0), itemCount: Number(r.item_count ?? 0), noteUpdatedAt: r.note_at === null || r.note_at === undefined ? null : Number(r.note_at),
   };
+}
+
+export function updateClueSettings(store: Store, id: number, patch: Partial<ClueSettings>): ClueSettings {
+  const project = getProject(store, id);
+  if (!project) throw new Error('项目不存在');
+  const updated = clueSettings({ ...project.clueSettings, ...patch });
+  store.run('UPDATE projects SET clue_settings = ? WHERE id = ?', [JSON.stringify(updated), id]);
+  return updated;
 }
 
 const PROJECT_SQL = `SELECT p.*, (SELECT COUNT(DISTINCT file_id) FROM project_items i WHERE i.project_id = p.id AND i.type = 'file' AND i.file_id IS NOT NULL) AS file_count,
@@ -247,6 +273,14 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const out: BoardItemMeta = {};
+  if (member(CLUE_ROLES, r.role)) out.role = r.role;
+  const aiConfidence = confidence(r.aiConfidence);
+  if (aiConfidence !== undefined) out.aiConfidence = aiConfidence;
+  if (r.userFixed === true) out.userFixed = true;
+  const extraction = cleanClueExtract(r.clueExtract);
+  if (extraction) out.clueExtract = extraction;
+  const clueFact = cleanClueFact(r.clueFact);
+  if (clueFact) out.clueFact = clueFact;
   if (r.derivedKind === 'relation' || r.derivedKind === 'synthesis') out.derivedKind = r.derivedKind;
   if (typeof r.collapsed === 'boolean') out.collapsed = r.collapsed;
   if (typeof r.locked === 'boolean') out.locked = r.locked;
@@ -280,6 +314,16 @@ export function sanitizeEdgeMeta(raw: unknown): BoardEdgeMeta | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const out: BoardEdgeMeta = {};
+  if (member(['suggested', 'confirmed', 'todo', 'rejected'] as const, r.status)) out.status = r.status;
+  if (Array.isArray(r.quotes)) {
+    const quotes = r.quotes.slice(0, 2).map(cleanClueQuote).filter((q): q is ClueQuote => !!q);
+    if (quotes.length) out.quotes = quotes;
+  }
+  const rating = confidence(r.confidence);
+  if (rating !== undefined) out.confidence = rating;
+  if (r.polarity === 'supports' || r.polarity === 'against') out.polarity = r.polarity;
+  const reason = text(r.rejectReason, 300);
+  if (reason) out.rejectReason = reason;
   if (typeof r.groupId === 'string' && r.groupId.trim()) out.groupId = r.groupId.trim().slice(0, 60);
   if (typeof r.relationType === 'string' && r.relationType.trim()) out.relationType = r.relationType.trim().slice(0, 40);
   if (typeof r.summary === 'string' && r.summary.trim()) out.summary = r.summary.trim().slice(0, 500);

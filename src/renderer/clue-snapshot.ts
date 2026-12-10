@@ -1,11 +1,13 @@
 import type { BoardEdge, BoardEvidence, BoardItem, KbCard } from '../core/projects';
 import type { FileRow } from '../core/store';
 import { thumbUrl } from './api';
-import { clueAngle, clueBounds, clueCurve, clueFileTag, clueNumber, cluePin, clueThread, CLUE_THREADS } from './clue-appearance';
+import { clueCardAngle, clueBounds, clueCurve, clueFileTag, clueNumber, cluePin, clueThread, CLUE_THREADS } from './clue-appearance';
 import { biText } from './i18n';
 import { CLUE } from './snapshot-colors';
+import { clueNoteGroups } from '../core/clue-layout';
+import { clueDocLabel, clueKindLabel, clueLocation } from './ClueCharts';
 
-const SANS = '"Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+const SANS = '"Microsoft YaHei UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
 
 function loadImage(url: string) {
   return new Promise<HTMLImageElement | null>((resolve) => {
@@ -20,10 +22,11 @@ function loadImage(url: string) {
 
 export async function renderClueSnapshot(
   board: { items: BoardItem[]; edges: BoardEdge[] }, files: Map<number, FileRow>, knowledge: KbCard[],
-  evidence: Record<number, BoardEvidence>, archived: boolean,
+  evidence: Record<number, BoardEvidence>, archived: boolean, groups = true,
 ): Promise<string | null> {
   if (!board.items.length) return null;
-  const bounds = clueBounds(board.items, board.edges);
+  const edges = board.edges.filter((edge) => edge.meta?.status !== 'rejected');
+  const bounds = clueBounds(board.items, edges);
   const pad = 62;
   const minX = bounds.x - pad;
   const minY = bounds.y - pad;
@@ -34,12 +37,9 @@ export async function renderClueSnapshot(
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   const g = canvas.getContext('2d')!;
-  const [cork, wood, paper, manila] = await Promise.all([
+  const [cork, manila] = await Promise.all([
     loadImage('theme/clue/cork.webp').then(async (image) => image ?? loadImage('clue-cork.svg')),
-    loadImage('theme/clue/wood.webp'),
-    loadImage('theme/clue/paper-white.webp'),
     loadImage('theme/clue/paper-manila.webp'),
-    ...['Clue Hand', 'Clue Scrawl', 'Clue Kai'].map((font) => document.fonts.load(`22px "${font}"`).catch(() => [])),
   ]);
   const thumbnails = new Map(await Promise.all([...files.values()].filter((f) => f.thumb === 'ok')
     .map(async (f) => [f.id, await loadImage(thumbUrl(f.id, f.mtime))] as const)));
@@ -56,15 +56,8 @@ export async function renderClueSnapshot(
   g.fillStyle = shade;
   g.fillRect(0, 0, width, height);
   g.strokeStyle = CLUE.wood;
-  g.lineWidth = 5;
-  g.strokeRect(2.5, 2.5, width - 5, height - 5);
-  if (wood) {
-    g.save();
-    g.globalAlpha = .12;
-    g.strokeStyle = g.createPattern(wood, 'repeat') ?? CLUE.wood;
-    g.strokeRect(2.5, 2.5, width - 5, height - 5);
-    g.restore();
-  }
+  g.lineWidth = 1;
+  g.strokeRect(.5, .5, width - 1, height - 1);
   g.translate(-minX, -minY);
   g.textBaseline = 'top';
 
@@ -109,10 +102,12 @@ export async function renderClueSnapshot(
     const sticky = type === 'note' && !item.meta?.derivedKind;
     const file = item.fileId === null ? undefined : files.get(item.fileId);
     const kn = type === 'knowledge' && item.kbId !== null ? kb.get(item.kbId) : undefined;
-    const quote = item.fileId === null ? undefined : evidence[item.fileId];
+    const extract = item.meta?.clueExtract;
+    const cite = extract?.clues[0];
+    const quote = cite ?? (item.fileId === null ? undefined : evidence[item.fileId]);
     g.save();
     g.translate(pin.x, pin.y);
-    g.rotate(clueAngle(item.id) * Math.PI / 180);
+    g.rotate(clueCardAngle(item) * Math.PI / 180);
     g.translate(-w / 2, 0);
     if (!stampOnly) {
       g.save();
@@ -125,7 +120,7 @@ export async function renderClueSnapshot(
       g.roundRect(0, 0, w, h, 5);
       g.fill();
       g.restore();
-      const texture = frame ? manila : type === 'file' || type === 'knowledge' ? paper : null;
+      const texture = frame ? manila : null;
       if (texture) {
         g.save();
         g.clip();
@@ -145,7 +140,7 @@ export async function renderClueSnapshot(
     g.clip();
     g.fillStyle = CLUE.ink;
     if (frame) {
-      g.font = `bold 11px Consolas, ${SANS}`;
+      g.font = `550 11px ${SANS}`;
       label(`${biText('案卷', 'Case file')} ${clueNumber(frameIds.indexOf(item.id) + 1)}`, 13, 16, w / 2);
       g.save();
       g.translate(w - 13, 12);
@@ -159,10 +154,10 @@ export async function renderClueSnapshot(
       g.strokeRect(-stampW - 9, 0, stampW + 10, 19);
       g.fillText(stamp, -4, 5);
       g.restore();
-      g.font = `600 17px ${SANS}`;
+      g.font = `600 15px ${SANS}`;
       label(item.text || biText('分组', 'Group'), 13, 39, w - 26);
     } else if (type === 'file' || type === 'knowledge') {
-      const tag = clueFileTag(item, file);
+      const tag = extract ? clueDocLabel(extract.docType) : clueFileTag(item, file);
       const fileLabel = `${biText('证物', 'Evidence')} ${clueNumber(evidenceIds.indexOf(item.id) + 1)}`;
       g.font = `600 10px ${SANS}`;
       const tagW = g.measureText(tag).width + 10;
@@ -171,7 +166,7 @@ export async function renderClueSnapshot(
       g.fillText(fileLabel, 13, 17);
       g.fillText(tag, w - tagW - 8, 17);
       g.fillStyle = CLUE.ink;
-      g.font = `600 13px ${SANS}`;
+      g.font = `600 14px ${SANS}`;
       label(file?.name ?? kn?.question ?? (type === 'knowledge' ? item.text : item.fileName), 13, 36, w - 26);
       const source = quote?.snippet ?? kn?.excerpt;
       const im = file && thumbnails.get(file.id);
@@ -185,24 +180,29 @@ export async function renderClueSnapshot(
       }
       if (source) {
         fill(CLUE.highlight, 13, y, w - 26, 38);
-        fill(CLUE.pending, 13, y, 2, 38);
+        fill(CLUE.quoteRule, 13, y, 2, 38);
         g.fillStyle = CLUE.ink;
-        g.font = `13px "Clue Kai", ${SANS}`;
+        g.font = `13px ${SANS}`;
         write(source, w - 42, y + 3, y + 20, 17, 21);
         y += 42;
       }
       if (quote) {
         g.font = `10px ${SANS}`;
         g.fillStyle = CLUE.mutedInk;
-        label(biText(`提取文字第 ${quote.line} 行`, `Indexed text, line ${quote.line}`), 13, y, w - 26);
+        label(cite ? clueLocation(cite) : biText(`提取文字第 ${quote.line} 行`, `Indexed text, line ${quote.line}`), 13, y, w - 26);
       }
     } else {
-      g.font = type === 'text' ? `15px "Clue Scrawl", ${SANS}` : `17px "Clue Hand", ${SANS}`;
-      write(item.text, w - 26, sticky ? 17 : 12, h - 15, sticky ? 24 : 20);
+      g.font = type === 'text' ? `600 14px ${SANS}` : `14px ${SANS}`;
+      write(item.text, w - 26, sticky ? 17 : 12, h - (item.meta?.clueFact ? 25 : 15), sticky ? 20 : 18);
+      if (item.meta?.clueFact) {
+        g.font = `10px ${SANS}`;
+        g.fillStyle = CLUE.mutedInk;
+        label(clueLocation(item.meta.clueFact), 13, h - 17, w - 26);
+      }
     }
     g.restore();
-    if (sticky) fill(CLUE.tape, w * .35, -3, w * .3, 15);
-    const radial = g.createRadialGradient(w / 2 - 2, -2, 1, w / 2, 0, 7);
+    if (sticky && !item.meta?.clueFact) fill(CLUE.tape, w * .35, -3, w * .3, 15);
+    const radial = g.createRadialGradient(w / 2 - 2, -2, 1, w / 2, 0, 5);
     radial.addColorStop(0, CLUE.pinLight);
     radial.addColorStop(.6, CLUE.red);
     radial.addColorStop(1, CLUE.pinDark);
@@ -211,7 +211,7 @@ export async function renderClueSnapshot(
     g.shadowOffsetY = 2;
     g.shadowBlur = 3;
     g.beginPath();
-    g.arc(w / 2, 0, 7, 0, Math.PI * 2);
+    g.arc(w / 2, 0, 5, 0, Math.PI * 2);
     g.fill();
     g.restore();
   };
@@ -219,7 +219,23 @@ export async function renderClueSnapshot(
   const frames = board.items.filter((i) => i.type === 'frame');
   const ordered = [...board.items].sort((a, b) => a.z - b.z);
   for (const frame of frames) drawCard(frame);
-  for (const edge of board.edges) {
+  for (const group of groups ? clueNoteGroups(board.items) : []) {
+    g.save();
+    g.strokeStyle = CLUE.groupBorder;
+    g.fillStyle = CLUE.groupFill;
+    g.lineWidth = 1;
+    g.setLineDash([5, 4]);
+    g.beginPath();
+    g.roundRect(group.x, group.y, group.w, group.h, 10);
+    g.fill();
+    g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = CLUE.groupInk;
+    g.font = `500 11px ${SANS}`;
+    label(`${clueKindLabel(group.topic)}  ${group.items.length}`, group.x + 11, group.y + 7, group.w - 22);
+    g.restore();
+  }
+  for (const edge of edges) {
     const from = items.get(edge.from);
     const to = items.get(edge.to);
     if (!from || !to) continue;
