@@ -52,6 +52,8 @@ export async function runDecision({ electron, require, appDir, runDir, check, sh
     await page.reload();
     await page.getByTestId('nav-project').filter({ hasText: '采购决策评分' }).click();
     await page.getByTestId('clue-score-open').click();
+    const phase = Number((await app.evaluate(({ app }) => app.getVersion())).split('.')[2]);
+    if (phase >= 4) await shot('07-决策模板.png');
     await modal().getByTestId('decision-start').click();
     await modal().getByLabel('决策问题', { exact: true }).fill('是否更换供货方案？');
     await modal().getByLabel('拍板人', { exact: true }).fill('采购负责人');
@@ -139,8 +141,38 @@ export async function runDecision({ electron, require, appDir, runDir, check, sh
     await page.getByTestId('nav-project').filter({ hasText: '采购决策评分' }).click();
     const restored = await call('decisionGet', project.id);
     check('决策评分：刷新后盲投和评分保持，冲突操作未改变评分', JSON.stringify(restored) === JSON.stringify(scored));
-    const phase = await app.evaluate(({ app }) => app.getVersion());
-    if (Number(phase.split('.')[2]) < 3) return;
+    if (phase < 3) return;
+    if (phase >= 4) {
+      await page.getByTestId('clue-score-open').click();
+      await modal().getByRole('button', { name: '匿名评分', exact: true }).click();
+      await modal().getByTestId('decision-peer-count').waitFor();
+      const exports = ['匿名评分A.csv', '匿名评分B.csv'].map((label) => path.join(runDir, label));
+      const complete = (file, value) => {
+        const csv = fs.readFileSync(file, 'utf8');
+        fs.writeFileSync(file, csv.replace(/^R-\d+,.*,$/gm, (row) => row + (row.includes('选择候选供方') ? value : '5')), 'utf8');
+        return csv.match(/b-[a-f0-9]{32}/)?.[0];
+      };
+      const ids = [];
+      for (const [i, file] of exports.entries()) {
+        await app.evaluate(({ dialog }, target) => {
+          dialog.showSaveDialog = async () => ({ canceled: false, filePath: target });
+        }, file);
+        await modal().getByRole('button', { name: '导出一份评分表' }).click();
+        await modal().getByText('已导出一份评分表。', { exact: true }).waitFor();
+        ids.push(complete(file, i === 0 ? '8' : '6'));
+      }
+      await app.evaluate(({ dialog }, filePaths) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths });
+      }, [...exports, exports[0]]);
+      await modal().getByRole('button', { name: '导入评分表' }).click();
+      await modal().getByText('已导入 2 份，跳过 1 份重复表。', { exact: true }).waitFor();
+      check('匿名评分：两份独立表可批量导入，重复表跳过且个人评分不变',
+        ids.every(Boolean) && ids[0] !== ids[1] &&
+        await modal().getByRole('row').filter({ hasText: '选择候选供方' }).getByText('7.00', { exact: true }).isVisible() &&
+        JSON.stringify((await call('decisionGet', project.id)).scores) === JSON.stringify(scored.scores));
+      await shot('08-匿名评分.png');
+      await page.keyboard.press('Escape');
+    }
 
     await page.getByTestId('clue-timeline-toggle').click();
     const timeline = page.getByTestId('clue-wall-timeline');
@@ -165,6 +197,8 @@ export async function runDecision({ electron, require, appDir, runDir, check, sh
     const xml = new TextDecoder().decode(unzipSync(fs.readFileSync(word))['word/document.xml']);
     check('结案：自动导出含拍板人、评分出处、理由、冲突和反对意见的 Word',
       ['采购负责人', '候选供方', '480 元', '运费口径冲突', '现有合同仍有履约优势', '跟进首次交货'].every((text) => xml.includes(text)));
+    if (phase >= 4) check('结案：Word 附匿名平均分与分数范围，排除评分表编号',
+      ['匿名评分汇总', '本轮已收 2 份', '平均加权分 7.00', '6.00–8.00'].every((text) => xml.includes(text)) && !/b-[a-f0-9]{32}/.test(xml));
     const reminders = await call('reminders');
     check('结案：执行、复盘及前提变化进入提醒中心',
       reminders.some((r) => r.title === '跟进首次交货' && r.note.includes('采购专员')) &&
@@ -194,5 +228,28 @@ export async function runDecision({ electron, require, appDir, runDir, check, sh
     const next = await call('decisionGet', copy.id);
     check('重新立案：复制画布到新项目、清空新案评分、保留旧案拍板与复盘', !next.verdict && Object.keys(next.scores).length === 0 &&
       (await call('getBoard', copy.id)).items.length === frozen.items.length && (await call('decisionGet', project.id)).retrospective?.outcome === 9);
+    if (phase >= 4) {
+      await page.getByTestId('clue-score-open').click();
+      const similar = modal().getByTestId('decision-similar');
+      await similar.waitFor();
+      await shot('09-相似已结案.png');
+      const noCarryOver = (await call('decisionReviewSummary', copy.id)).received === 0;
+      await similar.getByRole('button', { name: '采购决策评分', exact: true }).click();
+      await page.getByTestId('clue-read-only').waitFor();
+      check('相似决策：新案自动显示相近的已结案项目，可打开原案，匿名评分不带入新案',
+        noCarryOver && await page.getByTestId('project-name').getByText('采购决策评分', { exact: true }).isVisible());
+      const themed = await call('createProject', '第二批供方比较');
+      await call('updateProject', themed.id, { boardSkin: 'clue' });
+      await page.reload();
+      await page.getByTestId('nav-project').filter({ hasText: themed.name }).click();
+      await page.getByTestId('clue-score-open').click();
+      await modal().getByTestId('decision-template-supplier').click();
+      await modal().getByTestId('decision-criterion-name-0').waitFor();
+      const fromTemplate = await call('decisionGet', themed.id);
+      check('决策模板：选择供应商模板创建五项标准、对照方案，并将问题同步至资料分析',
+        fromTemplate.templateId === 'supplier' && fromTemplate.criteria.length === 5 &&
+        (await call('getBoard', themed.id)).items.some((item) => item.id === fromTemplate.baselineItemId) &&
+        (await call('clueConfig', themed.id)).settings.decisionQuestion === fromTemplate.question);
+    }
   } finally { await app.close(); }
 }

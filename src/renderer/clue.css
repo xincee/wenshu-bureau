@@ -116,6 +116,33 @@
 .clue-decision-fields { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .clue-decision-fields textarea { resize: vertical; }
 .clue-decision-actions { display: flex; justify-content: flex-end; }
+.clue-decision-templates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.clue-decision-template {
+  display: grid; gap: 4px; min-height: 58px; width: 100%; padding: 10px 13px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); text-align: start; font: inherit; cursor: pointer;
+}
+.clue-decision-template:hover:not(:disabled) { border-color: var(--accent); }
+.clue-decision-template:focus-visible, .clue-template-evidence summary:focus-visible, .clue-similar-title button:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 2px;
+}
+.clue-decision-template:disabled { opacity: .65; cursor: default; }
+.clue-decision-template strong, .clue-similar-title button { font-size: 13px; }
+.clue-decision-template span, .clue-template-evidence, .clue-similar p, .clue-similar-title span { color: var(--text-2); font-size: 12px; }
+.clue-template-evidence summary { cursor: pointer; width: fit-content; }
+.clue-template-evidence ul { margin-block: 6px 0; padding-inline-start: 20px; line-height: 1.65; }
+.clue-similar { margin-top: 16px; border-top: 1px solid var(--line); }
+.clue-similar h3, .clue-peer h3 { font-size: 14px; margin: 12px 0 6px; }
+.clue-similar article { padding: 8px 1px; border-bottom: 1px solid var(--line); }
+.clue-similar-title { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.clue-similar-title button { text-align: start; overflow-wrap: anywhere; }
+.clue-similar-title span { flex-shrink: 0; }
+.clue-similar p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.clue-similar-lesson { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.clue-peer { display: grid; gap: 9px; margin-top: 12px; }
+.clue-peer p { margin: 0; line-height: 1.55; font-size: 13px; }
+.clue-peer-intro { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.clue-peer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 570px) { .clue-decision-templates { grid-template-columns: 1fr; } }
 .clue-decision-criteria { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .clue-decision-criterion-head { display: flex; justify-content: space-between; align-items: center; }
 .clue-decision-criterion { display: grid; grid-template-columns: minmax(120px, 2fr) minmax(72px, 1fr) minmax(78px, 1fr) auto; gap: 8px; align-items: end; }

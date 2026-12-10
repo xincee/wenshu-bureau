@@ -4,8 +4,9 @@ import path from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, shell } from 'electron';
 import { ContentIndex, contentJobKind, eligibleExts, extractDocText, normalizeText, parseSpreadsheetPreview, DOC_EXT, OCR_IMAGE_EXT, PDF_EXT } from '../core/content';
 import * as reminders from '../core/reminders';
-import { changeDecision, getDecision, reopenDecision } from '../core/decision-project';
-import type { DecisionAction } from '../core/decision';
+import { changeDecision, decisionReviewContext, decisionView, getDecision, importDecisionReviews, reopenDecision, similarDecisions } from '../core/decision-project';
+import { createReviewSheet, MAX_REVIEW_BYTES, summarizeReview } from '../core/decision-review';
+import { MAX_REVIEW_BALLOTS, type DecisionAction } from '../core/decision';
 import * as admin from '../core/admin';
 import { generateAuditCode, nextStampedPath, parsePngDataUrl, sha256Hex, stampPdfBytes, type CrossPageStampOption, type StampPlacement } from '../core/stamp';
 import * as rules from '../core/rules';
@@ -1871,17 +1872,79 @@ export class Api {
     if (projects.getProject(this.store, id)?.boardSkin === 'clue') this.hooks.trayRefresh?.();
     return result;
   }
-  decisionGet(id: number) { return getDecision(this.store, id); }
+  decisionGet(id: number) {
+    const decision = getDecision(this.store, id);
+    return decision && decisionView(decision);
+  }
   decisionChange(id: number, action: DecisionAction) {
     const decision = changeDecision(this.store, id, action);
-    if (action.kind === 'details') projects.updateClueSettings(this.store, id, { decisionQuestion: decision.question });
+    if (action.kind === 'details' || action.kind === 'template' || action.kind === 'start' && action.templateId) {
+      projects.updateClueSettings(this.store, id, { decisionQuestion: decision.question });
+    }
     if (action.kind === 'seal') this.clueJobs.cancel(id);
     this.store.save();
     if (action.kind === 'seal' || action.kind === 'retrospective') {
       this.hooks.trayRefresh?.();
       this.emit({ type: 'reminder-changed' });
     }
-    return decision;
+    return decisionView(decision);
+  }
+  decisionSimilar(id: number) { return similarDecisions(this.store, id); }
+  decisionReviewSummary(id: number) {
+    const { decision, packet } = decisionReviewContext(this.store, id);
+    return summarizeReview(decision, packet);
+  }
+  async decisionReviewExport(id: number, target?: string) {
+    const store = this.store;
+    const { project, packet } = decisionReviewContext(store, id, true);
+    const sheet = createReviewSheet(packet);
+    let file = process.env.SUKU_E2E === '1' ? target : undefined;
+    if (!file) {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const name = project.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 70);
+      const fileCode = sheet.ballotId.slice(2, 10);
+      const result = await dialog.showSaveDialog(win, {
+        title: '导出一份匿名评分表', defaultPath: `${name}-匿名评分-${fileCode}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }],
+      });
+      if (result.canceled || !result.filePath) return null;
+      file = result.filePath;
+    }
+    if (this.store !== store || decisionReviewContext(store, id, true).packet.key !== packet.key) {
+      throw new Error('评分标准已更新，请重新导出');
+    }
+    await fsp.writeFile(file, sheet.csv, 'utf8');
+    return file;
+  }
+  async decisionReviewImport(id: number, testPaths?: string[]) {
+    const store = this.store;
+    decisionReviewContext(store, id, true);
+    let paths = process.env.SUKU_E2E === '1' ? testPaths : undefined;
+    if (!paths) {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const result = await dialog.showOpenDialog(win, {
+        title: '导入匿名评分表', properties: ['openFile', 'multiSelections'], filters: [{ name: 'CSV', extensions: ['csv'] }],
+      });
+      if (result.canceled) return null;
+      paths = result.filePaths;
+    }
+    if (!paths.length) return null;
+    if (paths.length > MAX_REVIEW_BALLOTS) throw new Error('一次最多导入 100 份评分表');
+    const sheets: Uint8Array[] = [];
+    for (const name of paths) {
+      const handle = await fsp.open(name, 'r');
+      try {
+        const size = (await handle.stat()).size;
+        if (size > MAX_REVIEW_BYTES) throw new Error(`评分表文件过大（${path.basename(name)}）`);
+        const buffer = Buffer.alloc(size + 1);
+        const { bytesRead } = await handle.read(buffer);
+        if (bytesRead > size) throw new Error(`评分表读取期间已修改（${path.basename(name)}）`);
+        sheets.push(buffer.subarray(0, bytesRead));
+      } finally { await handle.close(); }
+    }
+    if (this.store !== store) throw new Error('资料库已切换，请重新导入');
+    const result = importDecisionReviews(store, id, sheets);
+    store.save();
+    return result;
   }
   decisionReopen(id: number) {
     const recreated = reopenDecision(this.store, id);

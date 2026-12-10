@@ -344,6 +344,12 @@ export const api = {
     call<import('../core/decision').Decision>('decisionChange', id, action),
   decisionExport: (id: number) => call<string | null>('decisionExport', id),
   decisionReopen: (id: number) => call<ProjectRec>('decisionReopen', id),
+  decisionSimilar: (id: number) => call<import('../core/decision-project').SimilarDecision[]>('decisionSimilar', id),
+  decisionReviewSummary: (id: number) => call<import('../core/decision-review').PeerReviewSummary>('decisionReviewSummary', id),
+  decisionReviewExport: (id: number) => call<string | null>('decisionReviewExport', id),
+  decisionReviewImport: (id: number) => call<{
+    imported: number; duplicates: number; summary: import('../core/decision-review').PeerReviewSummary;
+  } | null>('decisionReviewImport', id),
   clueConfig: (id: number) => call<ClueConfiguration>('clueConfig', id),
   clueSaveSettings: (id: number, patch: Partial<import('../core/clue-types').ClueSettings>) => call<ClueConfiguration>('clueSaveSettings', id, patch),
   clueRun: (id: number, ids?: string[], fresh?: string[]) => call<import('../core/clue-types').ClueJobState>('clueRun', id, ids, fresh),

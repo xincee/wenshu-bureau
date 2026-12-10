@@ -8,6 +8,7 @@ import { frameOf, type BoardEdge, type BoardItem, type ProjectRec } from './proj
 import { imageSizeFromBuffer } from './scanner';
 import type { FileRow } from './store';
 import { weightedTotals, type Decision } from './decision';
+import { reviewPacket, summarizeReview } from './decision-review';
 import { ymd } from './calendar';
 import type { ClueQuote } from './clue-types';
 
@@ -80,6 +81,15 @@ export async function exportDecisionDocx(project: ProjectRec, decision: Decision
         .flatMap((edge) => edge.meta?.quotes ?? []) : [];
       children.push(p(`${criterion.name}　${score ? `${score.score} / 10${sources.length ? '' : ' · 凭感觉'}` : '未评分'}`));
       children.push(...sources.map(evidence));
+    }
+  }
+  if (verdict.peerReviewKey) {
+    const team = summarizeReview(decision, reviewPacket(project.id, decision, []));
+    if (team.received) {
+      children.push(h('匿名评分汇总'), p(`本轮已收 ${team.received} 份`));
+      for (const row of team.rows) {
+        children.push(p(`${row.name}　平均加权分 ${row.mean.toFixed(2)}　范围 ${row.min.toFixed(2)}–${row.max.toFixed(2)}　底线未通过 ${row.belowMinimum} 份`));
+      }
     }
   }
   children.push(h('盲投与冲突'), p(decision.blindVote ? `盲投　${name(decision.blindVote.optionItemId)}` : '未记录盲投。'));

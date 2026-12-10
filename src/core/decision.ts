@@ -1,4 +1,5 @@
 import { clueFingerprint, object, text } from './clue-types';
+import { findDecisionTemplate, type DecisionTemplateId } from './decision-templates';
 import type { Board, BoardEdge, BoardItem } from './projects';
 import type { FileRow } from './store';
 
@@ -21,6 +22,8 @@ export interface Decision {
   reviewDate?: string;
   baselineItemId: string;
   criteria: DecisionCriterion[];
+  templateId?: DecisionTemplateId;
+  peerReviews?: PeerReviewRound[];
   scores: Record<string, Record<string, DecisionScore>>;
   blindVote?: { optionItemId: string; at: number };
   preMortem: string[];
@@ -30,6 +33,16 @@ export interface Decision {
 }
 
 export interface DecisionFollowUp { id: string; title: string; assignee: string; dueDate: string }
+export interface PeerReviewRound {
+  key: string;
+  ballots: Record<string, number[]>;
+}
+export const MAX_REVIEW_OPTIONS = 60;
+export const MAX_REVIEW_BALLOTS = 100;
+export const MAX_REVIEW_ROUNDS = 20;
+export const validReviewKey = (value: unknown): value is string => typeof value === 'string' && /^r-[a-f0-9]{64}$/.test(value);
+export const validBallotId = (value: unknown): value is string => typeof value === 'string' && /^b-[a-f0-9]{32}$/.test(value);
+
 export interface DecisionVerdict {
   optionItemId: string;
   at: number;
@@ -41,6 +54,7 @@ export interface DecisionVerdict {
   followUps: DecisionFollowUp[];
   optionNames: Record<string, string>;
   fileNames: Record<number, string>;
+  peerReviewKey?: string;
 }
 export interface DecisionRetrospective {
   result: string;
@@ -70,7 +84,8 @@ export interface ConflictTask {
 }
 
 export type DecisionAction =
-  | { kind: 'start' }
+  | { kind: 'start'; templateId?: DecisionTemplateId; english?: boolean }
+  | { kind: 'template'; templateId: DecisionTemplateId; english?: boolean }
   | { kind: 'details'; question: string; owner: string; reviewDate?: string; preMortem: string[]; stopLoss: string[] }
   | { kind: 'criteria'; criteria: DecisionCriterion[] }
   | { kind: 'vote'; optionItemId: string }
@@ -161,6 +176,7 @@ export function parseDecision(value: unknown): Decision | null {
         .map(([id, name]) => [id, text(name, 300)])),
       fileNames: Object.fromEntries(Object.entries(object(rawVerdict.fileNames) ?? {}).filter(([id]) => /^\d+$/.test(id))
         .map(([id, name]) => [id, text(name, 300)])),
+      ...(validReviewKey(rawVerdict.peerReviewKey) && { peerReviewKey: rawVerdict.peerReviewKey }),
     };
   }
   const review = object(o.retrospective);
@@ -168,9 +184,20 @@ export function parseDecision(value: unknown): Decision | null {
     result: text(review.result, 3000), decisionQuality: review.decisionQuality, outcome: review.outcome,
     lessons: text(review.lessons, 1800), at: review.at,
   } : undefined;
+  const templateId = findDecisionTemplate(o.templateId)?.id;
+  const peerReviews: PeerReviewRound[] = [];
+  for (const raw of Array.isArray(o.peerReviews) ? o.peerReviews.slice(0, MAX_REVIEW_ROUNDS) : []) {
+    const round = object(raw);
+    if (!validReviewKey(round?.key) || peerReviews.some((entry) => entry.key === round.key)) continue;
+    const ballots = Object.fromEntries(Object.entries(object(round.ballots) ?? {}).slice(0, MAX_REVIEW_BALLOTS)
+      .filter(([id, scores]) => validBallotId(id) && Array.isArray(scores) && scores.length > 0 &&
+        scores.length <= MAX_REVIEW_OPTIONS * 20 && scores.every(isRating))) as PeerReviewRound['ballots'];
+    if (Object.keys(ballots).length) peerReviews.push({ key: round.key, ballots });
+  }
   return {
     question: text(o.question, 600), owner: text(o.owner, 80), reviewDate: decisionDate(o.reviewDate),
     baselineItemId: o.baselineItemId, criteria, scores, preMortem: notes(o.preMortem), stopLoss: notes(o.stopLoss),
+    ...(templateId && { templateId }), ...(peerReviews.length && { peerReviews }),
     blindVote: vote && validDecisionId(vote.optionItemId) && typeof vote.at === 'number' && Number.isFinite(vote.at)
       ? { optionItemId: vote.optionItemId, at: vote.at } : undefined,
     ...(verdict && { verdict }),

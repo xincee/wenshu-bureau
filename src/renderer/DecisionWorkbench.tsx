@@ -9,23 +9,28 @@ import type { FileRow } from '../core/store';
 import { clueLocation } from './ClueCharts';
 import { biText } from './i18n';
 import { Modal } from './ui';
+import { DecisionTemplates, PeerReviewPanel, SimilarCases } from './DecisionCollaboration';
+import { applyDecisionTemplate, findDecisionTemplate, type DecisionTemplateId } from '../core/decision-templates';
 
 type DecisionBoard = Pick<Board, 'items' | 'edges' | 'files'>;
 const optionTitle = (item: BoardItem) => item.text || item.fileName || biText('未命名选项', 'Untitled option');
 const lines = (text: string) => text.split('\n').map((line) => line.trim()).filter(Boolean);
 
-export function DecisionWorkbench({ decision, board, busy, onAction, onClose, onOpenFile, onAddEvidence, sources, readOnly }: {
+export function DecisionWorkbench({ projectId, decision, board, busy, onAction, onClose, onOpenFile, onOpenProject, onPrepare, onAddEvidence, sources, readOnly }: {
+  projectId: number;
   decision: Decision | null;
   board: DecisionBoard;
   busy: boolean;
   onAction: (action: DecisionAction) => Promise<boolean>;
   onClose: () => void;
   onOpenFile: (id: number) => void;
+  onOpenProject: (id: number) => void;
+  onPrepare: () => Promise<void>;
   onAddEvidence: (option: string, source: string) => Promise<string | undefined>;
   sources: Map<string, ClueQuote>;
   readOnly: boolean;
 }) {
-  const [tab, setTab] = useState<'settings' | 'scores'>('settings');
+  const [tab, setTab] = useState<'settings' | 'scores' | 'review'>('settings');
   const [score, setScore] = useState<{ option: BoardItem; criterion: DecisionCriterion } | null>(null);
   const [vote, setVote] = useState('');
   const options = decisionOptions(board.items);
@@ -36,17 +41,25 @@ export function DecisionWorkbench({ decision, board, busy, onAction, onClose, on
   };
   const controlsDisabled = busy || readOnly;
   return <Modal width={860} title={biText('决策评分', 'Decision scoring')} className="clue-reading-modal clue-score-modal" onClose={onClose}>
-    {!decision ? <div className="clue-decision-start">
-      <p>{biText('开启评分后，墙上会添加「维持现状」作为对照。右键卡片可将它设为选项。', 'Scoring adds a status-quo baseline. Right-click a card to make it an option.')}</p>
-      <button className="btn btn-primary" data-testid="decision-start" disabled={controlsDisabled} onClick={() => void onAction({ kind: 'start' })}>
-        {biText('开启决策评分', 'Start scoring')}
-      </button>
-    </div> : <>
-      <div className="tabs">
-        <button type="button" className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>{biText('问题与标准', 'Question and criteria')}</button>
-        <button type="button" className={tab === 'scores' ? 'on' : ''} onClick={() => setTab('scores')}>{biText('盲投与评分', 'Initial vote and scoring')}</button>
+    {!decision ? <>
+      <div className="clue-decision-start">
+        <p>{biText('开启评分后，墙上会添加「维持现状」作为对照。右键卡片可将它设为选项。', 'Scoring adds a status-quo baseline. Right-click a card to make it an option.')}</p>
+        <button className="btn btn-primary" data-testid="decision-start" disabled={controlsDisabled} onClick={() => void onAction({ kind: 'start' })}>
+          {biText('开启空白决策评分', 'Start with blank criteria')}
+        </button>
       </div>
-      {tab === 'settings' ? <DecisionSetup decision={decision} busy={controlsDisabled} onAction={onAction} /> :
+      <DecisionTemplates disabled={controlsDisabled} onChoose={(templateId, english) => void onAction({ kind: 'start', templateId, english })} />
+      <SimilarCases projectId={projectId} onOpen={onOpenProject} />
+    </> : <>
+      <div className="tabs">
+        <button type="button" className={tab === 'settings' ? 'on' : ''} aria-pressed={tab === 'settings'} onClick={() => setTab('settings')}>{biText('问题与标准', 'Question and criteria')}</button>
+        <button type="button" className={tab === 'scores' ? 'on' : ''} aria-pressed={tab === 'scores'} onClick={() => setTab('scores')}>{biText('盲投与评分', 'Initial vote and scoring')}</button>
+        <button type="button" className={tab === 'review' ? 'on' : ''} aria-pressed={tab === 'review'} onClick={() => setTab('review')}>{biText('匿名评分', 'Anonymous review')}</button>
+      </div>
+      {tab === 'settings' ? <>
+        <DecisionSetup decision={decision} busy={controlsDisabled} onAction={onAction} />
+        <SimilarCases projectId={projectId} question={decision.question} template={decision.templateId} onOpen={onOpenProject} />
+      </> : tab === 'review' ? <PeerReviewPanel projectId={projectId} disabled={controlsDisabled} onPrepare={onPrepare} /> :
         <div className="clue-decision-scores">
           <div className="clue-decision-vote">
             {decision.blindVote ? <span data-testid="decision-locked-vote">
@@ -107,6 +120,13 @@ function DecisionSetup({ decision, busy, onAction }: {
   const [risks, setRisks] = useState(decision.preMortem.join('\n'));
   const [limits, setLimits] = useState(decision.stopLoss.join('\n'));
   const [criteria, setCriteria] = useState(decision.criteria);
+  const template = findDecisionTemplate(decision.templateId);
+  const useTemplate = async (templateId: DecisionTemplateId, english: boolean) => {
+    if (!await onAction({ kind: 'template', templateId, english })) return;
+    const chosen = applyDecisionTemplate(templateId, english);
+    setCriteria(chosen.criteria);
+    setQuestion((current) => current || chosen.question);
+  };
   const criterion = (id: string, patch: Partial<DecisionCriterion>) =>
     setCriteria((current) => current.map((row) => row.id === id ? { ...row, ...patch } : row));
   const valid = criteria.every((row) => row.name.trim() && row.weight >= 0 && row.weight <= 100 &&
@@ -127,6 +147,12 @@ function DecisionSetup({ decision, busy, onAction }: {
         <button className="btn btn-sm" disabled={busy || criteria.length >= 20} onClick={() => setCriteria([...criteria, {
           id: `c-${globalThis.crypto.randomUUID()}`, name: '', weight: 10,
         }])}>{biText('添加标准', 'Add criterion')}</button></div>
+      {!criteria.length && !decision.criteria.length && !busy &&
+        <DecisionTemplates disabled={busy} onChoose={(id, english) => void useTemplate(id, english)} />}
+      {template && <details className="clue-template-evidence">
+        <summary>{biText(template.label[0], template.label[1])} · {biText('可核对的证物', 'Evidence checklist')}</summary>
+        <ul>{template.criteria.map(([zh, en, proof]) => <li key={zh}>{biText(proof, en)}</li>)}</ul>
+      </details>}
       {criteria.map((row, index) => <div key={row.id} className="clue-decision-criterion">
         <label>{biText('标准名称', 'Criterion name')}<input className="input" value={row.name} maxLength={80}
           onChange={(e) => criterion(row.id, { name: e.target.value })} data-testid={`decision-criterion-name-${index}`} /></label>

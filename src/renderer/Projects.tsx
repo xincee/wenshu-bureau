@@ -684,7 +684,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         setClueConfig(await api.clueConfig(projectId));
       }
       if (action.kind === 'start') await reload();
-      if (action.kind === 'details') setClueConfig(await api.clueConfig(projectId));
+      if (action.kind === 'details' || action.kind === 'template' || action.kind === 'start' && action.templateId) {
+        setClueConfig(await api.clueConfig(projectId));
+      }
       onChanged();
       return true;
     } finally { decisionRequest.current = false; setDecisionBusy(false); }
@@ -2019,8 +2021,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       </div>
 
       {cluePanel === 'charts' && <ClueCharts items={items} files={files} onOpen={(id) => { setCluePanel(null); onSelect(id); }} onClose={() => setCluePanel(null)} />}
-      {clue && decisionOpen && <DecisionWorkbench decision={decision} board={decisionBoard} readOnly={archived || readOnly}
+      {clue && decisionOpen && <DecisionWorkbench projectId={projectId} decision={decision} board={decisionBoard} readOnly={archived || readOnly}
         busy={decisionBusy} sources={decisionSources} onAction={changeScore} onAddEvidence={addDecisionEvidence}
+        onOpenProject={(id) => { setDecisionOpen(false); onOpenProject(id); }} onPrepare={flush}
         onClose={() => setDecisionOpen(false)} onOpenFile={(id) => { setDecisionOpen(false); onSelect(id); }} />}
       {clue && decision && lifecycleOpen && <DecisionLifecycle decision={decision} items={items} busy={decisionBusy}
         onClose={() => setLifecycleOpen(false)} onAction={changeScore} onExport={exportDecision} onReopen={recreateDecision} />}

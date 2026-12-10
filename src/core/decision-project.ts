@@ -1,10 +1,75 @@
 import { scoreEvidence, decisionDate, decisionOptions, isRating, parseDecision, weightedTotals, type Decision, type DecisionAction } from './decision';
+import { collectReviewSheets, reviewPacket, summarizeReview } from './decision-review';
+import { applyDecisionTemplate } from './decision-templates';
+import { queryTerms } from './kbsearch';
 import { createProject, getBoard, getProject, listProjects, parseEdgeMeta, MAX_ITEMS, newItemId } from './projects';
 import type { Store } from './store';
 
 export function getDecision(store: Store, projectId: number): Decision | null {
   const row = store.get<{ decision_json: string }>('SELECT decision_json FROM projects WHERE id = ?', [projectId]);
   try { return parseDecision(JSON.parse(row?.decision_json || 'null')); } catch { return null; }
+}
+
+export function decisionView(decision: Decision): Decision {
+  const { peerReviews: _reviews, ...view } = decision;
+  return view;
+}
+
+export function decisionReviewContext(store: Store, projectId: number, editable = false) {
+  const project = getProject(store, projectId);
+  const decision = getDecision(store, projectId);
+  if (!project || !decision) throw new Error('请先开启决策评分');
+  if (editable && (project.boardSkin !== 'clue' || project.status !== 'active' || decision.verdict)) {
+    throw new Error('当前决策为只读');
+  }
+  const packet = reviewPacket(projectId, decision, getBoard(store, projectId).items);
+  return { project, decision, packet };
+}
+
+export function importDecisionReviews(store: Store, projectId: number, sheets: Uint8Array[]) {
+  const { decision, packet } = decisionReviewContext(store, projectId, true);
+  const { imported, duplicates, peerReviews } = collectReviewSheets(decision, packet, sheets);
+  const next = { ...decision, peerReviews };
+  if (imported) store.run('UPDATE projects SET decision_json = ?, updated_at = ? WHERE id = ?', [JSON.stringify(next), Date.now(), projectId]);
+  return { imported, duplicates, summary: summarizeReview(next, packet) };
+}
+
+export interface SimilarDecision {
+  id: number;
+  name: string;
+  question: string;
+  option: string;
+  closedAt: number;
+  sameTemplate: boolean;
+  similarQuestion: boolean;
+  lessons?: string;
+}
+
+export function similarDecisions(store: Store, projectId: number): SimilarDecision[] {
+  const project = getProject(store, projectId);
+  if (!project) throw new Error('项目不存在');
+  const decision = getDecision(store, projectId);
+  const question = decision?.question || project.clueSettings.decisionQuestion || project.name;
+  const terms = new Set(queryTerms(question));
+  return store.all<{ id: number; name: string; decision_json: string }>(
+    "SELECT id, name, decision_json FROM projects WHERE id <> ? AND decision_json <> ''", [projectId],
+  ).flatMap((row) => {
+    let past: Decision | null;
+    try { past = parseDecision(JSON.parse(row.decision_json)); } catch { return []; }
+    const verdict = past?.verdict;
+    if (!past || !verdict) return [];
+    const otherTerms = queryTerms(past.question || row.name);
+    const overlap = otherTerms.filter((term) => terms.has(term)).length;
+    const similarity = overlap / (terms.size + otherTerms.length - overlap || 1);
+    const similarQuestion = overlap >= 2 && similarity >= 0.21;
+    const sameTemplate = !!decision?.templateId && decision.templateId === past.templateId;
+    if (!similarQuestion && !sameTemplate) return [];
+    return [{
+      id: row.id, name: row.name, question: past.question, option: verdict.optionNames[verdict.optionItemId] ?? '',
+      closedAt: verdict.at, sameTemplate, similarQuestion, lessons: past.retrospective?.lessons, rank: similarity + (sameTemplate ? .25 : 0),
+    }];
+  }).sort((a, b) => b.rank - a.rank || b.closedAt - a.closedAt || b.id - a.id)
+    .slice(0, 4).map(({ rank: _rank, ...entry }) => entry);
 }
 
 /** One user action per request, so a stale renderer cannot overwrite an earlier vote or score. */
@@ -17,6 +82,7 @@ export function changeDecision(store: Store, projectId: number, action: Decision
   if (current?.verdict && action.kind !== 'retrospective') throw new Error('该决策已结案，记录为只读');
   if (action.kind === 'start') {
     if (current) return current;
+    const template = action.templateId === undefined ? undefined : applyDecisionTemplate(action.templateId, action.english);
     const { items } = getBoard(store, projectId);
     if (items.length >= MAX_ITEMS) throw new Error('画布已满');
     const now = Date.now();
@@ -25,7 +91,8 @@ export function changeDecision(store: Store, projectId: number, action: Decision
     const z = Math.max(0, ...items.map((item) => item.z)) + 1;
     const baselineItemId = newItemId('opt');
     const decision: Decision = {
-      question: project.clueSettings.decisionQuestion, owner: '', baselineItemId, criteria: [], scores: {}, preMortem: [], stopLoss: [],
+      question: project.clueSettings.decisionQuestion || template?.question || '', owner: '', baselineItemId,
+      criteria: template?.criteria ?? [], templateId: template?.templateId, scores: {}, preMortem: [], stopLoss: [],
     };
     store.transaction(() => {
       store.db.run(
@@ -41,6 +108,12 @@ export function changeDecision(store: Store, projectId: number, action: Decision
   const board = getBoard(store, projectId);
   const next = structuredClone(current);
   switch (action.kind) {
+    case 'template': {
+      if (next.criteria.length) throw new Error('已有评分标准，请在空白方案中使用模板');
+      const template = applyDecisionTemplate(action.templateId, action.english);
+      Object.assign(next, template, { question: next.question || template.question });
+      break;
+    }
     case 'details':
       if (action.reviewDate && !decisionDate(action.reviewDate)) throw new Error('复盘日期无效');
       Object.assign(next, {
@@ -96,6 +169,7 @@ export function changeDecision(store: Store, projectId: number, action: Decision
         evidenceItemIds, evidenceEdgeIds, followUps: input.followUps.map((task) => ({ ...task, id: newItemId('task') })),
         optionNames: Object.fromEntries(options.map((item) => [item.id, item.text || item.fileName || '未命名选项'])),
         fileNames: Object.fromEntries(board.files.map((file) => [file.id, file.name])),
+        ...(next.peerReviews?.length && { peerReviewKey: reviewPacket(projectId, next, board.items).key }),
       };
       break;
     }
@@ -139,7 +213,8 @@ export function reopenDecision(store: Store, projectId: number) {
   const name = `${prefix} · 重新立案${suffix === 1 ? '' : ` ${suffix}`}`;
   return store.transaction(() => {
     const copy = createProject(store, name, project.description);
-    const draft: Decision = { ...prior, scores: {}, blindVote: undefined, verdict: undefined, retrospective: undefined, reviewDate: undefined };
+    const draft: Decision = { ...prior, scores: {}, blindVote: undefined, verdict: undefined,
+      retrospective: undefined, reviewDate: undefined, peerReviews: undefined };
     store.db.run("UPDATE projects SET board_skin = 'clue', decision_json = ?, clue_settings = ?, color = ?, viewport = (SELECT viewport FROM projects WHERE id = ?) WHERE id = ?", [
       JSON.stringify(draft), JSON.stringify({ ...project.clueSettings, cloudHost: '', autoNew: false, folders: [], decisionQuestion: draft.question }),
       project.color, projectId, copy.id,
