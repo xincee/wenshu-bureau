@@ -34,7 +34,7 @@ export const ClueEdge = memo(function ClueEdge({ edge, from, to, selected, dimme
   const { ink, width, dash } = CLUE_THREADS[thread];
   const marker = `url(#clue-arrow-${thread})`;
   return (
-    <g className={`pb-edge clue-thread ${selected ? 'on' : ''} ${dimmed ? 'dimmed' : ''}`}
+    <g className={`pb-edge clue-thread ${selected ? 'on' : ''} ${dimmed ? 'dimmed' : ''} ${edge.meta?.status === 'rejected' ? 'clue-rejected' : ''}`}
       data-testid="board-edge" data-edge-kind={edge.kind ?? 'normal'} data-clue-edge={edge.id} data-thread={thread}
     >
       <path d={d} className="pb-edge-hit" fill="none" />
@@ -117,7 +117,9 @@ export function ClueEvidenceCard({ item, file, kb, number, children, evidence, s
   );
 }
 
-export function ClueLegend() {
+export function ClueLegend({ showRejected, onShowRejected, count }: {
+  showRejected: boolean; onShowRejected: (show: boolean) => void; count: number;
+}) {
   const { locale } = useLocale();
   const labels = {
     normal: biText('推理关联', 'Reasoning link', locale),
@@ -137,6 +139,10 @@ export function ClueLegend() {
           {labels[kind as keyof typeof labels]}
         </li>
       ))}</ul>
+      {!!count && <label className="clue-legend-rejected">
+        <input type="checkbox" checked={showRejected} onChange={(e) => onShowRejected(e.target.checked)} />
+        {biText(`已驳回连线（${count}）`, `Rejected threads (${count})`, locale)}
+      </label>}
     </details>
   );
 }

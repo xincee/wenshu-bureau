@@ -339,6 +339,9 @@ export const api = {
   archiveProject: (id: number, archived: boolean) => call<ProjectRec>('archiveProject', id, archived),
   deleteProject: (id: number) => call('deleteProject', id),
   getBoard: (id: number) => call<BoardData>('getBoard', id),
+  decisionGet: (id: number) => call<import('../core/decision').Decision | null>('decisionGet', id),
+  decisionChange: (id: number, action: import('../core/decision').DecisionAction) =>
+    call<import('../core/decision').Decision>('decisionChange', id, action),
   clueConfig: (id: number) => call<ClueConfiguration>('clueConfig', id),
   clueSaveSettings: (id: number, patch: Partial<import('../core/clue-types').ClueSettings>) => call<ClueConfiguration>('clueSaveSettings', id, patch),
   clueRun: (id: number, ids?: string[], fresh?: string[]) => call<import('../core/clue-types').ClueJobState>('clueRun', id, ids, fresh),

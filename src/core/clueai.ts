@@ -18,7 +18,7 @@ export interface ClueText {
   tables?: string[];
 }
 
-function findSource(input: ClueText, itemId: string, fileId: number, raw: unknown): ClueQuote | null {
+export function findClueSource(input: ClueText, itemId: string, fileId: number, raw: unknown): ClueQuote | null {
   const quote = typeof raw === 'string' ? raw.trim() : '';
   if (!quote || quote.length > 600) return null;
   const found = findQuote(input.text, quote);
@@ -75,7 +75,7 @@ export async function analyzeClueFile(
   ]));
   const raw = object(output);
   if (!raw) throw new Error('no-result');
-  const cite = (quote: unknown) => findSource(input, itemId, file.id, quote);
+  const cite = (quote: unknown) => findClueSource(input, itemId, file.id, quote);
   const seen = new Set<string>();
   const clues: ClueFact[] = [];
   for (const value of Array.isArray(raw.clues) ? raw.clues.slice(0, 20) : []) {
@@ -168,8 +168,8 @@ export async function suggestClueConnections(
     const to = candidates.find((c) => c.item.id === r?.toId);
     const rating = confidence(r?.confidence);
     if (!to || !r || !member(RELATION_TYPES, r.relationType) || rating === undefined) continue;
-    const q1 = findSource(anchor.source, anchor.item.id, anchor.file.id, r.fromQuote);
-    const q2 = findSource(to.source, to.item.id, to.file.id, r.toQuote);
+    const q1 = findClueSource(anchor.source, anchor.item.id, anchor.file.id, r.fromQuote);
+    const q2 = findClueSource(to.source, to.item.id, to.file.id, r.toQuote);
     if (!q1 || !q2) continue;
     const exactGiven = (card: ClueCardInput, quote: ClueQuote) =>
       contexts(card).quotes.some((snippet) => squash(snippet).includes(squash(quote.snippet)));
@@ -182,7 +182,7 @@ export async function suggestClueConnections(
       label: [...(text(r.label, 40) || r.relationType)].slice(0, 10).join(''),
       arrow: polarity ? 'end' : 'none', color: '', kind: 'relation',
       meta: { status: 'suggested', suggested: true, relationType: r.relationType, confidence: rating, polarity,
-        quotes: reversed ? [q2, q1] : [q1, q2] },
+        quotes: reversed ? [q2, q1] : [q1, q2], impact: r.relationType === '矛盾冲突' ? text(r.impact, 300) || undefined : undefined },
     };
     if (eligibleClueEdge([...edges, ...found], edge)) found.push(edge);
   }

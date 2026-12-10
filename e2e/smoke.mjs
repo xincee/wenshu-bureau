@@ -12,13 +12,14 @@ import { runMigration, runV02 } from './v02.mjs';
 import { runV04 } from './v04.mjs';
 import { runClueWall } from './clue.mjs';
 import { runClueAi } from './clue-ai.mjs';
+import { runDecision } from './decision.mjs';
 import { runTheme, runThemeRestart, setThemeAttr, themeShooter } from './theme.mjs';
 
 const require = createRequire(import.meta.url);
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bureau-e2e-'));
-if (process.env.SUKU_E2E_CLUE_ONLY || process.env.SUKU_E2E_CLUE_AI_ONLY) {
-  const run = process.env.SUKU_E2E_CLUE_AI_ONLY ? runClueAi : runClueWall;
+if (process.env.SUKU_E2E_CLUE_ONLY || process.env.SUKU_E2E_CLUE_AI_ONLY || process.env.SUKU_E2E_DECISION_ONLY) {
+  const run = process.env.SUKU_E2E_DECISION_ONLY ? runDecision : process.env.SUKU_E2E_CLUE_AI_ONLY ? runClueAi : runClueWall;
   await run({ electron, require, appDir, runDir, shotsDir: runDir, check: (name, pass, detail = '') => {
     console.log(`${pass ? 'PASS' : 'FAIL'}  ${name} ${detail}`);
     if (!pass) process.exitCode = 1;
@@ -324,6 +325,7 @@ shooter.report();
 try {
   await runClueWall({ electron, require, appDir, runDir, check, shotsDir: shots });
   await runClueAi({ electron, require, appDir, runDir, check, shotsDir: shots });
+  await runDecision({ electron, require, appDir, runDir, check, shotsDir: shots });
 } catch (e) {
   check('线索墙端到端流程', false, String(e?.stack ?? e));
 }

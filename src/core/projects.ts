@@ -6,6 +6,7 @@ import {
 import { answerPlain } from './kbmark';
 import { getEntry, type KbOwner } from './knowledge';
 import { mentionedFileIds, notePlainText } from './notes';
+import { cleanConflictTask, cleanPremise, type ConflictTask, type DecisionPremise } from './decision';
 import type { FileRow, Store } from './store';
 
 /**
@@ -39,6 +40,7 @@ export type BoardPerspective = (typeof BOARD_PERSPECTIVES)[number] | (string & {
 
 export interface BoardItemMeta {
   role?: ClueRole;
+  premise?: DecisionPremise;
   aiConfidence?: number;
   userFixed?: boolean;
   clueExtract?: ClueExtract;
@@ -63,6 +65,8 @@ export interface BoardEdgeMeta {
   confidence?: number;
   polarity?: 'supports' | 'against';
   rejectReason?: string;
+  conflictTask?: ConflictTask;
+  impact?: string;
   groupId?: string;
   relationType?: string;
   summary?: string;
@@ -274,6 +278,8 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   const r = raw as Record<string, unknown>;
   const out: BoardItemMeta = {};
   if (member(CLUE_ROLES, r.role)) out.role = r.role;
+  const premise = cleanPremise(r.premise);
+  if (out.role === 'premise' && premise) out.premise = premise;
   const aiConfidence = confidence(r.aiConfidence);
   if (aiConfidence !== undefined) out.aiConfidence = aiConfidence;
   if (r.userFixed === true) out.userFixed = true;
@@ -324,6 +330,10 @@ export function sanitizeEdgeMeta(raw: unknown): BoardEdgeMeta | null {
   if (r.polarity === 'supports' || r.polarity === 'against') out.polarity = r.polarity;
   const reason = text(r.rejectReason, 300);
   if (reason) out.rejectReason = reason;
+  const task = cleanConflictTask(r.conflictTask);
+  if (out.status === 'todo' && r.relationType === '矛盾冲突' && task) out.conflictTask = task;
+  const impact = text(r.impact, 300);
+  if (r.relationType === '矛盾冲突' && out.quotes?.length === 2 && impact) out.impact = impact;
   if (typeof r.groupId === 'string' && r.groupId.trim()) out.groupId = r.groupId.trim().slice(0, 60);
   if (typeof r.relationType === 'string' && r.relationType.trim()) out.relationType = r.relationType.trim().slice(0, 40);
   if (typeof r.summary === 'string' && r.summary.trim()) out.summary = r.summary.trim().slice(0, 500);
@@ -377,7 +387,10 @@ export function getBoard(store: Store, projectId: number): Board {
     id: String(r.id), from: String(r.from_id), to: String(r.to_id), label: String(r.label ?? ''), arrow: (['end', 'both', 'none'].includes(String(r.arrow)) ? r.arrow : 'end') as Arrow, color: String(r.color ?? ''),
     kind: parseEdgeKind(r.kind), meta: parseEdgeMeta(r.meta_json),
   }));
-  const ids = [...new Set(items.filter((i) => i.type === 'file' && i.fileId !== null).map((i) => i.fileId!))];
+  const ids = [...new Set(items.flatMap((item) => [
+    ...(item.type === 'file' && item.fileId !== null ? [item.fileId] : []),
+    ...(item.meta?.premise?.sourceFileId ? [item.meta.premise.sourceFileId] : []),
+  ]))];
   const files = ids.length ? store.query({ ids, allVersions: true, content: false }) : [];
   // Keep the cached name/path current (so a later dangling card still says what it was).
   const byId = new Map(files.map((f) => [f.id, f]));

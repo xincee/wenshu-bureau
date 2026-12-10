@@ -4,6 +4,8 @@ import path from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, shell } from 'electron';
 import { ContentIndex, contentJobKind, eligibleExts, extractDocText, normalizeText, parseSpreadsheetPreview, DOC_EXT, OCR_IMAGE_EXT, PDF_EXT } from '../core/content';
 import * as reminders from '../core/reminders';
+import { changeDecision, getDecision } from '../core/decision-project';
+import type { DecisionAction } from '../core/decision';
 import * as admin from '../core/admin';
 import { generateAuditCode, nextStampedPath, parsePngDataUrl, sha256Hex, stampPdfBytes, type CrossPageStampOption, type StampPlacement } from '../core/stamp';
 import * as rules from '../core/rules';
@@ -1847,7 +1849,16 @@ export class Api {
     return { ...b, fileState: state, evidence };
   }
   saveBoard(id: number, board: Parameters<typeof projects.saveBoard>[2]) {
-    return projects.saveBoard(this.store, id, board);
+    const result = projects.saveBoard(this.store, id, board);
+    if (projects.getProject(this.store, id)?.boardSkin === 'clue') this.hooks.trayRefresh?.();
+    return result;
+  }
+  decisionGet(id: number) { return getDecision(this.store, id); }
+  decisionChange(id: number, action: DecisionAction) {
+    const decision = changeDecision(this.store, id, action);
+    if (action.kind === 'details') projects.updateClueSettings(this.store, id, { decisionQuestion: decision.question });
+    this.store.save();
+    return decision;
   }
   saveViewport(id: number, vp: Parameters<typeof projects.saveViewport>[2]) {
     projects.saveViewport(this.store, id, vp);
@@ -1972,7 +1983,7 @@ export class Api {
   }
   async boardAnalyzeRelation(projectId: number, fromId: string, toId: string, opts: boardai.AnalyzeRelationOpts = {}) {
     const send = this.aiChat(projectId);
-    const res = await boardai.analyzePairRelation(this.store, this.content, projectId, fromId, toId, opts, send);
+    const res = await boardai.analyzePairRelation(this.store, this.content, projectId, fromId, toId, opts, send, (file) => this.cachedClueText(file));
     if (!res.locked) this.store.save();
     return res;
   }

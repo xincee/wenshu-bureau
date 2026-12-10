@@ -3,6 +3,8 @@ import { prefillFromText, snippetFor, titleFrom, type CardPrefill, type PrefillS
 import type { ChatFn } from './kbai';
 import * as kb from './knowledge';
 import { ask, queryTerms, type TextIndex } from './kbsearch';
+import { findClueSource, type ClueText } from './clueai';
+import { clueFingerprint, type ClueQuote } from './clue-types';
 import {
   BOARD_PERSPECTIVES,
   RELATION_TYPES,
@@ -24,7 +26,7 @@ import {
   type EdgeKind,
   type RelationType,
 } from './projects';
-import type { Store } from './store';
+import type { FileRow, Store } from './store';
 
 export {
   BOARD_PERSPECTIVES,
@@ -427,6 +429,7 @@ export async function analyzePairRelation(
   toId: string,
   opts: AnalyzeRelationOpts = {},
   chatFn: ChatFn,
+  clueText?: (file: FileRow) => ClueText | undefined,
 ): Promise<RelationAnalyzeResponse> {
   const board = getBoard(store, projectId);
   const fromItem = board.items.find((i) => i.id === fromId);
@@ -439,11 +442,14 @@ export async function analyzePairRelation(
     : board.edges.find(
         (e) => e.kind === 'relation' && ((e.from === fromId && e.to === toId) || (e.from === toId && e.to === fromId)),
       );
+  const clue = board.boardSkin === 'clue';
+  const handled = (edge?: BoardEdge) => edge?.meta?.status && edge.meta.status !== 'suggested';
+  if (clue && handled(existingEdge)) throw new Error('这条线已经人工处理，可在线索墙查看其依据');
   const boundCard =
     (existingEdge?.meta?.cardId ? board.items.find((i) => i.id === existingEdge.meta!.cardId) : undefined) ??
     board.items.find((i) => i.meta?.derivedKind === 'relation' && sameIdSet(i.meta.sourceItemIds, [fromId, toId]));
 
-  if (boundCard?.meta?.locked && !opts.force) {
+  if (boundCard?.meta?.locked && !opts.force && (!clue || existingEdge)) {
     const lockedResult: RelationResult = {
       relationType: normalizeRelationType(boundCard.meta.relationType),
       conclusion: boundCard.text,
@@ -471,6 +477,19 @@ export async function analyzePairRelation(
   const customPrompt = opts.customPrompt?.trim() || '';
   const ctxA = buildBoardCardContext(store, content, board, fromItem, 600);
   const ctxB = buildBoardCardContext(store, content, board, toItem, 600);
+  const excerpt = (item: BoardItem) => {
+    const fileId = item.fileId ?? item.meta?.clueFact?.fileId;
+    const file = fileId === undefined ? undefined : store.getFile(fileId);
+    const source = file && (clueText?.(file) ?? (file.textStatus === 'ok' ? content?.get(file.id) : undefined));
+    if (!file || !source?.text.trim()) return;
+    const record = item.meta?.clueExtract;
+    const clues = record?.fingerprint === clueFingerprint(file) ? record.clues : [];
+    const passages = clues.map((row) => row.snippet).slice(0, 4).join('\n') || source.text.trim().slice(0, 900);
+    return { file, source, passages };
+  };
+  const sourceA = clue ? excerpt(fromItem) : undefined;
+  const sourceB = clue ? excerpt(toItem) : undefined;
+  if (clue && (!sourceA || !sourceB || sourceA.file.id === sourceB.file.id)) throw new Error('请为两张卡分别关联有正文的证物');
 
   const messages: ChatMessage[] = [
     {
@@ -485,10 +504,13 @@ export async function analyzePairRelation(
         `可选关系类型（必须从中选一个）：${RELATION_TYPES.join(' | ')}`,
         '请严格按如下 JSON 输出：',
         '{"relationType":"","conclusion":"一句话核心结论（不超过60字）","points":["依据要点1","依据要点2"],"actionHint":"下一步可执行的建议动作（不超过40字）"}',
+        clue ? '额外返回 fromQuote 和 toQuote，各逐字引用卡片 A 和 B 给出的原文。没有两端出处时省略分析。对矛盾冲突可在 impact 写简短的影响及待核实事项。' : '',
         '',
         `【卡片 A (${fromItem.id})】\n${ctxA.text}`,
+        sourceA ? `原文 A：\n${sourceA.passages}` : '',
         '',
         `【卡片 B (${toItem.id})】\n${ctxB.text}`,
+        sourceB ? `原文 B：\n${sourceB.passages}` : '',
       ].filter(Boolean).join('\n'),
     },
   ];
@@ -496,6 +518,23 @@ export async function analyzePairRelation(
   const reply = await chatFn(messages);
   const parsed = parseJsonReply(reply);
   const relationType = normalizeRelationType(parsed?.relationType ?? parsed?.关系类型);
+  let quotes: ClueQuote[] | undefined;
+  if (sourceA && sourceB) {
+    const a = findClueSource(sourceA.source, fromId, sourceA.file.id, parsed?.fromQuote);
+    const b = findClueSource(sourceB.source, toId, sourceB.file.id, parsed?.toQuote);
+    if (!a || !b || !sourceA.passages.includes(a.snippet) || !sourceB.passages.includes(b.snippet)) {
+      throw new Error('AI 返回的引文无法在两端原文中定位，未生成建议');
+    }
+    const fresh = getBoard(store, projectId);
+    const currentEdge = fresh.edges.find((edge) => edge.id === existingEdge?.id ||
+      (edge.kind === 'relation' && [edge.from, edge.to].includes(fromId) && [edge.from, edge.to].includes(toId)));
+    if (handled(currentEdge)) throw new Error('这条线已经人工处理，可在线索墙查看其依据');
+    if ([sourceA, sourceB].some(({ file }) => {
+      const live = store.getFile(file.id);
+      return !live || clueFingerprint(live) !== clueFingerprint(file);
+    })) throw new Error('出处已有变化，请重新提取资料');
+    quotes = [a, b];
+  }
   const points = normalizePoints(parsed?.points ?? parsed?.要点, 4);
   const conclusion = str(parsed?.conclusion ?? parsed?.结论 ?? parsed?.summary).slice(0, 200)
     || points[0]
@@ -552,7 +591,8 @@ export async function analyzePairRelation(
       summary: conclusion,
       cardId: card.id,
       perspective,
-      suggested: false,
+      suggested: clue,
+      ...(clue ? { status: 'suggested' as const, quotes, impact: str(parsed?.impact).slice(0, 300) || undefined } : {}),
     },
   });
 

@@ -2,6 +2,8 @@ import type { SqlValue } from 'sql.js';
 import { SAMPLE_STATUS_LABEL, normalizeSampleStatus } from './adminMeta';
 import { normalizeRemindDays } from './fields';
 import type { Store } from './store';
+import { addDays, daysBetween, isYmd, ymd } from './calendar';
+export { addDays, daysBetween, isYmd, ymd } from './calendar';
 
 /**
  * Expiry reminders.
@@ -42,29 +44,6 @@ export interface ReminderItem extends ReminderSource {
   threshold: number | null;
   status: ReminderStatus;
   snoozeUntil: string | null;
-}
-
-const DAY = 86400000;
-
-export function isYmd(s: unknown): s is string {
-  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
-}
-
-/** Local calendar date as YYYY-MM-DD. */
-export function ymd(d: Date | number = new Date()): string {
-  const x = typeof d === 'number' ? new Date(d) : d;
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
-}
-
-/** Whole days from a to b (both YYYY-MM-DD), independent of time zones and DST. */
-export function daysBetween(a: string, b: string): number {
-  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
-}
-
-export function addDays(date: string, n: number): string {
-  const t = new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY);
-  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
 }
 
 /** Current threshold for a reminder `daysLeft` days away: the smallest configured day count it has reached. */
@@ -140,6 +119,13 @@ type Row = Record<string, SqlValue>;
 
 export function collectSources(store: Store): ReminderSource[] {
   const out: ReminderSource[] = [];
+  for (const row of store.all<{ project_id: number; id: string; name: string; title: string; due: string }>(
+    "SELECT e.project_id, e.id, p.name, json_extract(e.meta_json, '$.conflictTask.title') AS title, json_extract(e.meta_json, '$.conflictTask.dueDate') AS due FROM project_edges e JOIN projects p ON p.id = e.project_id WHERE p.status = 'active' AND CASE WHEN json_valid(e.meta_json) THEN json_extract(e.meta_json, '$.status') = 'todo' AND json_extract(e.meta_json, '$.relationType') = '矛盾冲突' ELSE 0 END",
+  )) {
+    if (!row.title || !row.due) continue;
+    out.push({ key: `clue:${row.project_id}:${row.id}:${row.due}`, fileId: null, fileName: '', fieldId: null, fieldName: '冲突待查',
+      reminderId: null, title: row.title, dueDate: row.due, remindDays: [1, 0], note: row.name });
+  }
   for (const f of store.listFields()) {
     if (f.type !== 'date' || !f.remind?.length) continue;
     const rows = store.all<Row>(

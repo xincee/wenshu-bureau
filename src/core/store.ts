@@ -453,6 +453,7 @@ export class Store {
     this.addColumn('project_edges', 'meta_json', "TEXT DEFAULT ''");
     this.addColumn('projects', 'board_skin', "TEXT DEFAULT 'standard'");
     this.addColumn('projects', 'clue_settings', "TEXT DEFAULT '{}'");
+    this.addColumn('projects', 'decision_json', "TEXT DEFAULT ''");
   }
 
   /** v0.4.5+ administrative registry tables & idempotent v0.4.6 columns. Runs unconditionally so existing DBs upgrade cleanly. */

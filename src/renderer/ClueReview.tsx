@@ -2,37 +2,70 @@ import React, { useState } from 'react';
 import { DECISION_DIMENSIONS, clueFingerprint, type ClueExtract, type ClueFact, type ClueJobState, type ClueQuote } from '../core/clue-types';
 import type { BoardEdge, BoardItem } from '../core/projects';
 import type { FileRow } from '../core/store';
+import { decisionDate, type ConflictTask } from '../core/decision';
+import { addDays, ymd } from '../core/calendar';
 import type { ClueConfiguration } from './api';
 import { clueDocLabel, clueKindLabel, clueLocation } from './ClueCharts';
-import { biText } from './i18n';
+import { biText, useLocale } from './i18n';
 import { Modal } from './ui';
 
-function Source({ quote, files, onOpen }: { quote: ClueQuote; files: Map<number, FileRow>; onOpen: (id: number) => void }) {
+function Source({ quote, files, onOpen, conflict }: { quote: ClueQuote; files: Map<number, FileRow>; onOpen: (id: number) => void; conflict?: boolean }) {
+  const { locale } = useLocale();
   const file = files.get(quote.fileId);
   return <div className="clue-review-column">
     <button className="link" disabled={!file} onClick={() => onOpen(quote.fileId)}>{file?.name ?? biText('出处缺失', 'Source unavailable')} ↗</button>
-    <div className="muted small">{clueLocation(quote)}</div>
-    <blockquote>{quote.snippet}</blockquote>
+    <div className="muted small">{clueLocation(quote)}
+      {conflict && !!file?.addedAt && ` · ${biText('收录于', 'Indexed on', locale)} ${ymd(file.addedAt)}`}
+    </div>
+    <blockquote>{conflict ? <mark>{quote.snippet}</mark> : quote.snippet}</blockquote>
   </div>;
 }
 
-export function ClueThreadReview({ edge, files, onOpen, onClose, onSetStatus }: {
-  edge: BoardEdge; files: Map<number, FileRow>; onOpen: (id: number) => void; onClose: () => void;
-  onSetStatus: (status: 'confirmed' | 'rejected', reason?: string) => void;
+export function ClueThreadReview({ edge, files, endpoints, onOpen, onClose, onSetStatus }: {
+  edge: BoardEdge; files: Map<number, FileRow>; endpoints: BoardItem[]; onOpen: (id: number) => void; onClose: () => void;
+  onSetStatus: (status: 'confirmed' | 'rejected' | 'todo', detail?: string | ConflictTask) => void;
 }) {
-  const [reject, setReject] = useState(false);
+  const [mode, setMode] = useState<'reject' | 'todo' | null>(null);
   const [reason, setReason] = useState('');
+  const [due, setDue] = useState(edge.meta?.conflictTask?.dueDate ?? addDays(ymd(), 1));
+  const [taskTitle, setTaskTitle] = useState(edge.meta?.conflictTask?.title ?? edge.label);
   const conflict = edge.meta?.relationType === '矛盾冲突';
-  const pending = edge.meta?.status === 'suggested';
+  const pending = edge.meta?.status === 'suggested' || (conflict && (!edge.meta?.status || edge.meta.status === 'todo'));
+  const quotes = edge.meta?.quotes ?? [];
   return (
-    <Modal width={720} title={conflict ? biText('证物冲突', 'Conflicting evidence') : biText('连线出处', 'Thread sources')} onClose={onClose}
-      footer={pending && <><button className="btn" onClick={() => reject ? onSetStatus('rejected', reason.trim()) : setReject(true)}
-        disabled={reject && !reason.trim()}>{biText('驳回', 'Reject')}</button>
-        <button className="btn btn-primary" onClick={() => onSetStatus('confirmed')}>{biText('确认连线', 'Confirm thread')}</button></>}>
-      <p className="muted">{edge.label} {pending && biText('· AI 建议，待确认', '· AI suggestion, awaiting review')}</p>
-      <div className="clue-review-columns">{edge.meta?.quotes?.map((quote) => <Source key={quote.itemId} quote={quote} files={files} onOpen={onOpen} />)}</div>
-      {reject && <label className="form-row">{biText('驳回原因', 'Reason for rejection')}
+    <Modal width={780} className="clue-reading-modal" title={conflict ? biText('证物冲突', 'Conflicting evidence') : biText('连线出处', 'Thread sources')} onClose={onClose}
+      footer={pending && <><button className="btn" onClick={() => mode === 'reject' ? onSetStatus('rejected', reason.trim()) : setMode('reject')}
+        disabled={mode === 'reject' && !reason.trim()}>{biText('驳回', 'Reject')}</button>
+        {conflict && <button className="btn" disabled={mode === 'todo' && (!taskTitle.trim() || !decisionDate(due))}
+          onClick={() => mode === 'todo' ? onSetStatus('todo', { title: taskTitle.trim(), dueDate: due }) : setMode('todo')}>
+          {mode === 'todo' ? biText('保存待查提醒', 'Save follow-up reminder') : biText('转成待查任务', 'Create follow-up task')}
+        </button>}
+        <button className="btn btn-primary" onClick={() => onSetStatus('confirmed')}>
+          {conflict ? biText('确认冲突', 'Confirm conflict') : biText('确认连线', 'Confirm thread')}
+        </button></>}>
+      <p className="muted">{edge.label}{edge.meta?.status === 'todo' && ` · ${biText('待查', 'Follow-up')} ${edge.meta.conflictTask?.dueDate ?? ''}`}</p>
+      {!!quotes.length ? <div className="clue-review-columns">{quotes.map((quote) =>
+        <Source key={quote.itemId} quote={quote} files={files} onOpen={onOpen} conflict={conflict} />)}</div>
+        : <><p>{biText('这条旧连线没有保存原文摘句。请打开两端文件核对。', 'This older thread has no saved quotes. Review the two source files.')}</p>
+          <div className="clue-review-columns">{endpoints.map((item) => {
+            const fileId = item.fileId ?? item.meta?.clueFact?.fileId;
+            const file = fileId === undefined ? undefined : files.get(fileId);
+            return <div className="clue-review-column" key={item.id}>{file
+              ? <button className="link" onClick={() => onOpen(file.id)}>{file.name} ↗</button>
+              : <span>{item.fileName || item.text || biText('出处缺失', 'Source unavailable')}</span>}</div>;
+          })}</div></>}
+      {edge.meta?.status === 'rejected' && <p>{biText('驳回原因', 'Rejection reason')} · {edge.meta.rejectReason}</p>}
+      {conflict && quotes.length === 2 && <aside className="clue-conflict-advice">
+        <strong>{edge.meta?.impact ? biText('AI 建议 · 需核实', 'AI suggestion · verify') : biText('核对建议', 'Review guidance')}</strong>
+        <p>{edge.meta?.impact || biText('先确认双方针对的是同一事项和口径，再判断差异会影响哪一项评分。', 'Verify that both excerpts cover the same item on the same basis before revisiting any scores.')}</p>
+        <small>{biText('评分由你填写。', 'Scores are entered by you.')}</small>
+      </aside>}
+      {mode === 'reject' && <label className="form-row">{biText('驳回原因', 'Reason for rejection')}
         <textarea className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></label>}
+      {mode === 'todo' && <div className="clue-decision-fields">
+        <label>{biText('待查事项', 'Follow-up task')}<input className="input" maxLength={180} value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} /></label>
+        <label>{biText('到期日', 'Due date')}<input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} /></label>
+      </div>}
     </Modal>
   );
 }
