@@ -1,0 +1,32 @@
+文枢 Bureau 完整代码 + 线索墙资料（2026-12-10）
+
+一、这是什么
+- 文枢 Bureau v0.4.9 全部源代码（12月9日最新版，提交号 7b8bc97）。
+- 线索墙的设计资料已放进仓库 docs/clue-wall/，给 Codex 的实现说明和命令都在里面。
+- 12月10日给你的三份建议 Word 放在 docs/评审建议/。
+
+二、要说清楚的一点
+线索墙目前还只是效果图和开发说明，还没有写进文枢的程序里。
+打开这个包装好运行，看到的还是 v0.4.9 原来的画板。
+要做出来：按 docs/clue-wall/给Codex的命令.md，一期一期发给 Codex。
+「先准备一次」第1步（建 docs/clue-wall 文件夹并放好文件）这个包里已经做好了，直接提交（commit）就行。
+
+三、目录
+src/                程序源代码（main 主进程 / core 核心逻辑 / renderer 界面）
+test/  e2e/         自动测试
+docs/clue-wall/     线索墙：给Codex-线索墙实现说明.md、给Codex的命令.md、
+                    board.html（整面墙效果图）、detail.html（点开冲突线）、fonts/、out/、效果图说明.docx
+docs/评审建议/       功能完善建议、创新功能建议（行政财务版）、决策画板（管理决策版）
+docs/主题说明.md     主题配色说明
+release/使用说明.md  使用说明；release/shots-v0.4.2/ 是界面截图
+
+四、怎么运行
+1. 装 Node.js 20 或更新版本
+2. 在本文件夹里打开命令行，运行：npm install
+3. 运行：npm start（编译并打开程序）
+4. 打 Windows 版：npm run dist:win；检查：npm run typecheck、npm test
+
+五、包里没有放的东西（为了能在钉钉发送）
+- node_modules（npm install 会自动装回来）
+- .git 提交历史（需要的话单独发你）
+- 旧版本截图（v0.2、v0.4 等）

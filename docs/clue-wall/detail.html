@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Hand;src:url(fonts/MaShanZheng-Regular.ttf)}
+@font-face{font-family:Scrawl;src:url(fonts/ZhiMangXing-Regular.ttf)}
+@font-face{font-family:Kai;src:url(fonts/LXGWWenKai-Regular.ttf)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1200px;overflow:hidden}
+body{position:relative;font-family:'Noto Sans CJK SC',sans-serif;color:#222}
+#bg{position:absolute;inset:0;background:url(out/board.png) center/cover;filter:blur(5px) brightness(.45)}
+.pane{position:absolute;left:150px;top:200px;width:1620px;height:790px;background:#f7f3e8;border-radius:10px;box-shadow:0 30px 80px rgba(0,0,0,.7)}
+.top{height:76px;border-bottom:1px solid #d8cfb8;display:flex;align-items:center;padding:0 36px;gap:18px}
+.top .x{background:#b71c1c;color:#fff;font-weight:700;font-size:17px;padding:6px 14px;letter-spacing:1px}
+.top h2{font-family:Kai;font-size:30px;font-weight:normal}
+.top .st{margin-left:auto;font-size:16px;color:#8a6d00;background:#fff3c4;border:1px solid #e0b100;padding:6px 14px;border-radius:20px}
+.doc{position:absolute;top:116px;width:640px;height:380px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.18);padding:26px 30px}
+.doc .hd{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.doc .no{font:bold 15px 'Noto Sans Mono CJK SC';color:#fff;background:#37474f;padding:3px 10px}
+.doc .ft{font:bold 13px 'Noto Sans CJK SC';color:#fff;background:#d32f2f;padding:2px 7px;border-radius:3px}
+.doc .fn{font-size:18px;color:#37474f}
+.doc .loc{font-size:14px;color:#888;margin:4px 0 18px}
+.doc p{font-family:'Noto Serif CJK SC',serif;font-size:18px;line-height:2;color:#555}
+.doc p.dim{color:#aaa}
+mark{background:#ffe066;color:#111;padding:2px 3px;box-shadow:0 0 0 3px #ffe066}
+.doc .pin{position:absolute;top:-11px;left:50%;width:22px;height:22px;border-radius:50%;margin-left:-11px;background:radial-gradient(circle at 35% 30%,#ff8a80,#c62828 55%,#6d0f0f);box-shadow:2px 4px 4px rgba(0,0,0,.5)}
+svg{position:absolute;left:0;top:0}
+.mid{position:absolute;left:810px;top:300px;transform:translateX(-50%);font-family:Scrawl;font-size:28px;color:#b71c1c;background:#fffdf3;padding:2px 14px;box-shadow:0 3px 8px rgba(0,0,0,.3);white-space:nowrap}
+.ai{position:absolute;left:36px;right:36px;top:540px;height:214px;border:2px dashed #7b61c9;border-radius:10px;background:#f4f0ff;padding:20px 26px}
+.ai .t{font-size:16px;color:#5a3fb0;font-weight:700;letter-spacing:1px}
+.ai .t span{font-weight:400;color:#7b6aa8;margin-left:10px}
+.ai .b{font-size:19px;line-height:1.75;margin-top:8px;color:#2a2440}
+.ai .b b{color:#b71c1c}
+.ai .src{font-size:14px;color:#7b6aa8;margin-top:4px}
+.btns{position:absolute;right:26px;bottom:20px;display:flex;gap:12px}
+.btn{font-size:17px;padding:10px 22px;border-radius:8px;border:1px solid #bbb;background:#fff}
+.btn.ok{background:#b71c1c;color:#fff;border-color:#b71c1c}
+.call{position:absolute;font-family:Hand;font-size:27px;color:#fff;line-height:1.3}
+.call:before{content:'';position:absolute}
+</style></head><body>
+<div id="bg"></div>
+<div class="pane">
+ <div class="top"><span class="x">✕ 证物冲突</span><h2>运费到底谁出？</h2><span class="st">状态：AI 发现 · 待人确认</span></div>
+ <div class="doc" style="left:36px"><div class="pin"></div>
+  <div class="hd"><span class="no">证物 01</span><span class="ft">PDF</span><span class="fn">乙-纸箱报价单-1120.pdf</span></div>
+  <div class="loc">第 1 页 · 第 3 行 · 2026-11-20 收到</div>
+  <p class="dim">致：瑞一采购部<br>关于 2027 年度轮毂包装纸箱供货报价如下：</p>
+  <p>1. 五层瓦楞纸箱（20/22寸通用），<mark>单价比贵司现行采购价低 12%，含运费</mark>，送货到厂。</p>
+  <p class="dim">2. 月结 60 天，最小起订量 3000 只。<br>3. 本报价有效期至 2027 年 3 月 31 日。</p>
+ </div>
+ <div class="doc" style="left:944px"><div class="pin"></div>
+  <div class="hd"><span class="no">证物 04</span><span class="ft">PDF</span><span class="fn">采购合同草稿-乙-v2.pdf</span></div>
+  <div class="loc">第 3 页 · 第 5 条 · 2026-12-05 收到</div>
+  <p class="dim">第四条 质量标准：按附件一执行，抽检不合格整批退回。</p>
+  <p>第五条 交货与运输：乙方按买方订单分批交货，<mark>运费由买方另行承担</mark>，运输途中破损由承运方负责。</p>
+  <p class="dim">第六条 结算方式：月结 60 天……</p>
+ </div>
+ <svg width="1620" height="790"><path d="M676 340 Q810 400 944 340" fill="none" stroke="#c62828" stroke-width="5" stroke-dasharray="16 11" stroke-linecap="round"/></svg>
+ <div class="mid">说法对不上</div>
+ <div class="ai">
+  <div class="t">AI 建议<span>只是建议，不会自动改分，要你点确认才算数</span></div>
+  <div class="b">报价单说“<b>含运费</b>”，合同草稿说“<b>买方另行承担</b>”。如果运费按合同来，乙的实际价格优势可能从 12% 缩到约 4%，<br>“价格”这一项给乙的分要重新看。建议：先问乙方以哪份为准，把回复作为新证物钉上来。</div>
+  <div class="src">依据：证物 01 第 1 页第 3 行 ↔ 证物 04 第 3 页第 5 条　|　“约 4%”按近半年运费账估算，需核实</div>
+  <div class="btns"><div class="btn">驳回（写原因）</div><div class="btn">转成待查任务</div><div class="btn ok">确认冲突</div></div>
+ </div>
+</div>
+</body></html>
