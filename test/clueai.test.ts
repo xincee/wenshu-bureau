@@ -72,6 +72,26 @@ describe('clue wall AI', () => {
     expect(await suggestClueConnections(anchor, [target], [{ ...edge, meta: { ...edge.meta, status: 'rejected' } }], chat)).toEqual([]);
   });
 
+  it('resolves numbered citations to the exact text and rejects unknown references', async () => {
+    const text = '供应商报价\n日期：2026-12-01\n期限为 7 天。\n保修期限为 12 个月。';
+    const file = { id: 17, name: '报价.txt', ext: 'txt', mtime: 1, size: text.length } as FileRow;
+    const extract = await analyzeClueFile('file-17', file, { text }, async (messages) => {
+      expect(JSON.parse(messages[1].content as string).text).toContain('L3 | 期限为 7 天。');
+      return JSON.stringify({
+        date: '2026-12-01', dateQuote: 'L2', summary: 'L3',
+        clues: [{ text: 'L3', kind: '交期' }, { text: 'L999', kind: '条款' }],
+        analysis: [{ kind: 'interpretation', text: '记录交付期限。', quotes: ['L3', 'L999'] }],
+        measurements: [{ metric: '交期', value: 7, unit: '天', quote: 'L3' },
+          { metric: '交期', value: 7, unit: '日', quote: 'L3' }],
+      });
+    });
+    expect(extract.summary).toBe('期限为 7 天。');
+    expect(extract.dateQuote).toMatchObject({ line: 2 });
+    expect(extract.clues).toMatchObject([{ kind: '交期', snippet: '期限为 7 天。', line: 3 }]);
+    expect(extract.analysis[0].quotes).toHaveLength(1);
+    expect(extract.measurements).toMatchObject([{ value: 7, unit: '天' }]);
+  });
+
   it('preserves manual placement and generates only grounded comparable charts and AI topic groups', async () => {
     const cards = await Promise.all(examples.map(analyze));
     const files = new Map(cards.map((c) => [c.file.id, c.file]));

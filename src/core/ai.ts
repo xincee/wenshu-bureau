@@ -165,6 +165,9 @@ async function errorDetail(res: Response, key: string): Promise<string> {
 
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<Response>;
 
+export type JsonReplySchema = { name: string; strict: true; schema: Record<string, unknown> };
+export type JsonResponseFormat = { type: 'json_object' } | { type: 'json_schema'; json_schema: JsonReplySchema };
+
 export interface ChatOptions {
   baseUrl: string;
   model: string;
@@ -175,6 +178,7 @@ export interface ChatOptions {
   timeoutMs?: number;
   temperature?: number;
   maxTokens?: number;
+  responseFormat?: JsonResponseFormat;
   /** Injected for tests. */
   fetchImpl?: FetchLike;
 }
@@ -190,7 +194,8 @@ export async function chat(o: ChatOptions): Promise<string> {
     res = await f(`${o.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-      body: JSON.stringify({ model: o.model, messages: o.messages, stream: false, temperature: o.temperature ?? 0.2, ...(o.maxTokens ? { max_tokens: o.maxTokens } : {}) }),
+      body: JSON.stringify({ model: o.model, messages: o.messages, stream: false, temperature: o.temperature ?? 0.2,
+        ...(o.maxTokens ? { max_tokens: o.maxTokens } : {}), ...(o.responseFormat ? { response_format: o.responseFormat } : {}) }),
       signal,
     });
   } catch (e) {

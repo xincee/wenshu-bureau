@@ -29,7 +29,7 @@ import { applyOnboarding, getQuickFolders, ONBOARDING_TEMPLATES, previewOnboardi
 import { buildWeeklyReportMarkdown, buildWorkLog, type WorkLogOptions } from '../core/worklog';
 import { RootWatcher } from './watcher';
 import type { ShellMenuStatus } from './shellMenu';
-import { aiReady, AiError, askMessages, buildContext, chat, extractedPoints, extractMessages, isLoopback, KeyStore, listModels, normalizeAiConfig, summaryMessages, validateAiConfig, type AiConfig, type AiFile, type ChatMessage, type Crypt } from '../core/ai';
+import { aiReady, AiError, askMessages, buildContext, chat, extractedPoints, extractMessages, isLoopback, KeyStore, listModels, normalizeAiConfig, summaryMessages, validateAiConfig, type AiConfig, type AiFile, type ChatMessage, type Crypt, type JsonResponseFormat } from '../core/ai';
 import * as projects from '../core/projects';
 import * as boardai from '../core/boardai';
 import { exportDecisionDocx, exportProjectDocx } from '../core/exportDocx';
@@ -44,7 +44,7 @@ import { ask } from '../core/kbsearch';
 import { draftBatches, MAX_BATCHES, parseReconcileReply, PER_FILE_CHARS, proposalToInput, reconcileMessages, runAnswer, runDraft, type ChatFn, type DraftFile, type ReconcileProposal } from '../core/kbai';
 import { buildHandbook, handbookDocx, handbookMarkdown, selectForHandbook, type HandbookOptions } from '../core/kbexport';
 import { ClueJobs } from './clue-jobs';
-import type { ClueText } from '../core/clueai';
+import type { ClueChatFn, ClueText } from '../core/clueai';
 import { clueFingerprint, type ClueSettings } from '../core/clue-types';
 
 export interface Paths {
@@ -131,6 +131,7 @@ export class Api {
   private clipTimer: NodeJS.Timeout | null = null;
   private clipSecret: string | null = null;
   private aiRuns = new Map<string, AbortController>();
+  private clueFormatFallback = new Map<string, number>();
   hooks: ApiHooks = {};
 
   constructor(
@@ -1238,12 +1239,26 @@ export class Api {
     return source;
   }
 
-  private clueChat(id: number, signal: AbortSignal): ChatFn {
+  private clueChat(id: number, signal: AbortSignal): ClueChatFn {
     const config = this.clueConfig(id);
     if (!config.available) throw new Error('线索墙 AI 未开启或当前项目不允许此服务');
     const c = this.aiConfig();
     const key = this.aiKeys().get();
-    return (messages) => chat({ baseUrl: c.baseUrl, model: c.model, key, messages, signal, timeoutMs: config.local ? 240_000 : 120_000 });
+    const endpoint = JSON.stringify([c.baseUrl, c.model]);
+    return async (messages, schema) => {
+      const options = { baseUrl: c.baseUrl, model: c.model, key, messages, signal, timeoutMs: config.local ? 240_000 : 120_000 };
+      const formats: JsonResponseFormat[] = [{ type: 'json_schema', json_schema: schema }, { type: 'json_object' }];
+      for (let index = this.clueFormatFallback.get(endpoint) ?? 0; index < formats.length; index++) {
+        try {
+          return await chat({ ...options, responseFormat: formats[index] });
+        } catch (error) {
+          if (!(error instanceof AiError && (error.code === 'bad' || error.code === 'server')
+            && /response.?format|json.?schema|json.?object|json.?mode/i.test(error.message))) throw error;
+          this.clueFormatFallback.set(endpoint, Math.max(index + 1, this.clueFormatFallback.get(endpoint) ?? 0));
+        }
+      }
+      return chat(options);
+    };
   }
 
   clueConfig(id: number) {

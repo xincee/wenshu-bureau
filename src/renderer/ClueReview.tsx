@@ -213,6 +213,13 @@ const ERRORS: Record<string, [string, string]> = {
   'unsupported': ['暂不支持此格式', 'Unsupported format'], 'missing': ['原文件当前不可访问', 'Source file unavailable'],
   'ocr-timeout': ['文字识别超时', 'Text recognition timed out'], 'analysis-failed': ['识别失败', 'Analysis failed'],
   'link-failed': ['关联判断失败', 'Link analysis failed'],
+  'ai-timeout': ['模型响应超时', 'Model request timed out'],
+  'ai-network': ['模型服务未连接', 'Model endpoint unavailable'],
+  'ai-server': ['模型服务返回错误', 'Model endpoint returned an error'],
+  'ai-bad': ['模型结果格式未通过校验', 'Model output failed validation'],
+  'ai-notfound': ['模型或接口地址未找到', 'Model or endpoint not found'],
+  'ai-auth': ['模型服务授权失败', 'Model authorization failed'],
+  'ai-rate': ['模型服务限流', 'Model endpoint rate limited'],
 };
 
 export function ClueOptions({ config, job, pending, onClose, onSave, onRetry, onOpenThread, onConfirmAll }: {

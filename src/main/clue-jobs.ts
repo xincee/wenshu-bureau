@@ -1,9 +1,11 @@
-import { analyzeClueFile, suggestClueConnections, type ClueCardInput, type ClueText } from '../core/clueai';
+import { analyzeClueFile, suggestClueConnections, type ClueCardInput, type ClueChatFn, type ClueText } from '../core/clueai';
+import { AiError } from '../core/ai';
 import { clueFingerprint, type ClueJobState } from '../core/clue-types';
-import type { ChatFn } from '../core/kbai';
 import type { TextIndex } from '../core/kbsearch';
 import { getBoard, type BoardItem } from '../core/projects';
 import type { FileRow, Store } from '../core/store';
+
+const modelFailure = (error: unknown) => error instanceof AiError ? `ai-${error.code}` : undefined;
 
 interface Job {
   abort: AbortController;
@@ -21,7 +23,7 @@ export class ClueJobs {
     index: () => TextIndex | null;
     read: (f: FileRow, signal: AbortSignal) => Promise<ClueText>;
     cached: (f: FileRow) => ClueText | undefined;
-    chat: (id: number, signal: AbortSignal) => ChatFn;
+    chat: (id: number, signal: AbortSignal) => ClueChatFn;
     budget: () => number;
     decisionQuestion: (id: number) => string;
   }) {}
@@ -80,7 +82,7 @@ export class ClueJobs {
     const signal = job.abort.signal;
     const cache = new Map<string, ClueCardInput>();
     const ready = new Set<string>();
-    const chat: ChatFn = (messages) => this.source.chat(project, signal)(messages);
+    const chat: ClueChatFn = (messages, schema) => this.source.chat(project, signal)(messages, schema);
     try {
       const question = this.source.decisionQuestion(project);
       const ref = (item: BoardItem, file: FileRow) => {
@@ -119,7 +121,7 @@ export class ClueJobs {
             } catch (error) {
               if (signal.aborted) throw error;
               const reason = error instanceof Error && /^(no-text|no-citations|unsupported|missing|ocr-timeout)$/.test(error.message)
-                ? error.message : 'analysis-failed';
+                ? error.message : modelFailure(error) ?? 'analysis-failed';
               job.state.failures.push({ itemId: id, name: file.name, reason });
             }
           }
@@ -141,7 +143,7 @@ export class ClueJobs {
           batch.edges.push(...edges);
         } catch (error) {
           if (signal.aborted) throw error;
-          job.state.failures.push({ itemId: id, name: anchor.file.name, reason: 'link-failed' });
+          job.state.failures.push({ itemId: id, name: anchor.file.name, reason: modelFailure(error) ?? 'link-failed' });
         }
       }
       job.state.status = 'done';

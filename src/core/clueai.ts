@@ -1,21 +1,32 @@
-import { parseJsonReply, pickText } from './ai';
-import { buildFileContext, type FileChatFn } from './fileai';
+import { parseJsonReply, pickText, type ChatMessage, type JsonReplySchema } from './ai';
+import { buildFileContext } from './fileai';
 import { findQuote, queryTerms, squash, type TextIndex } from './kbsearch';
 import { RELATION_TYPES, type BoardEdge, type BoardItem } from './projects';
 import {
   CLUE_DOC_TYPES, CLUE_KINDS, CLUE_ROLES, cleanClueExtract, clueFingerprint, confidence, member, object, strings, text,
   type ClueExtract, type ClueFact, type ClueMeasure, type ClueQuote,
 } from './clue-types';
-import { CONNECT_CLUES, EXTRACT_CLUES } from './clue-prompts';
+import { CONNECT_CLUES, connectSchema, EXTRACT_CLUES, extractSchema } from './clue-prompts';
 import type { FileRow } from './store';
 
 export const CLUE_TEXT_BUDGET = 5500;
+export type ClueChatFn = (messages: ChatMessage[], schema: JsonReplySchema) => Promise<string>;
 
 export interface ClueText {
   text: string;
   /** One offset per original PDF page in the indexed text. */
   pageStarts?: number[];
   tables?: string[];
+}
+
+function numberedQuotes(lines: string[]): Record<string, string> {
+  return Object.fromEntries(lines.map((line, index) => [`L${index + 1}`, line]));
+}
+
+function resolveQuote(source: Record<string, string>, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const id = value.trim();
+  return /^L\d+$/i.test(id) ? source[id.toUpperCase()] : value;
 }
 
 export function findClueSource(input: ClueText, itemId: string, fileId: number, raw: unknown): ClueQuote | null {
@@ -64,18 +75,21 @@ function measureInQuote(value: number, unit: string, quote: string): boolean {
 }
 
 export async function analyzeClueFile(
-  itemId: string, file: FileRow, input: ClueText, chat: FileChatFn, budget = CLUE_TEXT_BUDGET, decisionQuestion = '',
+  itemId: string, file: FileRow, input: ClueText, chat: ClueChatFn, budget = CLUE_TEXT_BUDGET, decisionQuestion = '',
 ): Promise<ClueExtract> {
   const picked = pickText(input.text, Math.min(budget, CLUE_TEXT_BUDGET), '报价 价格 数量 规格 交货 交期 有效期 验收 付款 日期 运费 缺陷');
   const ctx = buildFileContext({ path: '', ext: file.ext, size: file.size, textSnippet: picked.text }, { includeImages: false });
   if (!ctx.text) throw new Error('no-text');
+  const sources = numberedQuotes(ctx.text.split('\n').flatMap((line) =>
+    /^…（(?:中间|后面)省略）…?$/.test(line) ? [] : line.trim().match(/.{1,240}/gu) ?? []));
   const output = parseJsonReply(await chat([
     { role: 'system', content: EXTRACT_CLUES },
-    { role: 'user', content: JSON.stringify({ name: file.name, types: CLUE_DOC_TYPES, kinds: CLUE_KINDS, decisionQuestion, text: ctx.text }) },
-  ]));
+    { role: 'user', content: JSON.stringify({ name: file.name, types: CLUE_DOC_TYPES, kinds: CLUE_KINDS, decisionQuestion,
+      text: Object.entries(sources).map(([id, line]) => `${id} | ${line}`).join('\n') }) },
+  ], extractSchema(Object.keys(sources))));
   const raw = object(output);
   if (!raw) throw new Error('no-result');
-  const cite = (quote: unknown) => findClueSource(input, itemId, file.id, quote);
+  const cite = (quote: unknown) => findClueSource(input, itemId, file.id, resolveQuote(sources, quote));
   const seen = new Set<string>();
   const clues: ClueFact[] = [];
   for (const value of Array.isArray(raw.clues) ? raw.clues.slice(0, 20) : []) {
@@ -131,7 +145,7 @@ export function eligibleClueEdge(edges: BoardEdge[], edge: BoardEdge): boolean {
 }
 
 export async function suggestClueConnections(
-  anchor: ClueCardInput, cards: ClueCardInput[], edges: BoardEdge[], chat: FileChatFn,
+  anchor: ClueCardInput, cards: ClueCardInput[], edges: BoardEdge[], chat: ClueChatFn,
   search?: Pick<TextIndex, 'search'>, budget = CLUE_TEXT_BUDGET,
 ): Promise<BoardEdge[]> {
   const tokens = (record: ClueCardInput) => new Set([
@@ -154,26 +168,30 @@ export async function suggestClueConnections(
   if (!candidates.length) return [];
   const quoteLimit = budget < 2500 ? 2 : 5;
   const quoteLength = Math.max(20, Math.min(120, Math.floor(budget / ((candidates.length + 1) * quoteLimit)) - 10));
-  const contexts = (card: ClueCardInput) => ({
-    id: card.item.id, name: card.file.name, role: card.extract.role,
-    quotes: card.extract.clues.slice(0, quoteLimit).map((c) => c.snippet.slice(0, quoteLength)),
+  const context = (card: ClueCardInput, id: string) => ({
+    id, name: card.file.name, role: card.extract.role,
+    quotes: numberedQuotes(card.extract.clues.slice(0, quoteLimit).map((c) => c.snippet.slice(0, quoteLength))),
   });
+  const anchorContext = context(anchor, 'anchor');
+  const candidateContexts = candidates.map((card, index) => context(card, `C${index + 1}`));
   const output = object(parseJsonReply(await chat([
     { role: 'system', content: CONNECT_CLUES },
-    { role: 'user', content: JSON.stringify({ relationTypes: RELATION_TYPES, anchor: contexts(anchor), candidates: candidates.map(contexts) }) },
-  ])));
+    { role: 'user', content: JSON.stringify({ relationTypes: RELATION_TYPES, anchor: anchorContext, candidates: candidateContexts }) },
+  ], connectSchema(candidateContexts.map((entry) => entry.id)))));
   const found: BoardEdge[] = [];
   for (const value of Array.isArray(output?.relations) ? output.relations.slice(0, 8) : []) {
     const r = object(value);
-    const to = candidates.find((c) => c.item.id === r?.toId);
+    const targetIndex = candidates.findIndex((c, index) => candidateContexts[index].id === r?.toId || c.item.id === r?.toId);
+    const to = candidates[targetIndex];
     const rating = confidence(r?.confidence);
     if (!to || !r || !member(RELATION_TYPES, r.relationType) || rating === undefined) continue;
-    const q1 = findClueSource(anchor.source, anchor.item.id, anchor.file.id, r.fromQuote);
-    const q2 = findClueSource(to.source, to.item.id, to.file.id, r.toQuote);
+    const targetContext = candidateContexts[targetIndex];
+    const q1 = findClueSource(anchor.source, anchor.item.id, anchor.file.id, resolveQuote(anchorContext.quotes, r.fromQuote));
+    const q2 = findClueSource(to.source, to.item.id, to.file.id, resolveQuote(targetContext.quotes, r.toQuote));
     if (!q1 || !q2) continue;
-    const exactGiven = (card: ClueCardInput, quote: ClueQuote) =>
-      contexts(card).quotes.some((snippet) => squash(snippet).includes(squash(quote.snippet)));
-    if (!exactGiven(anchor, q1) || !exactGiven(to, q2)) continue;
+    const exactGiven = (quotes: Record<string, string>, quote: ClueQuote) =>
+      Object.values(quotes).some((snippet) => squash(snippet).includes(squash(quote.snippet)));
+    if (!exactGiven(anchorContext.quotes, q1) || !exactGiven(targetContext.quotes, q2)) continue;
     const reversed = anchor.extract.role === 'option' && to.extract.role !== 'option';
     const polarity = (anchor.extract.role === 'option') !== (to.extract.role === 'option') &&
       (r.polarity === 'supports' || r.polarity === 'against') ? r.polarity : undefined;

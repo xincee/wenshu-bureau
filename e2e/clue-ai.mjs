@@ -30,6 +30,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
   let maxCandidates = 0;
   let analyses = 0;
   let links = 0;
+  const singleFormats = [];
   const questions = new Set();
   const errors = [];
   const server = http.createServer(async (req, res) => {
@@ -37,6 +38,19 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks));
+      if (body.model === 'clue-legacy-fixture') {
+        singleFormats.push(body.response_format?.type);
+        if (body.response_format) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'response_format is not supported' } }));
+          return;
+        }
+      } else {
+        assert.equal(body.response_format?.type, 'json_schema');
+        const set = body.response_format.json_schema;
+        assert.equal(set.strict, true);
+        assert.ok(['clue_extract', 'clue_links'].includes(set.name));
+      }
       const input = JSON.parse(body.messages.at(-1).content);
       let result;
       if (input.name) {
@@ -46,13 +60,14 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
         const [kind, value, unit, label] = metric[index];
         const lines = input.text.split('\n');
         const dateLine = lines.find((s) => s.includes('2026-11')) ?? '';
-        const quote = typeof value === 'number'
+        const quoteLine = typeof value === 'number'
           ? lines.find((s) => s.includes(`${value}${unit}`) || s.includes(`${value} ${unit}`))
           : lines.find((s) => /外观划伤|书面确认|有效期截至/.test(s));
-        assert.ok(quote, `fixture text missing in request ${input.name}`);
+        assert.ok(quoteLine, `fixture text missing in request ${input.name}`);
+        const quote = quoteLine.split(' | ', 1)[0];
         result = {
           docType: type[index], role: index === 0 || index === 4 ? 'option' : index === 9 ? 'premise' : 'evidence',
-          confidence: .96, date: dateLine.match(/2026-11-\d{2}/)?.[0], dateQuote: dateLine, summary: quote,
+          confidence: .96, date: dateLine.match(/2026-11-\d{2}/)?.[0], dateQuote: dateLine.split(' | ', 1)[0], summary: quote,
           parties: ['海川'], clues: [{ text: quote, kind, entities: ['海川', 'HC-18'] }],
           analysis: [{ kind: 'interpretation', text: '可以据此核对报价与现有条件是否一致。', quotes: [quote] }],
           decision: [
@@ -71,7 +86,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
         const verify = candidate('03', '04');
         const edge = (target, relationType, label) => ({
           toId: target.id, relationType, label, confidence: .99,
-          fromQuote: input.anchor.quotes[0], toQuote: target.quotes[0], polarity: 'against',
+          fromQuote: 'L1', toQuote: 'L1', polarity: 'against',
         });
         result = { relations: [
           ...(conflict ? [edge(conflict, '矛盾冲突', '运费说法冲突')] : []),
@@ -217,6 +232,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
 
     const single = await call('createProject', '一份报价的要点');
     await call('updateProject', single.id, { boardSkin: 'clue' });
+    await call('aiSaveConfig', { enabled: true, model: 'clue-legacy-fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
     await page.reload();
     await page.getByTestId('nav-project').filter({ hasText: single.name }).click();
     await page.waitForFunction(() => document.querySelector('[data-testid="clue-ai-run"]:enabled'));
@@ -225,6 +241,8 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
     check('AI 线索墙：拖一份文件自动展示原文要点与有出处的分析',
       (await modal.getByText('AI 分析', { exact: true }).count()) === 1 &&
       (await modal.getByText('查看原文依据', { exact: true }).count()) === 1);
+    check('AI 线索墙：服务拒绝 JSON 模式时回退到普通响应',
+      singleFormats.length === 3 && singleFormats[0] === 'json_schema' && singleFormats[1] === 'json_object' && singleFormats[2] === undefined);
     await shot('06-单文件要点与分析.png');
     await modal.getByRole('button', { name: '决策依据', exact: true }).click();
     check('AI 线索墙：决策页区分原文明示、推断和待补证据', await modal.getByText('原文明示', { exact: true }).count() === 1 &&
