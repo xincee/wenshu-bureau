@@ -13,11 +13,13 @@ const profile = path.join(root, 'data');
 mkdirSync(profile);
 const cases = [];
 let cancelled = false;
+let cancelStarted = false;
 const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const data = JSON.parse(Buffer.concat(chunks).toString());
   if (data.model === 'cancel-fixture') {
+    cancelStarted = true;
     res.on('close', () => {
       cancelled = true;
     });
@@ -28,9 +30,9 @@ const server = createServer(async (req, res) => {
     summary: '检查计划日期',
     disagreement: '尚无延期决定',
     rows: [
-      { model: 'dependency', judgment: '报告出具晚于计划上线日', ref: 'S1', quote: '上线前需要报告' },
+      { model: 'dependency', judgment: '可按期上线', counterRef: 'S2', counterQuote: '报告延期至12月22日', ref: 'S1', quote: '上线前需要报告' },
       { model: 'alternatives', judgment: '可能采取其他上线安排', ref: 'S2', quote: '报告延期至12月22日' },
-      { model: 'premortem', judgment: '需提前核实风险', ref: 'S8', quote: '不存在的引文' },
+      { model: 'premortem', judgment: '需提前核实风险', ref: 'S2', quote: '上线前需要报告' },
     ],
   };
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -52,6 +54,11 @@ async function open() {
   const call = (method, ...args) => page.evaluate(([m, a]) => window.suku.call(m, ...a), [method, args]);
   return { page, call };
 }
+async function checkEvidence(page) {
+  await page.getByTestId('lattice-report').getByText(/S1、S2 存在相同引文/).waitFor();
+  await page.getByRole('button', { name: '查看反向来源 S2' }).click();
+  assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
+}
 async function enter(page) {
   await page.getByTestId('nav-project').filter({ hasText: '模拟项目格栅' }).click();
   await page.getByTestId('lattice-open').waitFor();
@@ -65,7 +72,7 @@ try {
   const baseUrl = 'http://127.0.0.1:' + server.address().port + '/v1';
   await call('aiSaveConfig', { enabled: true, baseUrl, model: 'fixture' });
   const { id } = await call('createProject', '模拟项目格栅');
-  const items = ['12月18日上线前需要报告', '报告延期至12月22日', '合同报价 6500 元'].map((text, i) => ({
+  const items = ['12月18日上线前需要报告', '转引：上线前需要报告。报告延期至12月22日', '合同报价 6500 元'].map((text, i) => ({
     text,
     id: 'c' + i,
     x: 250 * i,
@@ -96,6 +103,7 @@ try {
   await page.locator('.lattice article').filter({ hasText: '6500' }).getByRole('checkbox').uncheck();
   await page.getByTestId('lattice-run').click();
   await page.getByTestId('lattice-report').waitFor();
+  await checkEvidence(page);
   if (process.env.LATTICE_DESKTOP_CAPTURE) await page.screenshot({ path: process.env.LATTICE_DESKTOP_CAPTURE });
   assert.equal(cases.length, 1);
   assert(!JSON.stringify(cases).includes('6500'));
@@ -114,7 +122,8 @@ try {
     'cancel-test',
   );
   const denied = assert.rejects(work);
-  await delay(500);
+  for (let i = 0; i < 100 && !cancelStarted; i++) await delay(50);
+  assert(cancelStarted, 'fixture did not receive request before cancellation');
   await call('aiCancel', 'cancel-test');
   await denied;
   for (let i = 0; i < 30 && !cancelled; i++) await delay(50);
@@ -126,13 +135,14 @@ try {
   await enter(next.page);
   await next.page.getByTestId('lattice-history').click();
   await next.page.getByTestId('lattice-report').waitFor();
+  await checkEvidence(next.page);
   assert.equal(await next.page.locator('.lattice tbody tr').count(), 3);
   assert.equal(await next.page.getByTestId('lattice-apply').count(), 0);
   assert.equal(cases.length, 1);
   assert.deepEqual(errors, []);
-  console.log('PASS: Electron IPC, excluded material, save, restart and offline history');
+  console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');
 } finally {
   await app?.close();
   server.close();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }

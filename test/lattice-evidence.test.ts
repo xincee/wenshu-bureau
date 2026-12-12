@@ -61,3 +61,20 @@ it('prompts for dependencies when a judgment infers conflict from the same day',
   expect(reviewFinding(row).join('')).toContain('核对依赖关系');
   expect(reviewFinding({ ...row, judgment: '广告与上线同日' })).toEqual([]);
 });
+it('groups repeated excerpts across cards and opposing views without merging numeric boundaries', () => {
+  const [row] = verifyRows([{ model: lenses[0].id, ref: 'S2', quote: '必须先拿到检测报告' }], lenses.slice(0, 1), sources);
+  const overview = citationOverview([row, {
+    ...row, model: lenses[1].id,
+    citations: [{ ref: 'S3', quote: '编号 1 23' }, { ref: 'S4', quote: '编号 123' }],
+    counterCitations: [{ ref: 'S5', quote: '必须先拿到\n检测报告' }],
+  }]);
+  expect(overview).toContain('4 个资料编号 · 3 段不同引文');
+  expect(overview).toContain('S2、S5 存在相同引文');
+  expect(overview).not.toContain('S3、S4');
+});
+it('rejects invented amounts and joined words while allowing Chinese line wrapping', () => {
+  const sample = [{ ...sources[1], text: '编号 1 23，not able，检测\n报告出具' }];
+  expect(verifyCitations('S2', '编号 123', sample).invalid).toBe(1);
+  expect(verifyCitations('S2', 'notable', sample).invalid).toBe(1);
+  expect(verifyCitations('S2', '检测报告出具', sample).invalid).toBe(0);
+});

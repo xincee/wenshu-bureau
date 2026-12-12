@@ -1,5 +1,5 @@
 import { getEntry } from './knowledge';
-import { verifyCitations } from './lattice-evidence';
+import { citationKey, verifyCitations } from './lattice-evidence';
 import { aiReady, isLoopback, parseJsonReply, type AiConfig } from './ai';
 import { buildBoardCardContext } from './boardai';
 import { ask, type TextIndex } from './kbsearch';
@@ -219,7 +219,7 @@ export function verifyRows(raw: unknown, models: Lens[], sources: Material[]): F
     const { citations, invalid } = verifyCitations(row?.ref, row?.quote, sources);
     const opposing = verifyCitations(row?.counterRef, row?.counterQuote, sources);
     const counterCitations = opposing.citations.filter((c) =>
-      !citations.some((s) => s.quote.replace(/\s/g, '') === c.quote.replace(/\s/g, '')),
+      !citations.some((s) => citationKey(s.quote) === citationKey(c.quote)),
     );
     const judgment = str(row?.judgment);
     const usable = judgment && !/^(假设|事实|判断|待核对|推断|推测|不确定|未知|证据不足|暂无|无)[。.]?$/.test(judgment);

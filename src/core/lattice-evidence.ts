@@ -4,7 +4,9 @@ export interface Citation {
   ref: string;
   quote: string;
 }
-const compact = (s: string) => s.replace(/\s+/gu, '');
+// Preserve word and number boundaries while allowing wrapped Chinese and card labels.
+export const citationKey = (s: string) => s.trim().replace(/\s+/gu, ' ')
+  .replace(/([\p{Script=Han}\]]) (?=\p{Script=Han})/gu, '$1');
 export function verifyCitations(ref: unknown, quote: unknown, sources: Material[]) {
   const citations: Citation[] = [];
   if (typeof ref !== 'string' || typeof quote !== 'string' || quote.length > 2400) return { citations, invalid: 1 };
@@ -15,18 +17,18 @@ export function verifyCitations(ref: unknown, quote: unknown, sources: Material[
   for (const [i, id] of refs.entries()) {
     const source = sources.find((s) => s.id === id && s.layer !== '问题');
     const q = parts[i].trim().replace(/^\[(.+)\]$/, '$1');
-    const key = compact(q);
+    const key = citationKey(q);
     if (
       !source ||
-      key.length < 4 ||
+      key.replace(/\s/g, '').length < 4 ||
       q.length > 300 ||
-      !compact(source.text).includes(key) ||
+      !citationKey(source.text).includes(key) ||
       /^\[(便签|文件卡|知识卡|文字|邮箱|号码|密钥|凭据)\]$/.test(key)
     ) {
       invalid++;
       continue;
     }
-    if (!citations.some((c) => c.ref === id && compact(c.quote) === key)) citations.push({ ref: id, quote: q });
+    if (!citations.some((c) => c.ref === id && citationKey(c.quote) === key)) citations.push({ ref: id, quote: q });
   }
   return { citations, invalid };
 }
@@ -51,17 +53,26 @@ export function reviewFinding(row: Finding): string[] {
 
 export function citationOverview(rows: Finding[]) {
   const refs = new Map<string, Set<string>>();
+  const excerpts = new Map<string, Set<string>>();
   for (const row of rows)
-    for (const { ref } of [...row.citations, ...(row.counterCitations ?? [])]) {
+    for (const { ref, quote } of [...row.citations, ...(row.counterCitations ?? [])]) {
+      const key = citationKey(quote);
+      const ids = excerpts.get(key) ?? new Set<string>();
+      ids.add(ref);
+      excerpts.set(key, ids);
       const models = refs.get(ref) ?? new Set<string>();
       models.add(row.model);
       refs.set(ref, models);
     }
+  const duplicates = [...new Set([...excerpts.values()].filter((ids) => ids.size > 1)
+    .map((ids) => [...ids].sort().join('、')))];
   const shared = [...refs].filter(([, ids]) => ids.size > 1).map(([ref]) => ref);
   return (
     '引文匹配 ' +
     refs.size +
-    ' 个资料编号' +
+    ' 个资料编号 · ' + excerpts.size + ' 段不同引文' +
+    (duplicates.length ? ' · ' + duplicates.slice(0, 3).join('；') +
+      (duplicates.length > 3 ? '等' : '') + ' 存在相同引文，需核对原始出处' : '') +
     (shared.length ? ' · 多个视角共用 ' + shared.join('、') + '，不重复计为独立证据' : '')
   );
 }
