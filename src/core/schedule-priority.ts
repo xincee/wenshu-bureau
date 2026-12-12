@@ -22,3 +22,10 @@ export function reviewPriority(late:boolean,decision:ReviewSignal) {
     reasons.late+' · '+reasons[decision]:reasons[primary];
   return {reason,rank:order.indexOf(primary)*order.length+order.indexOf(decision)};
 }
+
+export type LimitSignal='over'|'within'|'unknown';
+export function budgetPriority(signals:LimitSignal[]) {
+  if (signals.includes('over')) return {rank:reviewPriority(true,'decided').rank,reason:'预算超过上限'};
+  if (signals.includes('unknown')) return {rank:reviewPriority(false,'unknown').rank,reason:'预算上限需核对'};
+  return {rank:reviewPriority(false,'open').rank,reason:'预算金额不一致'};
+}

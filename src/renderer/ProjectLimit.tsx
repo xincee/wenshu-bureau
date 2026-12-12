@@ -5,8 +5,8 @@ import {api} from './api';
 
 import {planStatus,deadlineStatus,validDeadline,type DateChange} from '../core/date-change';
 
-type Props={onLate?:(late:boolean|'unknown')=>void;projectId:number;scope:string} & ({change:MetricChange|BudgetPlan;date?:never}|{date:DateChange|string;change?:never});
-export function ProjectLimit({onLate,projectId,scope,change,date}:Props) {
+type Props={onLimit?:(late:boolean|'unknown')=>void;projectId:number;scope:string} & ({change:MetricChange|BudgetPlan;date?:never}|{date:DateChange|string;change?:never});
+export function ProjectLimit({onLimit,projectId,scope,change,date}:Props) {
   const request=date?api.projectDeadlineLimit:api.projectBudgetLimit;
   const title=date?'最晚日期':'预算上限';
   const [rule,setRule]=useState<{limit:string|null;editable:boolean}>();
@@ -22,9 +22,10 @@ export function ProjectLimit({onLate,projectId,scope,change,date}:Props) {
       .catch(()=>{if(active)setError('无法读取提醒，请重新打开报告。');});
     return ()=>{active=false;};
   },[projectId,scope,request]);
-  const late=typeof date==='string' && !!rule?.limit && !!planStatus(date,rule.limit)?.over;
-  const notifyLate=React.useEffectEvent(()=>onLate?.(rule?late:'unknown'));
-  useEffect(()=>{if(rule || error) notifyLate();},[rule,error,late]);
+  const over=!!rule?.limit && (typeof date==='string' ? !!planStatus(date,rule.limit)?.over :
+    !!change && 'amount' in change && !!planBudgetStatus(change,rule.limit)?.over);
+  const notifyLimit=React.useEffectEvent(()=>onLimit?.(rule?over:'unknown'));
+  useEffect(()=>{if(rule || error) notifyLimit();},[rule,error,over]);
   const budget=change && ('amount' in change ? change : change.budget);
   if (!rule || (!date && !budget)) return error ? <p role="alert">{error}</p> : null;
   const {subject,unit}=budget ?? {subject:'',unit:''};

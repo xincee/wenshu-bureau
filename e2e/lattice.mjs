@@ -658,7 +658,7 @@ try {
     const panel=page.getByTestId('schedule-conflicts');
     const budgets90=page.getByTestId('budget-conflicts');
     const issues=panel.locator('.lg-conflict-group').filter({hasText:'甲交付日'});
-    const order=panel.getByRole('navigation',{name:'建议复核顺序'});
+    const order=page.getByRole('navigation',{name:'建议复核顺序'});
     const boxes=page.locator('.lattice article input[type=checkbox]');
     await boxes.first().check();
     assert.equal(await issues.count(),0);
@@ -673,6 +673,15 @@ try {
     }
     await limits91.last().getByText('预算超出上限 2500.25元').waitFor({timeout:4000});
     assert(!await limits91.first().getByRole('status').count());
+    assert.equal(await order.getByRole('button').count(),3);
+    const budgetShortcut=order.getByRole('button',{name:/甲采购预算 · 预算超过上限/});
+    await budgetShortcut.waitFor({timeout:4000});
+    if(ordinaryMode) assert.match(await order.getByRole('button').first().innerText(),/甲采购预算/);
+    await budgets90.locator('summary').click();
+    assert(!await limits91.last().isVisible());
+    await budgetShortcut.click();
+    assert(await budgets90.locator('.lg-conflict-group').evaluate(el=>document.activeElement===el));
+    assert(await limits91.last().isVisible());
     assert(await budgets90.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await budgets90.getByRole('button',{name:/预算来源 S1/}).click();
     assert(await boxes.first().evaluate(el=>document.activeElement===el));
@@ -705,6 +714,7 @@ try {
     assert(await boxes.last().evaluate(el=>document.activeElement===el));
     await boxes.last().uncheck();
     assert.equal(await budgets90.count(),0);
+    assert.equal(await order.count(),0);
     assert.equal(await issues.count(),0);
     await boxes.last().check();
     await page.getByRole('button',{name:ordinaryMode?/普通分析/:/思维格栅交叉分析/}).click();
@@ -715,6 +725,8 @@ try {
     assert.match(await decision.innerText(),ordinaryMode?/暂用 S2/:/文件已更新，请重新复核。上次选择 S2/);
     if (!ordinaryMode) {
       await order.getByRole('button').first().filter({hasText:'对照文件已改期'}).waitFor({timeout:4000});
+      assert.match(await order.getByRole('button').nth(1).innerText(),/甲采购预算 · 预算超过上限/);
+      assert(await order.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       if(process.env.ORDER_CAPTURE) await order.screenshot({path:process.env.ORDER_CAPTURE});
     }
     await limits91.last().getByText('预算超出上限 2500.25元').waitFor({timeout:4000});
@@ -723,6 +735,8 @@ try {
       await limits91.last().getByText('修改预算上限').click();
       await limits91.last().getByText('移除上限').click();
       await limits91.last().getByText('设置预算上限').waitFor({timeout:4000});
+      await order.getByRole('button').last().filter({hasText:'甲采购预算 · 预算金额不一致'}).waitFor({timeout:4000});
+      assert.equal(await budgetShortcut.count(),0);
     }
     const budgetOrigin=budgets90.getByRole('button',{name:/预算来源 S2/});
     await budgetOrigin.click();

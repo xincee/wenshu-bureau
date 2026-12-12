@@ -17,3 +17,13 @@ it('按选用文件的身份区分变动和依据不足',()=>{
   expect(reviewSignal({...state,dates:{1:'same'}})).toBe('same');
   expect(reviewSignal({...state,dates:{},record:null})).toBe('open');
 });
+
+import {budgetPriority} from '../src/core/schedule-priority';
+it('两类自定义阈值均先于一般分歧，越线且改期排在单纯超限之前',()=>{
+  const over=budgetPriority(['within','over']);
+  expect(over.reason).toBe('预算超过上限');
+  expect(over.rank).toBeLessThan(reviewPriority(false,'selected').rank);
+  expect(reviewPriority(true,'other').rank).toBeLessThan(over.rank);
+  expect(budgetPriority(['unknown','over'])).toEqual(over);
+  expect(budgetPriority(['unknown']).rank).toBeLessThan(budgetPriority(['within']).rank);
+});
