@@ -466,6 +466,18 @@ try {
   if (process.env.TRACE_LINK_CAPTURE) {
     await page.screenshot({path:process.env.TRACE_LINK_CAPTURE});
   }
+  const supportQuote = page.getByRole('button',{name:'支持引文 · S1'});
+  await supportQuote.press('Enter');
+  assert.match(await page.locator('[data-quote-warning]').innerText(), /2 处匹配/);
+  assert.equal(await page.locator('.lg-metric-hit').count(), 0);
+  await page.getByRole('button',{name:'返回看板判断'}).click();
+  assert(await supportQuote.evaluate(el => el === document.activeElement));
+  const counterQuote = page.getByRole('button',{name:'反向引文 · S2'});
+  await counterQuote.press('Enter');
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), '报告延期四天');
+  await page.keyboard.press('Escape');
+  assert(await counterQuote.evaluate(el => el === document.activeElement));
+  assert.equal(await traceButtons.first().getAttribute('aria-pressed'), 'true');
   await traceButtons.nth(1).press('Space');
   assert.match(await traceStatus.innerText(), /支持 1 · 反向 0 · 未引用 1/);
   assert.equal(await page.locator('[data-item="n0"].dimmed').count(), 1);

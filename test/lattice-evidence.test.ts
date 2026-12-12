@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { citedDates, evidenceGrid, timelineGroups, citationContexts, reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
+import { findingQuotes, citedDates, evidenceGrid, timelineGroups, citationContexts, reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
 import { verifyRows } from '../src/core/lattice-service';
 import { lenses, type Material } from '../src/core/lattice';
 const sources: Material[] = [
@@ -168,4 +168,14 @@ it('uses unique supporting and counter quotes, separates undated years and ignor
 });
 it.each(['未延期','是否取消','拟取消','计划取消','可能推迟','并非已交付','取消后已完成'])('does not assert ambiguous event status %s', phrase => {
   expect(datedSources([{ ...sources[1], text:'2027-01-04' + phrase }])[0].kind).toBe('待辨别');
+});
+
+it('同源正反引文分别定位，重复、否定和失效引文不猜位置', () => {
+  const source = {...sources[1], text:'📁检测通过。检测\n通过。报告延期四天。未批准上线计划。'};
+  const cite = (quote:string) => ({ref:source.id,quote});
+  const choices = findingQuotes({citations:['检测通过','报告延期四天','报告延期四天','批准上线计划','不存在的句子'].map(cite),
+    counterCitations:[cite('报告延期四天')]}, source);
+  expect(choices.map(q => q.location?.start)).toEqual([undefined,source.text.indexOf('报告'),undefined,undefined,source.text.indexOf('报告')]);
+  expect(choices[0].reason).toContain('2 处');
+  expect(choices[4].direction).toBe('反向');
 });

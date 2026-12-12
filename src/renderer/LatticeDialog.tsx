@@ -29,7 +29,7 @@ export function LatticeDialog({
 }: {
   projectId: number;
   preserveLayout?: boolean;
-  history?: { report: Report; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
+  history?: { report: Report; citation?: import('../core/lattice-evidence').FindingQuote; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
@@ -139,8 +139,9 @@ export function LatticeDialog({
       const source = sourceEls.current.get(history.ref);
       if (source instanceof HTMLDetailsElement) {
         source.open = true;
-        source.querySelector('summary')?.focus({ preventScroll: true });
-        source.scrollIntoView({ block: 'center' });
+        const anchor = source.querySelector<HTMLElement>('.lg-metric-hit, [data-quote-warning]') ?? source.querySelector('summary');
+        anchor?.focus({ preventScroll: true });
+        anchor?.scrollIntoView({ block: 'center' });
       }
     }
   }, [report]);
@@ -477,8 +478,9 @@ export function LatticeDialog({
           <h4>本次资料 · {report.sources.length}</h4>
           {report.sources.map((s, i) => {
             const back = sourceReturn?.id === s.id ? sourceReturn : undefined;
-            const hit = back?.location;
-            const returnButton = back && <button className="lg-link lg-back" type="button"
+            const direct = !sourceReturn && history?.citation?.ref === s.id ? history.citation : undefined;
+            const hit = back?.location ?? direct?.location;
+            const returnButton = direct ? <button className="lg-link lg-back" type="button" onClick={onClose}>返回看板判断</button> : back && <button className="lg-link lg-back" type="button"
               onClick={() => restore(back.trigger)}>返回引用处</button>;
             return (
             <details
@@ -492,12 +494,14 @@ export function LatticeDialog({
                 {s.id} · {usage?.[i] && <>{usage[i]} · </>}{s.layer === '选中' ? '起始卡片' : s.layer}{s.fileScope && ` · ${coverageLabel(s)}`}　{s.text.slice(0, 48)}
               </summary>
               {history?.stale && <p className="lg-warning" data-testid="snapshot-caution">历史片段 · 来源资料需复核，引用方向仅对应分析当时的内容。</p>}
+              {direct && <b>{direct.direction}引文 · {s.id}</b>}
+              {direct?.reason && <p className="lg-warning" tabIndex={-1} data-quote-warning>{direct.reason}，请手动核对“{direct.quote}”。</p>}
               {!hit && returnButton}
               <p>{hit ? <>
                 {s.text.slice(0, hit.start)}<mark tabIndex={-1} ref={metricMark} className="lg-metric-hit"
                   aria-label={s.id + ' 原文定位 ' + hit.text}>{hit.text}</mark>{s.text.slice(hit.start + hit.text.length)}
               </> : s.text}</p>
-              {hit && <div className="lg-metric-return">{history?.stale && <b>历史数值 · 需复核</b>}{returnButton}</div>}
+              {hit && <div className="lg-metric-return">{history?.stale && <b>{direct ? '历史引文' : '历史数值'} · 需复核</b>}{returnButton}</div>}
               {s.card && (
                 <button className="btn btn-sm" onClick={() => onLocate(s.card!)}>
                   关闭预览并定位原卡

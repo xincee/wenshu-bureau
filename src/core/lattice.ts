@@ -1,5 +1,5 @@
 import { reviewedSummary, usableJudgment } from './lattice-coverage';
-import { reviewFinding, citationOverview, verifyCitations, type Citation } from './lattice-evidence';
+import { findingQuotes, reviewFinding, citationOverview, verifyCitations, type Citation } from './lattice-evidence';
 import { MAX_ITEMS, frameOf, placeCards, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
 
 export interface LensProof {
@@ -313,6 +313,7 @@ export function findingLinks(target: BoardItem, edges: BoardEdge[], model: strin
   const rows = report.rows.filter(row => row.model === model);
   if (rows.length !== 1) return;
   const scoped = { ...report, rows };
+  const quotes = new Map<string, ReturnType<typeof findingQuotes>>();
   const links = new Map<string, ReturnType<typeof sourceUsage> & { ref: string }>();
   const cards = new Set([target.id]);
   const badges = new Map<string, string>();
@@ -322,6 +323,7 @@ export function findingLinks(target: BoardItem, edges: BoardEdge[], model: strin
     const source = linkSource(edge, target, report);
     if (!source) continue;
     const usage = sourceUsage(scoped, source);
+    if (!quotes.has(source.id)) quotes.set(source.id, findingQuotes(rows[0], source));
     links.set(edge.id, { ref: source.id, ...usage });
     badges.set(edge.from, source.id + ' · ' + usage.label);
     if (usage.invalid) { invalid.add(source.id); continue; }
@@ -330,7 +332,7 @@ export function findingLinks(target: BoardItem, edges: BoardEdge[], model: strin
     if (usage.support || usage.counter) cards.add(edge.from);
     else unused.add(source.id);
   }
-  return { target: target.id, model, links, cards, badges, invalid: invalid.size, support: support.size, counter: counter.size, unused: unused.size };
+  return { report, quotes: [...quotes.values()].flat(), target: target.id, model, links, cards, badges, invalid: invalid.size, support: support.size, counter: counter.size, unused: unused.size };
 }
 
 export function addReport(board: Snap, report: Report, newId: () => string): Snap {

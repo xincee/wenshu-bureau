@@ -276,7 +276,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [dropHot, setDropHot] = useState(false);
   const [showChecks, setShowChecks] = useState(false);
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
-  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;ref?:string;metric?:string;date?:string}|null>(null);
+  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;citation?:import('../core/lattice-evidence').FindingQuote;trigger?:HTMLButtonElement;ref?:string;metric?:string;date?:string}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const layoutKey = 'lattice-auto-' + projectId;
   const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
@@ -1751,6 +1751,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             当前判断 · {traced.links.size ? `支持 ${traced.support} · 反向 ${traced.counter} · 未引用 ${traced.unused}` : '没有可追溯的来源线'}
             {traced.invalid > 0 && ` · 需复核 ${traced.invalid}`}
           </span>
+          {traced.quotes.map((q, i, all) => {
+            const group = all.filter(other => other.ref === q.ref && other.direction === q.direction);
+            return <button key={i} type="button" className="btn btn-sm" title={q.quote}
+              onClick={e => setHistoryGrid({source:traced.target, report:traced.report, ref:q.ref, citation:q, trigger:e.currentTarget})}>
+              {q.direction}引文 · {q.ref}{group.length > 1 && ' (' + (group.indexOf(q)+1) + ')'}
+            </button>;
+          })}
           <button type="button" className="btn btn-sm" onClick={() => setTrace(undefined)}>退出追溯</button>
         </> : availableEdges.length > 0 && <>
         <span className="pb-sep" />
@@ -2269,7 +2276,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           setSel(new Set(created.map((item) => item.id)));
           if (created.length) centerOn(created[0]);
         }}
-        onClose={()=>setHistoryGrid(null)} onApply={()=>{}}
+        onClose={()=>{setHistoryGrid(null); historyGrid.trigger?.focus({preventScroll:true});}} onApply={()=>{}}
         onLocate={id => locateInput(id, historyGrid.source)}/>}
       {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds} preserveLayout={layoutMode === 'off'}
         onClose={()=>{setGridIds(null); analysisTrigger.current?.focus();}}

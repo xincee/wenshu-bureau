@@ -226,3 +226,24 @@ export function evidenceGrid(rows: Finding[], sources: Material[]) {
     unsupported: rows.filter((_, i) => !materials.some((m) => m.cells[i].support.length)).map((r) => r.model),
   };
 }
+
+export function findingQuotes(row: Pick<Finding, "citations" | "counterCitations">, source: Material) {
+  const choices = (list: Citation[], direction: string) => {
+    const seen = new Set<string>();
+    return list.flatMap(c => {
+      if (c.ref !== source.id) return [];
+      const quote = verifyCitations(c.ref, c.quote, [source]).citations[0]?.quote;
+      const key = citationKey(quote ?? c.quote);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      const matches = quote ? citationContexts(source.text, quote).length : 0;
+      const start = quote ? source.text.indexOf(quote) : -1;
+      const reason = !quote ? '引文未通过复核' : matches > 1 ? '原文有 ' + matches + ' 处匹配' :
+        start < 0 ? '原文换行或空格不同' : '';
+      return [{ ref: source.id, direction, quote: quote ?? c.quote, reason,
+        location: quote && !reason ? { start, text: quote } : undefined }];
+    });
+  };
+  return [...choices(row.citations, '支持'), ...choices(row.counterCitations ?? [], '反向')];
+}
+export type FindingQuote = ReturnType<typeof findingQuotes>[number];
