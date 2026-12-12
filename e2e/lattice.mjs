@@ -857,6 +857,51 @@ try {
     include:['S1'], confirmed:['S1'], mode:'ordinary', grant:true }, config, async () =>
       JSON.stringify({ summary:'交付后已签署补充协议，验收年份待核对', rows:mixedQuotes.map((quote, i) =>
         ({category:i < 5 ? '数据' : '时间', judgment:quote, quote, ref:'S1'})) }));
+  const baseMixed = core.getBoard(db, id);
+  const many = structuredClone(mixed.report);
+  const asCitation = quote => ({ref:'S1', quote});
+  many.rows[0].citations = mixedQuotes.slice(0,5).map(asCitation);
+  many.rows[0].counterCitations = mixedQuotes.slice(5).map(asCitation);
+  core.saveBoard(db, id, core.addReport(baseMixed, many, () => 'many-link'));
+  await page.setViewportSize({width:420,height:760});
+  await page.reload();
+  await mini.waitFor();
+  await page.getByTestId('board-fit').click();
+  await traceButtons.first().press('Enter');
+  await traceStatus.waitFor();
+  const toolbarSize = () => page.getByTestId('board-toolbar').evaluate(el => [el.clientHeight,el.scrollHeight,el.clientWidth,el.scrollWidth]);
+  const [height, contentHeight, width, contentWidth] = await toolbarSize();
+  console.log('many quotes',height, contentHeight, width, contentWidth);
+  assert(contentHeight <= height + 1 && contentWidth <= width + 1);
+  const camera = () => page.locator('.pb-world').evaluate(el => el.style.transform);
+  const quotePicker = page.getByRole('button',{name:'查看 11 条引文'});
+  const list = page.locator('.pb-quote-list');
+  for (const size of [420,1320]) {
+    await page.setViewportSize({width:size,height:760});
+    await page.getByTestId('board-fit').click();
+    const before = await camera();
+    await quotePicker.press('Enter');
+    assert.equal(await list.locator('section button:focus').innerText(),mixedQuotes[0]);
+    assert.deepEqual(await list.locator('h4').allTextContents(),['S1 · 支持引文（5）','S1 · 反向引文（6）']);
+    assert(await list.locator('.modal-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    const choice = list.getByRole('button',{name:/补充协议/});
+    await choice.press('Enter');
+    assert.equal(await page.locator('.lg-metric-hit:focus').innerText(),mixedQuotes.at(-1));
+    await page.getByRole('button',{name:'返回引文列表'}).click();
+    assert(await choice.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    assert(await quotePicker.evaluate(el => el === document.activeElement));
+    assert.equal(await camera(),before);
+  }
+  await quotePicker.click();
+  await list.locator('section button').first().click();
+  await page.getByRole('button',{name:'关闭预览并定位原卡'}).click();
+  await list.waitFor({state:'hidden'});
+  assert.equal(await page.locator('.modal-mask').count(),0);
+  await page.keyboard.press('Escape');
+  await traceStatus.waitFor({state:'hidden'});
+  await page.setViewportSize({width:1320,height:860});
+  core.saveBoard(db, id, baseMixed);
   core.saveBoard(db, id, core.addReport(core.getBoard(db, id), mixed.report, () => 'mixed-link'));
   await page.reload();
   await mini.waitFor();

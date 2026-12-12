@@ -29,7 +29,7 @@ export function LatticeDialog({
 }: {
   projectId: number;
   preserveLayout?: boolean;
-  history?: { report: Report; citation?: import('../core/lattice-evidence').FindingQuote; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
+  history?: { report: Report; citation?: import('../core/lattice-evidence').FindingQuote; fromList?: boolean; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
@@ -480,7 +480,7 @@ export function LatticeDialog({
             const back = sourceReturn?.id === s.id ? sourceReturn : undefined;
             const direct = !sourceReturn && history?.citation?.ref === s.id ? history.citation : undefined;
             const hit = back?.location ?? direct?.location;
-            const returnButton = direct ? <button className="lg-link lg-back" type="button" onClick={onClose}>返回看板判断</button> : back && <button className="lg-link lg-back" type="button"
+            const returnButton = direct ? <button className="lg-link lg-back" type="button" onClick={onClose}>{history?.fromList ? '返回引文列表' : '返回看板判断'}</button> : back && <button className="lg-link lg-back" type="button"
               onClick={() => restore(back.trigger)}>返回引用处</button>;
             return (
             <details

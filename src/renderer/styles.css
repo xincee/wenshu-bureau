@@ -1349,3 +1349,13 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-edge[data-direction] .pb-edge-line {stroke-width:3}
 .pb-trace-badge {position:absolute; bottom:calc(100% + 4px); left:4px; font-size:12px; font-weight:600; border-radius:6px; border:1px solid var(--line); background:var(--panel); color:var(--text); white-space:nowrap; pointer-events:none; padding:2px 7px; z-index:4}
 .pb-edge[data-direction] .pb-edge-label {padding-inline:5px}
+
+.pb-quote-list .modal-body {overflow-wrap:anywhere; line-height:1.6}
+.pb-quote-list h4 {margin:16px 0 4px; color:var(--text); font-size:13px}
+.pb-quote-list section button {
+  display:block; width:100%; padding:9px 10px; text-align:left; font:inherit; color:inherit;
+  border:0; border-bottom:1px solid var(--line); background:transparent; cursor:pointer; white-space:normal;
+}
+.pb-quote-list section button:is(:hover,:focus-visible) {background:var(--primary-soft); border-radius:6px}
+.pb-quote-list section button:focus-visible {outline:2px solid var(--primary)}
+.pb-quote-list small {display:block; color:var(--warn)}

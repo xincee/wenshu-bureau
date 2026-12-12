@@ -1,4 +1,4 @@
-import { citedDates } from '../core/lattice-evidence';
+import { citedDates, type FindingQuote } from '../core/lattice-evidence';
 import { quotedMetrics } from '../core/analysis-metrics';
 import { ExportModal } from './ExportModal';
 import { FileLabel } from './FileLabel';
@@ -227,6 +227,31 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
 
 // ================================================================================================ canvas
 
+function QuoteList({ quotes, judgment, onPick, onClose }: {
+  quotes: FindingQuote[];
+  judgment: string;
+  onPick: (quote: FindingQuote, trigger: HTMLButtonElement) => void;
+  onClose: () => void;
+}) {
+  const groups = new Map<string, FindingQuote[]>();
+  for (const quote of quotes) {
+    const key = quote.ref + ' · ' + quote.direction + '引文';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(quote);
+  }
+  return <Modal title="查看引文" width={560} className="pb-quote-list" onClose={onClose}>
+    <strong>{judgment}</strong>
+    {Array.from(groups, ([label, rows], groupIndex) =>
+      <section key={label} aria-label={label}>
+        <h4>{label}（{rows.length}）</h4>
+        {rows.map((q, i) => <button type="button" key={i} autoFocus={!groupIndex && !i}
+          onClick={e => onPick(q, e.currentTarget)}>
+          {q.quote}{q.reason && <small>{q.reason}，需核对</small>}
+        </button>)}
+      </section>)}
+  </Modal>;
+}
+
 function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, onSelect, onOpenProject, onChanged, apiRef, highlightItem, kb }: {
   projectId: number; state: AppState; dataVersion: number; onSelect: (id: number) => void; onChanged: () => void;
   skin: BoardSkin; archived: boolean; closed: boolean; onOpenProject: (id: number) => void;
@@ -276,7 +301,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [dropHot, setDropHot] = useState(false);
   const [showChecks, setShowChecks] = useState(false);
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
-  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;citation?:import('../core/lattice-evidence').FindingQuote;trigger?:HTMLButtonElement;ref?:string;metric?:string;date?:string}|null>(null);
+  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;citation?:FindingQuote;fromList?:boolean;trigger?:HTMLButtonElement;ref?:string;metric?:string;date?:string}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const layoutKey = 'lattice-auto-' + projectId;
   const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
@@ -1277,6 +1302,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     const item = byId.get(from);
     if (!item) return toast('原卡已移除，仍可查看历史片段','info');
     setHistoryGrid(null);
+    setQuoteTrigger(undefined);
     setReturnLink({ from, to });
     setSelEdge(null);
     setSel(new Set([from]));
@@ -1303,6 +1329,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     return findingLinks(target, board.edges, trace.model);
   }, [trace, staleById, items, board.edges, editing, pendingResynthId]);
   useEffect(() => { if (trace && !traced) setTrace(undefined); }, [trace, traced]);
+  const [quoteTrigger, setQuoteTrigger] = useState<HTMLButtonElement>();
+  const groupedQuotes = traced && (traced.quotes.length > 2 || (traced.quotes.length === 2 &&
+    traced.quotes[0].ref === traced.quotes[1].ref && traced.quotes[0].direction === traced.quotes[1].direction));
+  useEffect(() => { if (!groupedQuotes) setQuoteTrigger(undefined); }, [groupedQuotes]);
+  const openQuote = (citation: FindingQuote, trigger: HTMLButtonElement) => {
+    if (traced) setHistoryGrid({source:traced.target, report:traced.report, ref:citation.ref, citation, fromList:!!quoteTrigger, trigger});
+  };
   const usage = useMemo(() => {
     const original = edge && analysisLink(edge, linkTarget);
     const scoped = edge && traced?.links.get(edge.id);
@@ -1751,13 +1784,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             当前判断 · {traced.links.size ? `支持 ${traced.support} · 反向 ${traced.counter} · 未引用 ${traced.unused}` : '没有可追溯的来源线'}
             {traced.invalid > 0 && ` · 需复核 ${traced.invalid}`}
           </span>
-          {traced.quotes.map((q, i, all) => {
-            const group = all.filter(other => other.ref === q.ref && other.direction === q.direction);
-            return <button key={i} type="button" className="btn btn-sm" title={q.quote}
-              onClick={e => setHistoryGrid({source:traced.target, report:traced.report, ref:q.ref, citation:q, trigger:e.currentTarget})}>
-              {q.direction}引文 · {q.ref}{group.length > 1 && ' (' + (group.indexOf(q)+1) + ')'}
-            </button>;
-          })}
+          {groupedQuotes ? <button className="btn btn-sm" type="button" aria-haspopup="dialog"
+            onClick={e => setQuoteTrigger(e.currentTarget)}>查看 {traced.quotes.length} 条引文</button>
+            : traced.quotes.map(q => <button key={q.ref + q.direction} type="button" className="btn btn-sm"
+              title={q.quote} onClick={e => openQuote(q, e.currentTarget)}>{q.direction}引文 · {q.ref}</button>)}
           <button type="button" className="btn btn-sm" onClick={() => setTrace(undefined)}>退出追溯</button>
         </> : availableEdges.length > 0 && <>
         <span className="pb-sep" />
@@ -2266,6 +2296,12 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           setSel(new Set([id]));
           centerOn(item);
         }} />}
+      {quoteTrigger && groupedQuotes && traced && <QuoteList quotes={traced.quotes}
+        judgment={traced.report.rows.find(row => row.model === traced.model)!.judgment}
+        onPick={openQuote} onClose={() => {
+          setQuoteTrigger(undefined);
+          quoteTrigger.focus({preventScroll:true});
+        }} />}
       {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={{ ...historyGrid, stale: !!staleById.get(historyGrid.source), warnings: kbWarnings.get(historyGrid.source) }}
         tasks={checkTasks(board, historyGrid.source, historyGrid.report)}
         onCreateTasks={readOnly || archived ? undefined : (ids) => {
@@ -2273,6 +2309,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           commit(next);
           const created = boardRef.current.items.filter((item) => ids.includes(item.id));
           setHistoryGrid(null);
+          setQuoteTrigger(undefined);
           setSel(new Set(created.map((item) => item.id)));
           if (created.length) centerOn(created[0]);
         }}
