@@ -2,10 +2,10 @@ import { expect, it } from 'vitest';
 import { metricOverview } from '../src/core/analysis-metrics';
 import type { Report } from '../src/core/lattice';
 
-function analyze(text: string, quotes = [text], truncated = false) {
+function analyze(text: string, quotes = [text], truncated = false, fileScope?:Report['sources'][number]['fileScope']) {
   return metricOverview({
     key: '', summary: '', question: '', disagreement: '', sourceHash: '', models: [],
-    sources: [{ id: 'S1', text, truncated, layer: '选中', sensitive: false }],
+    sources: [{ id: 'S1', text, truncated, fileScope, layer: '选中', sensitive: false }],
     rows: quotes.map(quote => ({ model:'a', judgment:'', check:'', counter:'', evidence:'原文匹配',
       citations: [{ ref: 'S1', quote }] })),
   } satisfies Report);
@@ -46,4 +46,21 @@ it('anchors the exact occurrence in the snapshot, preserving original spacing an
   expect(charts[0][1][1].location).toEqual({ start:text.lastIndexOf('80 元'), text:'80 元' });
   expect(analyze(text, ['报价80 元']).notes[0].location).toBeUndefined();
   expect(analyze('甲报价20元和乙报价10元').notes[0].location).toBeUndefined();
+});
+
+it('removes only the file wrapper from captions and retains the exact source location', () => {
+  const text = '[文件卡] 示例.txt\n类别:项目\n正文摘要：甲含税预算15.50 万元（已确认）。乙含税预算20万元';
+  const [a,b] = analyze(text,undefined,false,'indexed').charts[0][1];
+  expect(a.caption).toEqual({before:'甲含税预算',amount:'15.50 万元',after:'（已确认）'});
+  expect(b.caption.before).toBe('乙含税预算');
+  expect(a.quote).toContain('正文摘要：');
+  expect(a.location).toEqual({start:text.indexOf('15.50'),text:'15.50 万元'});
+  expect(a.value).toBe(15.5);
+});
+
+it('preserves authored prefixes and percentage typography', () => {
+  const text = '正文摘要：甲完成率88.50％。乙完成率90%';
+  expect(analyze(text).charts[0][1][0].caption).toEqual({before:'正文摘要：甲完成率',amount:'88.50％',after:''});
+  const file = '[文件卡] 项目.txt\n正文摘要：'+text;
+  expect(analyze(file,undefined,false,'indexed').charts[0][1][0].caption.before).toBe('正文摘要：甲完成率');
 });

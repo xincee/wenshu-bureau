@@ -1,7 +1,8 @@
 import type { Report } from './lattice';
 
 export type MetricLocation = { start: number; text: string };
-type Point = { location: MetricLocation; indices: number[]; ref: string; label: string; value: number; quote: string };
+export type MetricCaption = { before:string; amount:string; after:string };
+type Point = { caption:MetricCaption; location: MetricLocation; indices: number[]; ref: string; label: string; value: number; quote: string };
 type Note = { location?: MetricLocation; ref: string; quote: string; reason: string };
 
 const metric = /(销售额|营收|销量|利润|成本|预算|报价|单价|库存|交付量|完成率|增长率|毛利率)\s*(?:为|是|[:：])?\s*(\d+(?:\.\d+)?)\s*(万元|亿元|元|件|台|吨|箱|%|％)/gu;
@@ -25,6 +26,17 @@ function context(text: string, start: number, end: number) {
     : /\d+\s*(?:至|到|[~～—–－-])\s*\d+|同比|环比|折合|折算|换算/u.test(quote) ? '统计口径需核对'
     : '';
   return { quote, scope, reason };
+}
+
+// Only omit the file-card wrapper on the first body line. Never edit the cited
+// clause or infer an offset by searching for a potentially repeated amount.
+function metricCaption(source:Report['sources'][number], location:MetricLocation, quote:string):MetricCaption {
+  const lead = source.text.slice(0,location.start).split(boundary).pop()!.trimStart();
+  const start = location.start - lead.length;
+  const header = source.text.slice(0,start);
+  const wrapped = source.fileScope && /^\[文件卡\] [^\n]+\n(?:(?:类别|标签|备注):[^\n]*\n)?$/u.test(header);
+  const before = wrapped ? lead.replace(/^正文摘要：/u,'') : lead;
+  return { before, amount:location.text, after:quote.slice(lead.length+location.text.length) };
 }
 
 export function metricOverview(report: Report) {
@@ -66,7 +78,7 @@ export function metricOverview(report: Report) {
         if (previous) {
           if (!previous.indices.includes(index)) previous.indices.push(index);
         } else {
-          group.set(id, { location, indices: [index], ref, label: m[2] + m[3], value: Number(m[2]), quote: ctx.quote });
+          group.set(id, { caption:metricCaption(source,location,ctx.quote), location, indices: [index], ref, label: m[2] + m[3], value: Number(m[2]), quote: ctx.quote });
         }
         groups.set(key, group);
       }

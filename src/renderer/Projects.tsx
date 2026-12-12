@@ -2920,17 +2920,19 @@ function BoardItemView({
                       显示第 {from + 1}–{from + 4} {timeline ? '条' : '项'}
                       {timeline && insight.events.slice(from + 4).some(e => !e.year) && ' · 展开可看年份未明的记录'}
                     </small>}
-                    {points ? points.slice(0, limit).map((point, i) => (
+                    {points ? points.slice(0, limit).map((point, i) => {
+                      const caption = point.caption.before + point.caption.amount + point.caption.after;
+                      return (
                       <span className="pb-visual-row" key={group + ':' + i}>
-                      <button type="button" className="pb-read" {...previewSource(point.ref,point.quote)} onMouseDown={stop} onDoubleClick={stop}
+                      <button type="button" className="pb-read" {...previewSource(point.ref,caption)} onMouseDown={stop} onDoubleClick={stop}
                         title={'查看原文数值 · ' + point.quote}
                         onClick={e => { e.stopPropagation(); onHistory(point.ref + ':' + point.location.start); }}>
-                        <span>{point.ref}</span><span>{point.quote}</span>
+                        <span>{point.ref}</span><span>{point.caption.before}<b className="metric-amount">{point.caption.amount}</b>{point.caption.after}</span>
                         <span aria-hidden="true"><i style={{ width: (max ? point.value / max * 100 : 0) + '%' }} /></span>
                       </button>
-                      {locateButton(point.ref,point.quote)}
+                      {locateButton(point.ref,caption)}
                       </span>
-                    )) : insight.events.slice(from, from + limit).map(event => (
+                    );}) : insight.events.slice(from, from + limit).map(event => (
                       <span className="pb-visual-row" key={event.ref + ':' + event.start} data-undated={!event.year}>
                       <button type="button" className="pb-read" {...previewSource(event.ref,event.clause || event.date)} data-undated={!event.year} onMouseDown={stop} onDoubleClick={stop}
                         title={event.context} onClick={e => {

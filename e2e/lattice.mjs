@@ -1456,14 +1456,15 @@ try {
     db.run("UPDATE files SET text_status='ok',name=?,path=? WHERE id=?",[name,path.join(dir,'区域'+fid,name),fid]);
   }
   const fileCards = core.addFilesToProject(db,id,[82,83]);
-  const budgets = {get:fid=>({text:fid===82?'甲预算15万元':'乙预算20万元'})};
+  const amounts = ['甲预算15万元','华东区域第二批采购项目乙预算20.50 万元','甲完成率88.6％','乙完成率90%'];
+  const budgets = {get:fid=>({text:amounts[fid-82]+'。'+amounts[fid-80]})};
   batchContent=budgets;
   const budgetQuery = {ids:fileCards.itemIds,question:''};
   const budgetPreview = core.previewLattice(db,budgets,id,budgetQuery,config);
   const budgetRun = await core.runLattice(db,budgets,id,{...budgetQuery,hash:budgetPreview.hash,
     include:['S1','S2'],confirmed:['S1','S2'],mode:'ordinary',grant:true},config, async () =>
-      JSON.stringify({summary:'预算金额有差异',rows:['甲预算15万元','乙预算20万元'].map((quote,i)=>
-        ({category:'数据',judgment:quote,quote,ref:'S'+(i+1)}))}));
+      JSON.stringify({summary:'预算金额有差异',rows:amounts.map((quote,i)=>
+        ({category:'数据',judgment:quote,quote,ref:'S'+(i%2+1)}))}));
   const remoteBoard = core.addReport(core.getBoard(db,id),budgetRun.report,()=>crypto.randomUUID());
   core.saveBoard(db,id,{...remoteBoard,items:remoteBoard.items.map(it=>({...it,x:it.fileId ? -4500-it.fileId*10 : 0,y:0})),
     viewport:{x:12,y:20,zoom:0.9}});
@@ -1482,7 +1483,30 @@ try {
   const compactHeight = await canvasTop();
   console.log('420px toolbar',await toolbarSize(),'canvas top',compactHeight);
   assert(compactHeight<=225);
+  const checkAmounts = async (area,expected) => {
+    const values = area.locator('.metric-amount');
+    assert.deepEqual(await values.allTextContents(),expected);
+    assert(await values.evaluateAll(nodes=>nodes.every(el=>{
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].map(r=>Math.round(r.y))).size===1;
+    })));
+    assert(await area.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.doesNotMatch(await area.innerText(),/正文摘要/);
+  };
+  await checkAmounts(mini,['15万元','20.50 万元']);
+  assert.match(await mini.innerText(),/华东区域第二批采购项目乙预算/);
+  assert.deepEqual(await ratios(),[15/20.5*100,100].map(n=>Number(n.toPrecision(6))));
   if (process.env.TOOLS_CAPTURE) await page.screenshot({path:process.env.TOOLS_CAPTURE});
+  await groupMenu.selectOption('完成率 · %');
+  await checkAmounts(mini,['88.6％','90%']);
+  await groupMenu.selectOption('预算 · 万元');
+  await miniBars.nth(1).press('Enter');
+  await focusedBar.waitFor();
+  await checkAmounts(map.getByTestId('metric-chart').first(),['15万元','20.50 万元']);
+  await focusedBar.press('Enter');
+  assert.equal(await page.locator('.lg-metric-hit:focus').textContent(),'20.50 万元');
+  await page.keyboard.press('Escape');
   await moreTools.press('Enter');
   assert.equal(await moreTools.getAttribute('aria-expanded'),'true');
   await page.keyboard.press('Tab');
