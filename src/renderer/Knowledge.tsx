@@ -83,7 +83,7 @@ export function Answer({ text, max, onCite, empty = '（还没有写回答）' }
       if (x.t === 'text') return x.bold ? <b key={i}>{x.s}</b> : <React.Fragment key={i}>{x.s}</React.Fragment>;
       const ok = x.n >= 1 && x.n <= max;
       return (
-        <button key={i} className={`kb-cite ${ok ? '' : 'bad'}`} disabled={!ok || !onCite} onClick={() => ok && onCite?.(x.n)} title={ok ? `看第 ${x.n} 个出处` : '没有这个编号的出处'} data-testid="kb-cite">
+        <button key={i} type="button" aria-label={ok ? `查看出处 ${x.n}` : `出处 ${x.n} 不存在`} className={`kb-cite ${ok ? '' : 'bad'}`} disabled={!ok || !onCite} onClick={() => ok && onCite?.(x.n)} title={ok ? `看第 ${x.n} 个出处` : '没有这个编号的出处'} data-testid="kb-cite">
           {x.n}
         </button>
       );
@@ -109,7 +109,7 @@ export function Answer({ text, max, onCite, empty = '（还没有写回答）' }
 
 function SourceCard({ s, n, flash, act, onUseLatest }: { s: KbSource; n: number; flash: boolean; act: KbActions; onUseLatest?: () => void }) {
   return (
-    <div className={`kb-src s-${s.state} ${flash ? 'flash' : ''}`} id={`kb-src-${s.id}`} data-testid="kb-source">
+    <div className={`kb-src s-${s.state} ${flash ? 'flash' : ''}`} tabIndex={-1} role="group" aria-label={`出处 ${n} · ${s.fileName}`} id={`kb-src-${s.id}`} data-testid="kb-source">
       <span className="kb-src-n">{n}</span>
       <div className="kb-src-main">
         <div className="kb-src-head">
@@ -330,7 +330,9 @@ export function EntryView({ e, act, onChanged, dataVersion = 0, aiReady = false 
     const s = e.sources[n - 1];
     if (!s) return;
     setFlash(s.id);
-    document.getElementById(`kb-src-${s.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const target = document.getElementById(`kb-src-${s.id}`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     setTimeout(() => setFlash((x) => (x === s.id ? null : x)), 1600);
   };
   const remove = async () => {

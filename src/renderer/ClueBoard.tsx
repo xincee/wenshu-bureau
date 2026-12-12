@@ -1,3 +1,4 @@
+import { FileLabel } from './FileLabel';
 import React, { memo } from 'react';
 import type { BoardEdge, BoardEvidence, BoardItem, KbCard } from '../core/projects';
 import type { FileRow } from '../core/store';
@@ -95,7 +96,7 @@ export function ClueEvidenceCard({ item, file, kb, number, children, evidence, s
         <span>{biText('证物', 'Evidence', locale)} {clueNumber(number)}</span>
         <span>{extract ? clueDocLabel(extract.docType) : tag}</span>
       </div>
-      <div className="clue-filename" data-testid={knowledge ? 'kbcard-question' : undefined}>{name}</div>
+      <div className="clue-filename" data-testid={knowledge ? 'kbcard-question' : undefined}>{knowledge ? name : <FileLabel name={name} />}</div>
       {children}
       {(cite || evidence || kb?.excerpt) && <blockquote className="clue-quote" title={cite?.snippet ?? evidence?.snippet ?? kb?.excerpt}>
         {extract ? extract.clues.slice(0, 2).map((fact) => fact.snippet).join('\n') : evidence?.snippet ?? kb?.excerpt}

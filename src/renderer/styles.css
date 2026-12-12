@@ -1124,14 +1124,16 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-matches p {font-size:13px}
 
 /* Chinese reading hierarchy for live and archived analyses */
-.lg-report {
-  container-type: inline-size;
-  --secondary-ink: color-mix(in srgb, var(--text) 76%, var(--panel));
+.lg-report {container-type: inline-size}
+.lg-report, .kb-answer {
   font-size: 15px;
   line-height: 1.75;
   line-break: strict;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
+}
+.lg-report {
+  --secondary-ink: color-mix(in srgb, var(--text) 76%, var(--panel));
 }
 .lg-report .lg-summary {padding: 0; background: transparent}
 .lg-report h3 {margin: 0 0 8px; font-size: 21px; line-height: 1.45; text-wrap: pretty}
@@ -1183,3 +1185,12 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-insight li::marker {color: var(--warn)}
 .pb-item[data-lattice] .pb-derived-body {overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: 16px}
 .pb-item[data-lattice] .pb-derived-body:focus-visible {outline: 2px solid var(--primary); outline-offset: -2px}
+
+.file-label {display: flex; min-width: 0; white-space: pre; font-variant-numeric: tabular-nums}
+.file-label > span {min-width: 0; overflow: hidden; text-overflow: ellipsis}
+.file-label > span:last-child {display: flex; flex: 0 0 auto; max-width: 80%}
+.file-label > span:last-child > span {overflow: hidden; text-overflow: ellipsis; min-width: 0}
+.file-label > span:only-child {max-width: 100%}
+.pb-drawer-row .pb-fname {font-size: 13px; line-height: 1.55}
+[data-testid="project-files"] .plan-table {table-layout: fixed; font-variant-numeric: tabular-nums}
+[data-testid="project-files"] .plan-table td {word-break: normal; overflow-wrap: anywhere; line-height: 1.6}

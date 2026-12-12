@@ -35,7 +35,7 @@
 .kb-item-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; align-items: center; }
 .kb-item-x { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .kb-detail { flex: 1; min-width: 0; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 16px; }
-.kb-q { font-size: 17px; line-height: 1.45; margin: 10px 0 2px; }
+.kb-q { overflow-wrap: anywhere; text-wrap: pretty; font-size: 19px; line-height: 1.45; margin: 10px 0 2px; }
 .kb-banner { margin: 10px 0; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-bg); color: var(--warn); border-left: 3px solid var(--warn); line-height: 1.7; }
 .kb-banner.slim { margin: 0 0 10px; padding: 6px 12px; flex: none; }
 .kb-banner.danger { background: color-mix(in srgb, var(--danger) 8%, var(--panel)); color: var(--danger); border-left-color: var(--danger); }
@@ -50,12 +50,12 @@
 .kb-diff-col pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; line-height: 1.55; max-height: 180px; overflow-y: auto; }
 .kb-reconcile-preview { margin-top: 10px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--info-border); background: var(--panel); color: var(--text); }
 .kb-reconcile-ans { margin-top: 6px; white-space: pre-wrap; font-size: 12.5px; line-height: 1.6; padding: 6px 8px; border-radius: 4px; background: var(--diff-add-row-bg); }
-.kb-answer { line-height: 1.8; font-size: 13.5px; margin: 10px 0 12px; }
-.kb-answer p { margin: 0 0 8px; white-space: pre-wrap; }
+.kb-answer { max-width: 48em; margin: 14px 0 18px; }
+.kb-answer p { text-wrap: pretty; margin: 0 0 12px; white-space: pre-wrap; }
 .kb-answer ul, .kb-answer ol { margin: 0 0 8px; padding-left: 22px; }
 .kb-answer li { margin: 2px 0; }
-.kb-answer-h { font-weight: 600; margin: 10px 0 4px; }
-.kb-cite { display: inline-block; min-width: 18px; padding: 0 4px; margin: 0 1px; border: 0; border-radius: 4px; background: var(--primary-soft); color: var(--primary); font-size: 11.5px; line-height: 17px; font-weight: 600; text-align: center; cursor: pointer; vertical-align: 1px; }
+.kb-answer-h { font-weight: 600; font-size: 17px; line-height: 1.5; margin: 18px 0 6px; }
+.kb-cite { display: inline-block; min-width: 22px; padding: 2px 5px; margin: 0 1px; border: 0; border-radius: 4px; background: var(--primary-soft); color: var(--primary); font-size: 11.5px; line-height: 17px; font-weight: 600; text-align: center; cursor: pointer; vertical-align: 1px; }
 .kb-cite:hover:not(:disabled) { background: var(--primary); color: var(--panel); }
 .kb-cite:disabled { cursor: default; }
 .kb-cite.bad { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
@@ -74,7 +74,7 @@
 .kb-src-path { color: var(--muted); font-size: 12px; word-break: break-all; margin-top: 2px; }
 .kb-src-state { color: var(--warn); font-size: 12px; margin-top: 3px; }
 .kb-src.s-missing .kb-src-state { color: var(--danger); }
-.kb-quote { margin: 6px 0 0; padding: 4px 10px; border-left: 3px solid var(--line); background: color-mix(in srgb, var(--muted) 7%, transparent); border-radius: 0 6px 6px 0; line-height: 1.65; white-space: pre-wrap; font-size: 12.5px; }
+.kb-quote { margin: 6px 0 0; padding: 4px 10px; border-left: 3px solid var(--line); background: color-mix(in srgb, var(--muted) 7%, transparent); border-radius: 0 6px 6px 0; line-height: 1.75; white-space: pre-wrap; font-size: 14px; max-width: 48em; overflow-wrap: anywhere; }
 .kb-foot { color: var(--muted); font-size: 12px; margin-top: 14px; border-top: 1px solid var(--line2); padding-top: 10px; }
 
 /* 问答 */
@@ -163,3 +163,5 @@
 .kb-boards { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 14px; font-size: 12.5px; color: var(--muted); }
 .review-kb { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .kb-peek .kb-detail { padding: 0; border: 0; box-shadow: none; max-height: none; overflow: visible; }
+
+.kb-cite:focus-visible, .kb-src:focus-visible {outline: 2px solid var(--primary); outline-offset: 2px}

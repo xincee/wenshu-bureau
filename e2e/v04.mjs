@@ -218,7 +218,8 @@ export async function runV04({ electron, require, appDir, runDir, check, shotsDi
 
     // ---- cite → jump to the source file in the library
     await page.getByTestId('kb-item').filter({ hasText: d0.question }).click();
-    await page.getByTestId('kb-cite').nth(1).click();
+    await page.getByTestId('kb-cite').nth(1).press('Enter');
+    check('键盘跳转后焦点落在对应出处', (await page.locator('.kb-src.flash:focus').count()) === 1);
     await page.waitForTimeout(400);
     check('回答里的 [n] 指向对应的出处', (await page.locator('.kb-src.flash').count()) === 1 && (await page.locator('.kb-src.flash').innerText()).includes('SABER'));
     await page.getByTestId('kb-source-open').first().click();

@@ -1,3 +1,4 @@
+import { FileLabel } from './FileLabel';
 import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
 import { reviewedSummary } from '../core/lattice-coverage';
@@ -2396,7 +2397,7 @@ function BoardItemView({
           {fstate === 'offline' && <span className="badge-off">离线</span>}
           {fstate === 'missing' && <span className="badge-off">找不到原文件</span>}
         </div>
-        <div className="pb-fname">{file?.name ?? it.fileName}</div>
+        <div className="pb-fname"><FileLabel name={file?.name ?? it.fileName} /></div>
         <div className="pb-fsub">
           {dangling ? <span className="warn-text">已移出文枢 · 原位置 {it.filePath}</span> : (
             <>
@@ -2532,7 +2533,7 @@ function LibraryDrawer({ state, onClose, onAdd, onSelect }: { state: AppState; o
           >
             <div className="pb-drawer-thumb"><Thumb f={f} hover={false} /></div>
             <div className="grow" style={{ minWidth: 0 }}>
-              <div className="pb-fname">{f.name}</div>
+              <div className="pb-fname"><FileLabel name={f.name} /></div>
               <div className="muted small">{f.category ?? '未分类'} · {fmtDate(f.mtime)}</div>
             </div>
           </div>
