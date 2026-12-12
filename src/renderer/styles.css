@@ -1311,4 +1311,12 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-mini-chart button span:last-child {height:7px; background:color-mix(in srgb,var(--primary) 12%,var(--panel)); border-radius:3px}
 .pb-mini-chart i {display:block; height:100%; border-radius:inherit; background:var(--primary)}
 .pb-mini-chart button:focus-visible,.pb-history:focus-visible,.am-value:focus {outline:2px solid var(--primary); outline-offset:1px}
-.pb-insight strong.pb-insight-lead {display:block; overflow:visible}
+.pb-brief {display:flex; gap:6px; align-items:flex-start; margin-top:4px}
+.pb-brief[data-lead="true"] {margin-top:0}
+.pb-brief[data-lead="true"] > span {font-size:16px; font-weight:700}
+.pb-brief > span {min-width:0; flex:1; white-space:pre-wrap}
+.pb-brief[data-open="false"] > span {display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.pb-brief button {flex:none; font-size:12px; padding-inline:2px}
+.pb-mini-chart > div {align-items:center}
+.pb-mini-chart select {font:inherit; font-weight:600; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:5px; padding:3px; max-width:100%; min-width:0; cursor:pointer}
+.pb-mini-chart select:focus-visible {outline:2px solid var(--primary); outline-offset:1px}

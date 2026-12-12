@@ -2277,6 +2277,28 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   );
 }
 
+function CardSummary({ text, lead }: { text: string; lead: boolean }) {
+  const body = useRef<HTMLSpanElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [long, setLong] = useState(false);
+  React.useLayoutEffect(() => {
+    const el = body.current!;
+    const measure = () => setLong(el.scrollHeight > parseFloat(getComputedStyle(el).lineHeight) * 2 + 2);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+  return <div className="pb-brief" data-lead={lead} data-open={expanded}>
+    <span ref={body}>{text}</span>
+    {long && <button type="button" className="pb-history" aria-expanded={expanded}
+      onMouseDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+      onClick={e => { e.stopPropagation(); setExpanded(!expanded); }}>
+      {expanded ? '收起摘要' : '展开摘要'}
+    </button>}
+  </div>;
+}
+
 function BoardItemView({
   it, file, fstate, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
   clue, clueNumberValue, clueOptionNumber, clueArchived, clueClosed, frozen, premiseWarning, clueEvidence, onOpenSource, onClueInspect,
@@ -2315,12 +2337,21 @@ function BoardItemView({
         (!report.sources.some(s => s.compareAt) || it.text !== reportText({ ...report, sources: [] })))) return null;
     const review = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources);
     const charts = review.accepted ? quotedMetrics(report) : [];
-    const [group, points] = charts[0] ?? [];
-    const max = points ? Math.max(...points.slice(0, 4).map(p => p.value)) : 0;
+
     const question = report.question && !['普通分析', '思维格栅'].includes(report.question) ? report.question : '';
     const heading = question || (review.accepted ? review.summary : review.issues.length + ' 项待复核');
-    return { report, review, group, points, max, heading, question };
+    return { report, review, charts, heading, question };
   }, [snapshot, it.text]);
+  const [metricGroup, setMetricGroup] = useState('');
+  const [group, points] = insight?.charts.find(([name]) => name === metricGroup) ?? insight?.charts[0] ?? [];
+  const showChart = !!points && !stale && !pendingResynth;
+  const max = points ? Math.max(...points.slice(0, 4).map(p => p.value)) : 0;
+  const cardRows = useMemo(() => {
+    const rows = insight?.report.rows ?? [];
+    if (!showChart || !points || !insight || insight.charts.length < 2) return rows;
+    const related = new Set(points.flatMap(p => p.indices));
+    return [...rows.filter((_, i) => related.has(i)), ...rows.filter((_, i) => !related.has(i))];
+  }, [insight, points, showChart]);
   const derivedKind = it.meta?.derivedKind;
   const collapsed = !!it.meta?.collapsed;
   const locked = !!it.meta?.locked;
@@ -2410,7 +2441,9 @@ function BoardItemView({
         <div className="pb-derived-body" tabIndex={snapshot && !collapsed ? 0 : undefined}>
           {editing ? editor : insight ? (
             <div className="pb-insight" data-testid="derived-conclusion">
-              <strong title={insight.heading} className={!collapsed && !insight.question ? 'pb-insight-lead' : undefined}>{insight.heading}</strong>
+              {!collapsed && !insight.question && insight.review.accepted
+                ? <CardSummary key={insight.report.key} text={insight.heading} lead />
+                : <strong title={insight.heading}>{insight.heading}</strong>}
               {!collapsed && <>
                 <div className="pb-insight-meta" data-review={!insight.review.accepted}>
                   {insight.question && !insight.review.accepted && <b>待复核</b>}
@@ -2418,23 +2451,32 @@ function BoardItemView({
                   <span>{insight.review.coverage.supported} / {insight.review.coverage.requested} {insight.report.mode === 'ordinary' ? '条信息有引文' : '个视角有引文'}</span>
                 </div>
                 {insight.review.accepted ? (insight.question
-                  ? <p>{insight.review.summary}</p> : null) : (
+                  ? <CardSummary key={insight.report.key} text={insight.review.summary} lead={false} /> : null) : (
                   <ul>{insight.review.issues.map(({ note }, i) => <li key={i}>{note.replace(/^待复核 · /u, '')}</li>)}</ul>
                 )}
-                {insight.points && !stale && !pendingResynth && (
-                  <section className="pb-mini-chart" data-testid="card-metrics" aria-label={'原文数值对照 ' + insight.group}>
-                    <div><b>{insight.group}</b><span>{insight.points.length > 4 ? '前 4 / ' + insight.points.length + ' 项' : '原文对照'}</span></div>
-                    {insight.points.slice(0, 4).map((point, i) => (
+                {showChart && points && (
+                  <section className="pb-mini-chart" data-testid="card-metrics" aria-label={'原文数值对照 ' + group}>
+                    <div>
+                      {insight.charts.length > 1 ?
+                        <select aria-label="切换对照指标" value={group} title={group}
+                          onMouseDown={stop} onDoubleClick={stop} onClick={stop}
+                          onChange={e => setMetricGroup(e.currentTarget.value)}>
+                          {insight.charts.map(([name], index) =>
+                            <option key={name} value={name}>{index + 1} / {insight.charts.length}　{name}</option>)}
+                        </select> : <b>{group}</b>}
+                      <span aria-live="polite">{points.length > 4 ? '前 4 / ' + points.length + ' 项' : '原文对照 · ' + points.length + ' 项'}</span>
+                    </div>
+                    {points.slice(0, 4).map((point, i) => (
                       <button type="button" key={i} onMouseDown={stop} onDoubleClick={stop}
                         title={'查看原文数值 · ' + point.quote}
                         onClick={e => { e.stopPropagation(); onHistory(point.ref + ':' + point.location.start); }}>
                         <span>{point.ref}</span><span>{point.quote}</span>
-                        <span aria-hidden="true"><i style={{ width: (insight.max ? point.value / insight.max * 100 : 0) + '%' }} /></span>
+                        <span aria-hidden="true"><i style={{ width: (max ? point.value / max * 100 : 0) + '%' }} /></span>
                       </button>
                     ))}
                   </section>
                 )}
-                {insight.report.rows.map((row) => (
+                {cardRows.map((row) => (
                   <div className="pb-insight-row" key={row.model}>
                     <b>{insight.report.models.find((model) => model.id === row.model)?.name}</b>
                     <span>{[...new Set(row.citations.map((citation) => citation.ref))].join('、') || '缺支持引文'}</span>

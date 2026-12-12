@@ -133,10 +133,13 @@ try {
         }
         if (args[1].mode === 'ordinary') return core.runLattice(db, null, id, args[1], config, async messages => {
           assert.deepEqual(JSON.parse(messages[1].content).models, []);
-          return JSON.stringify({ summary:'两份报价待核对', rows:[
+          return JSON.stringify({ summary:'两份报价待核对。甲乙两处库存和预算统计口径相同，采购前需复核交付日期。' +
+            '甲方报价按整批计算，乙方报价有效期尚待确认。预算和库存分别来自两份资料，具体采购量以项目负责人确认的数量为准。'.repeat(3) + '请在签字前复核。', rows:[
             { category:'数据', judgment:'甲报价120元', ref:'S1', quote:'甲报价120元', check:'核对报价有效期' },
             { category:'数据', judgment:'乙报价80元', ref:'S1', quote:'乙报价80元' },
             { category:'数据', judgment:'丙报价90元', ref:'S2', quote:'丙报价90元' },
+            ...['甲库存80件','乙库存40件','甲预算15万元','乙预算20万元'].map((quote,i) =>
+              ({ category:'数据', judgment:quote, ref:i % 2 ? 'S2' : 'S1', quote })),
             { category:'数据', judgment:'丁按件报价', ref:'S2', quote:'丁报价50元' },
           ] });
         });
@@ -604,7 +607,7 @@ try {
   assert.equal(await overview.getByRole('button', { name: /标记完成|重新打开/ }).count(), 0);
   assert.equal(calls, 1);
   archived = false;
-  core.saveBoard(db, id, {items:[{...items[0],text:'旧报价80元。'+'核对交付要求。'.repeat(115)+'甲报价120元，乙报价80元。'}, {...items[1],text:'丙报价90元。丁报价50元/件。'}],edges:[{id:'base-link',from:'n0',to:'n1',kind:'relation'}]});
+  core.saveBoard(db, id, {items:[{...items[0],text:'旧报价80元。'+'核对交付要求。'.repeat(115)+'甲报价120元，乙报价80元。甲库存80件。甲预算15万元。'}, {...items[1],text:'丙报价90元。丁报价50元/件。乙库存40件。乙预算20万元。'}],edges:[{id:'base-link',from:'n0',to:'n1',kind:'relation'}]});
   await page.reload();
   await filterRelations.click();
   assert.equal(await filterRelations.getAttribute('aria-pressed'), 'true');
@@ -620,9 +623,9 @@ try {
   await page.getByRole('button', { name:'开始普通分析' }).click();
   const map = page.getByTestId('analysis-map');
   await map.waitFor();
-  assert.equal(await map.getByTestId('metric-chart').getByRole('button').count(), 3);
+  assert.equal(await map.getByTestId('metric-chart').first().getByRole('button').count(), 3);
   const checkJump = async () => {
-    const bar = map.getByTestId('metric-chart').getByRole('button').nth(1);
+    const bar = map.getByTestId('metric-chart').first().getByRole('button').nth(1);
     await bar.press('Enter');
     const mark = page.locator('.lg-metric-hit:focus');
     assert.equal(await mark.innerText(), '80元');
@@ -645,7 +648,7 @@ try {
   await map.getByRole('button', {name:/同指标.*丙报价/}).click();
   assert.match(await map.locator('.am-tree strong').innerText(), /丙报价/);
   await map.getByRole('button', {name:/同指标.*甲报价/}).click();
-  await map.getByRole('button', {name:/共用 S1/}).click();
+  await map.getByRole('button', {name:/共用 S1.*乙报价/}).click();
   assert.match(await map.locator('.am-tree strong').innerText(), /乙报价/);
   await map.locator('.am-node .lg-link').click();
   await backToCitation(map.locator('.am-node .lg-link'));
@@ -661,6 +664,14 @@ try {
   const mini = metricCard.getByTestId('card-metrics');
   const miniBars = mini.getByRole('button');
   await mini.waitFor();
+  const groupMenu = mini.getByRole('combobox', {name:'切换对照指标'});
+  assert.equal(await groupMenu.locator('option').count(), 3);
+  const brief = metricCard.locator('.pb-brief > span');
+  assert(await brief.evaluate(el => el.clientHeight < el.scrollHeight));
+  await metricCard.getByRole('button', { name:'展开摘要' }).press('Enter');
+  assert(await brief.evaluate(el => el.clientHeight >= el.scrollHeight - 1 && el.innerText.endsWith('请在签字前复核。')));
+  await metricCard.getByRole('button', { name:'收起摘要' }).click();
+  assert(await brief.evaluate(el => el.clientHeight < el.scrollHeight));
   assert.equal(await miniBars.count(), 3);
   assert.doesNotMatch(await mini.innerText(), /50元/);
   assert.deepEqual(await miniBars.locator('i').evaluateAll(bars => bars.map(bar => Math.round(parseFloat(bar.style.width)))), [100,67,75]);
@@ -671,23 +682,34 @@ try {
       return el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= pane.getBoundingClientRect().bottom + 1;
     }));
   }
+  await groupMenu.press('2');
+  assert.equal(await groupMenu.inputValue(), '库存 · 件');
+  assert.match(await metricCard.locator('.pb-insight-row').first().innerText(), /甲库存80件/);
+  assert(await groupMenu.evaluate(el => document.activeElement === el));
+  assert.deepEqual(await miniBars.locator('i').evaluateAll(bars => bars.map(bar => parseFloat(bar.style.width))), [100,50]);
+  await groupMenu.selectOption('预算 · 万元');
+  assert.deepEqual(await miniBars.locator('i').evaluateAll(bars => bars.map(bar => parseFloat(bar.style.width))), [75,100]);
   const ordinaryToggle = metricCard.getByTestId('card-toggle-collapse');
   await ordinaryToggle.click();
   assert.equal(await mini.count(), 0);
   assert.match(await metricCard.innerText(), /两份报价待核对/);
   await ordinaryToggle.click();
   await mini.waitFor();
+  assert.equal(await groupMenu.inputValue(), '预算 · 万元');
+  assert.match(await metricCard.locator('.pb-insight-row').first().innerText(), /甲预算15万元/);
+  assert.equal(await metricCard.locator('.pb-insight-row').count(), 8);
   if (process.env.CARD_CAPTURE) await metricCard.screenshot({ path:process.env.CARD_CAPTURE });
   await miniBars.nth(1).press('Enter');
   const focusedBar = map.locator('[data-metric]:focus');
-  assert.match(await focusedBar.innerText(), /乙报价80元/);
+  assert.match(await focusedBar.innerText(), /乙预算20万元/);
   await focusedBar.press('Enter');
-  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), '80元');
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), '20万元');
   await page.keyboard.press('Escape');
   await page.reload();
   await mini.waitFor();
+  assert.equal(await groupMenu.inputValue(), '报价 · 元');
   await page.getByTestId('lattice-history').click();
-  await map.getByTestId('metric-chart').waitFor();
+  await map.getByTestId('metric-chart').first().waitFor();
   await map.getByTestId('metric-notes').waitFor();
   await checkJump();
   assert.equal(await page.locator('.lg-findings').count(), 0);
