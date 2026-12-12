@@ -90,3 +90,16 @@ export function deadlineStatus(change:DateChange,limit:string) {
     (wasOver?'计划仍晚于期限':'计划本次超期') :
     wasOver?'计划已回到期限内':diff===0?'计划正好到期':'计划在期限内'};
 }
+
+// A project heading applies only when the entire indexed body has one explicit identifier.
+export function scheduleClauses(body:string) {
+  const ids=[...body.matchAll(/项目编号/g)];
+  if (ids.length!==1) return [];
+  const header=/(?:^|[。；;\n])\s*项目编号\s*[:：]\s*([A-Za-z0-9][A-Za-z0-9_-]{0,39})\s*[，,。；;\n]/u.exec(body);
+  if (!header || !/\d/.test(header[1])) return [];
+  const offset=header.index+header[0].length;
+  return schedule(body.slice(offset)).flatMap(e=>e ? [{
+    project:header[1],subject:e.subject,kind:e.kind,date:e.date,day:e.day,
+    start:offset+e.start,text:body.slice(offset+e.start,offset+e.end)
+  }] : []);
+}

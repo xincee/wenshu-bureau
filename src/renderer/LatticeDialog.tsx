@@ -1,3 +1,4 @@
+import {scheduleConflicts} from '../core/schedule-conflicts';
 import { ImpactList } from './ImpactList';
 import type { MetricLocation } from '../core/analysis-metrics';
 import { AnalysisMap } from './AnalysisMap';
@@ -232,6 +233,23 @@ export function LatticeDialog({
     const unique = source?.compareAt && start >= 0 && source.text.lastIndexOf(quote) === start;
     jump(ref, trigger, unique ? { start, text: quote } : undefined);
   };
+  const conflicts=useMemo(()=>history?.stale ? [] : scheduleConflicts(report?.sources ?? sources),
+    [history?.stale,report,sources]);
+  const discrepancies=conflicts.length>0 && <details open className="lg-warning" data-testid="schedule-conflicts">
+    <summary>排期不一致 · {conflicts.length} 项</summary>
+    <p>{history?'分析时的文件快照':report?'本次分析的文件':'当前勾选的文件'}中，同一事项有不同日期。请核对原文和版本后再决定采用哪一个。</p>
+    {conflicts.map(({key,gap,evidence})=>{
+      const first=evidence[0];
+      return <section key={key}>
+        <strong>{first.project} · {first.subject}{first.kind} · 相差 {gap} 天</strong>
+        {evidence.map(row=><div className="lg-event" key={row.ref}>
+          <button type="button" className="lg-link" aria-label={'排期来源 '+row.ref+' '+row.text}
+            onClick={event=>jump(row.ref,event.currentTarget,{start:row.start,text:row.text})}>{row.ref}</button>
+          <span>{row.text}</span>
+        </div>)}
+      </section>;
+    })}
+  </details>;
   const timeline = dates.length > 0 && (
     <details className="lg-dates">
       <summary>项目时间轴 · {dates.length} 条日期记录</summary>
@@ -584,6 +602,7 @@ export function LatticeDialog({
               )}
             </section>
           )}
+          {discrepancies}
           {timeline}
           {!ordinary && <>
           <p>{citationOverview(report.rows)}</p>
@@ -935,6 +954,7 @@ export function LatticeDialog({
                 <div>请核对下方内容，自动脱敏可能遗漏。敏感片段需逐条勾选，仅本次发送。</div>
               </div>
             )}
+            {discrepancies}
             {timeline}
             <h4>{p.local ? '本机分析资料' : '待发送资料'} · 已选 {sources.length} 段</h4>
             {p.materials.map((s) => {

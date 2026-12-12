@@ -87,7 +87,7 @@ try {
   let fixture = [];
   let skin = 'standard';
   let previewIds;
-  let fileScope, mockPair;
+  let fileScope, mockPair, scheduleFixture;
   const drops = [];
   let batchContent, finishedIndex = false, previewChoices;
   let offlineId, boardReads = 0;
@@ -142,6 +142,11 @@ try {
             if (m.card===changedCard) m.compareAt = 1900;
           }
         }
+        if (scheduleFixture) {
+          preview.authorized=true;
+          preview.materials=scheduleFixture;
+          return preview;
+        }
         if (fileScope) Object.assign(preview.materials[0], { fileScope, sensitive: true, text: '[文件卡] 示例.txt' });
         if (fileScope === 'focused') {
           preview.authorized = true;
@@ -160,6 +165,14 @@ try {
         releaseRetry?.();
         return;
       case 'latticeRun':
+        if (scheduleFixture) {
+          assert.deepEqual(args[1].include,['S1','S2']);
+          const rows=scheduleFixture.map((m,i)=>({model:'item-'+i,judgment:m.text.split('，')[1],
+            evidence:'原文匹配',counter:'',check:'',citations:[{ref:m.id,quote:m.text.split('，')[1]}]}));
+          return {report:{mode:args[1].mode,rows,sources:scheduleFixture,key:'dates',sourceHash:'dates',
+            summary:'交付计划待核对',disagreement:'',question:'',
+            models:rows.map(r=>({id:r.model,name:'事实',version:1,method:'',limit:''}))}};
+        }
         if (batchContent) {
           const input = args[1];
           assert(!JSON.stringify(input).includes('本地核对'));
@@ -628,6 +641,40 @@ try {
   assert.equal(await filterAll.count(), 0);
   assert.equal(await page.getByTestId('board-focus-chain').count(), 0);
   assert(await page.getByTestId('edge-mode-relation').isVisible());
+  scheduleFixture=['2026-12-31','2027年1月3日'].map((date,i)=>({
+    id:'S'+(i+1),layer:'选中',card:'n'+i,fileVersion:{id:i+1,revision:1},fileScope:'indexed',
+    sensitive:true,text:'[文件卡] 计划'+i+'.txt\n正文摘要：项目编号：P-42，甲交付日'+date
+  }));
+  await page.setViewportSize({width:420,height:760});
+  for (const ordinaryMode of [true,false]) {
+    await openAnalysis.click();
+    const issues=page.getByTestId('schedule-conflicts');
+    const boxes=page.locator('.lattice article input[type=checkbox]');
+    await boxes.first().check();
+    assert.equal(await issues.count(),0);
+    await boxes.last().check();
+    await issues.waitFor({timeout:4000});
+    assert.match(await issues.innerText(),/相差 3 天/);
+    assert(await issues.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await issues.getByRole('button').last().click();
+    assert(await boxes.last().evaluate(el=>document.activeElement===el));
+    await boxes.last().uncheck();
+    assert.equal(await issues.count(),0);
+    await boxes.last().check();
+    await page.getByRole('button',{name:ordinaryMode?/普通分析/:/思维格栅交叉分析/}).click();
+    await page.getByRole('button',{name:ordinaryMode?'开始普通分析':'开始交叉分析'}).click({timeout:4000});
+    await page.getByTestId('lattice-report').waitFor({timeout:4000});
+    if(process.env.SCHEDULE_CAPTURE) await issues.screenshot({path:process.env.SCHEDULE_CAPTURE});
+    await issues.getByRole('button').last().click();
+    assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲交付日2027年1月3日');
+    await page.getByRole('button',{name:'返回引用处'}).click();
+    assert(await issues.getByRole('button').last().evaluate(el=>document.activeElement===el));
+    await page.keyboard.press('Escape');
+  }
+  scheduleFixture=undefined;
+  await page.setViewportSize({width:1320,height:860});
+  await page.reload();
+  await page.locator('[data-item="n0"]').waitFor();
   await openAnalysis.click();
   const run = page.getByTestId('lattice-run');
   await page.locator('.lg-source').first().waitFor();
