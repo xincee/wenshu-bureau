@@ -1,5 +1,5 @@
 import type { ShareChoice, SharePreview } from '../core/project-share';
-import type {Selection as GridSelection,Run as GridRun,Preview as GridPreview,Report as GridReport,Lens} from '../core/lattice';
+import type {Selection as GridSelection,Run as GridRun,Preview as GridPreview,Report as GridReport,Finding,Lens} from '../core/lattice';
 import type {SkillInput,SkillOutput} from '../core/office-skills';
 import type {OfficeTask} from '../core/office-agenda';
 import type {InvoiceFields,InvoiceRecord,InvoiceDirection} from '../core/invoices';
@@ -395,7 +395,7 @@ export const api = {
   boardHarvestApply: (projectId: number, items: HarvestApplyItem[]) => call<HarvestApplyResult>('boardHarvestApply', projectId, items),
   boardAnalyzeRelation: (projectId: number, fromId: string, toId: string, opts: AnalyzeRelationOpts = {}) => call<RelationAnalyzeResponse>('boardAnalyzeRelation', projectId, fromId, toId, opts),
   latticePreview:(id:number,input:GridSelection)=>call<GridPreview>('latticePreview',id,input),
-  latticeRun:(id:number,input:GridRun,runId:string)=>call<{report?:GridReport;draft?:Lens}>('latticeRun',id,input,runId),
+  latticeRun:(id:number,input:GridRun,runId:string)=>call<{report?:GridReport;draft?:Lens;finding?:Finding;retryContext?:{hash:string;scope:string}}>('latticeRun',id,input,runId),
   latticeRevoke:(id:number)=>call<void>('latticeRevoke',id),
   latticeReview:(id:string,accept:boolean)=>call<void>('latticeReview',id,accept),
   boardAnalyzeSynthesis: (projectId: number, sourceItemIds: string[], opts: AnalyzeSynthesisOpts = {}) => call<SynthesisAnalyzeResponse>('boardAnalyzeSynthesis', projectId, sourceItemIds, opts),

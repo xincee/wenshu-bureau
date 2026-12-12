@@ -49,6 +49,8 @@ try {
   }));
   core.reviewLens(db, draft.id, true);
   let calls = 0;
+  let holdRetry = false, releaseRetry;
+  let cancellations = 0;
   const chat = async (messages) => {
     calls++;
     assert(!JSON.stringify(messages).includes('6500'));
@@ -122,7 +124,20 @@ try {
           mockPair = m;
         }
         return preview;
+      case 'aiCancel':
+        cancellations++;
+        releaseRetry?.();
+        return;
       case 'latticeRun':
+        if (args[1].retry) return core.runLattice(db,null,id,args[1],config,async messages => {
+          if (holdRetry) await new Promise(resolve => { releaseRetry = resolve; });
+          const data = JSON.parse(messages[1].content);
+          assert.deepEqual(data.models.map(m => m.id),['premortem']);
+          assert(!JSON.stringify(messages).includes('6500'));
+          assert(!JSON.stringify(messages).includes('存在调整排期的可能'));
+          return JSON.stringify({rows:[{model:'premortem',judgment:'如检测缺失，需先核对上线条件',
+            ref:'S1',quote:'上线前需检测报告',check:'请核对报告是否收到'}]});
+        });
         if (fileScope === 'focused') {
           assert.equal(args[1].fileChoices[0].compareAt, 1000);
           const rows = ['正式修订报价90元', '撤回通知取消该报价'].map((quote, i) => ({
@@ -417,6 +432,15 @@ try {
   await page.getByRole('button', { name: '查看来源 S2', exact: true }).click();
   assert((await page.locator('.lattice details[open]').filter({ hasText: '报告延期四天' }).count()) >= 1);
   assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
+  const retryButton = findings.locator('tbody tr').nth(2).getByRole('button',{name:'单独补充分析'});
+  await retryButton.click();
+  const compareRetry = page.locator('.lg-retry');
+  await compareRetry.getByRole('button',{name:'开始补充分析'}).click();
+  await compareRetry.getByRole('button',{name:'采用新判断'}).waitFor();
+  assert.match(await compareRetry.innerText(),/如检测缺失/);
+  await compareRetry.getByRole('button',{name:'保留原判断'}).click();
+  assert.match(await findings.locator('tbody tr').nth(2).innerText(), /需核实客户要求/);
+  assert(await retryButton.evaluate(el => el === document.activeElement));
   const choice = page.getByTestId('lattice-layout-choice');
   assert(await choice.isChecked());
   await choice.uncheck();
@@ -658,6 +682,27 @@ try {
   assert.equal(await overview.getByRole('button', { name: /标记完成|重新打开/ }).count(), 0);
   assert.equal(calls, 1);
   archived = false;
+  core.saveBoard(db,id,{items,edges:[]});
+  await page.reload();
+  await openAnalysis.click();
+  await run.click();
+  await retryButton.click();
+  holdRetry = true;
+  await compareRetry.getByRole('button',{name:'开始补充分析'}).click();
+  await compareRetry.getByRole('button',{name:'停止补充并保留原判断'}).click();
+  holdRetry = false;
+  await retryButton.click();
+  await compareRetry.getByRole('button',{name:'开始补充分析'}).click();
+  await compareRetry.getByRole('button',{name:'采用新判断'}).click();
+  assert.equal(cancellations,1);
+  assert.match(await coverage.innerText(),/尚未重新综合/);
+  assert.doesNotMatch(await coverage.innerText(),/摘要却给出/);
+  assert.match(await findings.locator('tbody tr').nth(2).innerText(),/如检测缺失/);
+  await page.getByTestId('lattice-apply').click();
+  await waitCount(4);
+  const amended = JSON.parse(core.getBoard(db,id).items.find(i => i.meta?.latticeSnapshot).meta.latticeSnapshot).report;
+  assert.match(amended.rows[2].judgment,/如检测缺失/);
+  assert.equal(amended.rows[1].judgment,'存在调整排期的可能');
   core.saveBoard(db, id, {items:[{...items[0],text:'旧报价80元。'+'核对交付要求。'.repeat(115)+'甲报价120元，乙报价80元。甲库存80件。甲预算15万元。'}, {...items[1],text:'丙报价90元。丁报价50元/件。乙库存40件。乙预算20万元。'}],edges:[{id:'base-link',from:'n0',to:'n1',kind:'relation'}]});
   await page.reload();
   await filterRelations.click();

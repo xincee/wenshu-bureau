@@ -1,6 +1,6 @@
 import { withdrawalIssues } from './lattice-withdrawal';
 import { consistencyIssues } from './lattice-consistency';
-import type { Finding, Lens, Material } from './lattice';
+import type { Finding, Lens, Material, Report } from './lattice';
 
 // Preserve internal punctuation, numerical signs and word boundaries.
 function judgmentKey(text: string) {
@@ -61,6 +61,8 @@ export function analysisCoverage(models: Lens[], rows: Finding[]) {
   return { requested: models.length, answered, distinct, supported, notes, issues, complete, line };
 }
 
+const pendingSynthesis = '已单独更新视角，尚未重新综合。请对照各项判断。';
+
 export function reviewedSummary(models: Lens[], rows: Finding[], summary: string, disagreement: string,
   savedWarnings: string[] = [], mode?: string, sources: Material[] = []) {
   const coverage = analysisCoverage(models, rows);
@@ -72,10 +74,25 @@ export function reviewedSummary(models: Lens[], rows: Finding[], summary: string
   const conflicts = consistencyIssues(rows, summary, [...savedWarnings, ...withdrawals.map(w => w.note)]);
   const warnings = conflicts.map((item) => item.note);
   const accepted = coverage.complete && !warnings.length;
-  const reason = withdrawals.length ? '撤回对象需核对' : mode === 'ordinary' ? '摘要或引文需核对' : coverage.complete ? '综合判断与逐项判断不一致' : '分析覆盖不完整';
+  const reason = warnings.includes(pendingSynthesis) ? '单个视角已更新' : withdrawals.length ? '撤回对象需核对' : mode === 'ordinary' ? '摘要或引文需核对' : coverage.complete ? '综合判断与逐项判断不一致' : '分析覆盖不完整';
   return {
     coverage, warnings, withdrawals, accepted, issues: [...coverage.issues, ...conflicts],
     summary: accepted ? summary : reason + '，暂不采纳综合判断。请逐项核对下方结果。',
     disagreement: accepted ? disagreement : [...coverage.notes, ...warnings].join('；') || '有效视角不足两个',
   };
+}
+
+// A single regenerated row cannot certify the previous cross-model summary.
+export function replaceFinding(report: Report, candidate: Finding): Report {
+  const matches = report.rows.filter(row => row.model === candidate.model);
+  if (report.mode === 'ordinary' || matches.length !== 1 || !usableJudgment(candidate.judgment) ||
+    !candidate.citations.length || candidate.evidence !== '原文匹配')
+    throw Error('新判断缺少完整匹配的引文，保留原结果');
+  if (report.rows.some(row => row.model !== candidate.model &&
+    judgmentKey(row.judgment) === judgmentKey(candidate.judgment)))
+    throw Error('新判断与其他视角重复，保留原结果');
+  return {...report, rows: report.rows.map(row => row.model === candidate.model ? candidate : row),
+    consistencyWarnings: [...new Set([...(report.consistencyWarnings ?? []).filter(note =>
+      !/^待复核 · .+，摘要却给出(肯定|否定)结论$/.test(note)), pendingSynthesis])],
+    summary:pendingSynthesis, disagreement:'请核对更新后的依据与其他视角是否一致。'};
 }

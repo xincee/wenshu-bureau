@@ -102,6 +102,7 @@ export interface Selection {
 }
 export type AnalysisMode = 'ordinary' | 'grid';
 export interface Run extends Selection {
+  retry?: { model: string; scope: string };
   mode?: AnalysisMode;
   hash: string;
   include: string[];

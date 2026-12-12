@@ -191,3 +191,11 @@ it('keeps ordinary analysis isolated and flags reused or malformed grid countere
   const normal = verifyRows([{...primary,...supplement}],lenses.slice(0,1),sources,null,'ordinary')[0];
   expect(normal).toEqual(grid({}));
 });
+
+it('flags a local retry that infers abnormal funds from missing payment records', () => {
+  const [row] = verifyRows([{model:lenses[0].id, judgment:'本项目尚无银行到账记录，提示资金流向异常。',
+    ref:'S2', quote:'本项目尚无银行到账记录'}], lenses.slice(0,1), [{...sources[1],text:'本项目尚无银行到账记录。'}]);
+  expect(row.evidence).toBe('原文匹配');
+  expect(reviewFinding(row).join('')).toContain('不能证明资金异常');
+  expect(reviewFinding({...row,judgment:'无法确认是否已付款'})).toEqual([]);
+});

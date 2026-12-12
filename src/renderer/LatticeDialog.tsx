@@ -1,7 +1,7 @@
 import type { MetricLocation } from '../core/analysis-metrics';
 import { AnalysisMap } from './AnalysisMap';
 import { indexPassages } from '../core/lattice-passages';
-import { reviewedSummary } from '../core/lattice-coverage';
+import { replaceFinding, reviewedSummary } from '../core/lattice-coverage';
 import { matchLenses, selectLenses } from '../core/lattice-match';
 import { EvidenceGrid } from './EvidenceGrid';
 import { QuoteContext } from './QuoteContext';
@@ -9,7 +9,7 @@ import { reviewFinding, citationOverview, timelineGroups, datedSources } from '.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
-import { coverageLabel, usableMaterial, sourceUsage, chooseLenses, type FileChoice, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
+import { coverageLabel, usableMaterial, sourceUsage, chooseLenses, type FileChoice, type CheckTask, type Finding, type Preview, type Report, type Run } from '../core/lattice';
 
 // S1, S2… can be reassigned when a question changes.
 function materialKey(m: Preview['materials'][number]) {
@@ -61,6 +61,8 @@ export function LatticeDialog({
   }, []);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<Report | undefined>(history?.report);
+  const retryInput = useRef<{input:Run; scope:string} | undefined>(undefined);
+  const [retry, setRetry] = useState<{row:Finding; trigger:HTMLButtonElement; candidate?:Finding; failure?:string}>();
   const [error, setError] = useState('');
   const [ordinary, setOrdinary] = useState(history?.report.mode === 'ordinary');
   const [library, setLibrary] = useState(false);
@@ -86,6 +88,8 @@ export function LatticeDialog({
     setSelected(next.materials.filter((m) => usableMaterial(m) && (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
     setSourceReturn(undefined);
     setIssueReturn(undefined);
+    retryInput.current = undefined;
+    setRetry(undefined);
     setReport(undefined);
   };
   useEffect(() => {
@@ -251,13 +255,51 @@ export function LatticeDialog({
         await refresh(query);
         setLibrary(true);
       }
-      if (result.report) setReport(result.report);
+      if (result.report) {
+        const context = result.retryContext;
+        retryInput.current = context && {input:{...input,hash:context.hash,grant:false},scope:context.scope};
+        setReport(result.report);
+      }
     });
+  const closeRetry = () => {
+    if (busy && currentRun.current) {
+      void api.aiCancel(currentRun.current).catch(() => {});
+      currentRun.current = '';
+      setBusy(false);
+    }
+    setRetry(undefined);
+    retry?.trigger.focus({preventScroll:true});
+  };
+  const retryFinding = async () => {
+    const original = retryInput.current;
+    if (!original || !retry || !report || busy) return;
+    const runId = 'grid-' + crypto.randomUUID();
+    currentRun.current = runId;
+    setBusy(true);
+    let candidate: Finding | undefined;
+    try {
+      const result = await api.latticeRun(projectId, {...original.input,
+        retry:{model:retry.row.model,scope:original.scope}},currentRun.current);
+      if (!mounted.current || runId !== currentRun.current) return;
+      candidate = result.finding;
+      if (!candidate) throw Error('没有收到补充判断，保留原结果');
+      replaceFinding(report,candidate);
+      setRetry({...retry,candidate});
+    } catch (err) {
+      if (mounted.current && currentRun.current === runId) setRetry({...retry,candidate,failure:err instanceof Error ? err.message : String(err)});
+    } finally {
+      if (mounted.current && currentRun.current === runId) {
+        currentRun.current = '';
+        setBusy(false);
+      }
+    }
+  };
   const apply = () =>
     handle(async () => {
       if (!report || !p) return;
       const current = await api.latticePreview(projectId, { ids, question: query, fileChoices });
       if (
+        (retryInput.current && current.hash !== retryInput.current.input.hash) ||
         current.sourceHash !== p.sourceHash ||
         JSON.stringify(current.materials) !== JSON.stringify(p.materials) ||
         current.host !== p.host ||
@@ -468,6 +510,9 @@ export function LatticeDialog({
                     <td data-label="下一步核查">
                       {reviewFinding(r).map((note) => <p key={note} style={{ color: 'var(--warn)' }}>{note}</p>)}
                       {r.check}
+                      {!history && retryInput.current && review?.issues.some(issue => issue.indices.includes(i)) &&
+                        <div><button className="btn btn-sm" type="button" disabled={busy}
+                          onClick={e => setRetry({row:r,trigger:e.currentTarget})}>单独补充分析</button></div>}
                     </td>
                   </tr>
                 ))}
@@ -805,6 +850,41 @@ export function LatticeDialog({
           </fieldset>
         )
       )}
+      {retry && report && p && <Modal width={560} className="lg-retry"
+        title={'补充分析 · ' + report.models.find(m => m.id === retry.row.model)?.name}
+        onClose={closeRetry}
+        footer={<>
+          <button type="button" className="btn" onClick={closeRetry}>
+            {busy ? '停止补充并保留原判断' : '保留原判断'}
+          </button>
+          {!retry.failure && (retry.candidate ?
+            <button type="button" className="btn btn-primary" onClick={() => {
+              if (!retry.candidate) return;
+              const index = report.rows.indexOf(retry.row);
+              setReport(replaceFinding(report,retry.candidate));
+              setIssueReturn(undefined);
+              setSourceReturn(undefined);
+              setRetry(undefined);
+              findingEls.current.get(index)?.focus();
+            }}>采用新判断</button> :
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={retryFinding}>
+              {busy ? '补充分析中…' : '开始补充分析'}
+            </button>)}
+        </>}>
+        <p tabIndex={-1} ref={el => { if (el && !el.closest('.modal')?.contains(document.activeElement)) el.focus(); }}>
+          {retry.candidate ? '原文匹配只确认引文存在，请核对它能否支持新判断。采用后只更新这一行，原综合判断将失效。' :
+            '将本次已选资料交给' + (p.local ? '本机模型' : p.host) + '，仅分析这个视角。其他判断不会发送。'}
+        </p>
+        {retry.failure && <p className="lg-warning" role="alert">{retry.failure}</p>}
+        {[retry.row,retry.candidate].map((row,i) => row && <section key={i}>
+          <h4>{i ? '新判断' : '原判断'} · {row.evidence}</h4>
+          <strong>{row.judgment}</strong>
+          {reviewFinding(row).map(note => <p key={note} className="lg-warning">{note}</p>)}
+          {row.citations.map((c,k) => <p key={k}>支持 · {c.ref}　{c.quote}</p>)}
+          {row.counterCitations?.map((c,k) => <p key={k}>反向 · {c.ref}　{c.quote}</p>)}
+          <p>其他解释　{row.counter}</p><p>核查行动　{row.check}</p>
+        </section>)}
+      </Modal>}
     </Modal>
   );
 }

@@ -1359,3 +1359,9 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-quote-list section button:is(:hover,:focus-visible) {background:var(--primary-soft); border-radius:6px}
 .pb-quote-list section button:focus-visible {outline:2px solid var(--primary)}
 .pb-quote-list small {display:block; color:var(--warn)}
+
+.lg-retry .modal-body {overflow-wrap:anywhere; line-height:1.65}
+.lg-retry section {margin-top:12px; border:1px solid var(--line); padding:12px; border-radius:8px}
+.lg-retry section + section {border-color:var(--primary); background:var(--primary-soft)}
+.lg-retry h4 {font-size:13px; margin:0 0 5px}
+.lg-retry p {margin:6px 0}

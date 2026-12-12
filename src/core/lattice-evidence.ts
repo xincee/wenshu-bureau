@@ -74,6 +74,10 @@ export function reviewFinding(row: Finding): string[] {
       warnings.push('正反引文来自同一资料，需检查上下文。');
   }
   const quotes = row.citations.map((c) => c.quote).join(' ');
+  if (/资金(?:流向|流动)?异常|异常转账|款项被挪用/.test(row.judgment) &&
+      /(?:尚无|没有|缺少|未见|暂无|缺失).{0,12}(?:到账|交易|银行).{0,6}记录/.test(quotes) &&
+      !/资金(?:流向|流动)?异常|异常转账|款项被挪用/.test(quotes))
+    warnings.push('缺少到账或交易记录不能证明资金异常，请核对实际流水。');
   if (/已(?:经)?(?:正式)?(?:上线|发布|延期|推迟|完成)/.test(row.judgment) &&
       /计划|预计|预订|拟于|原定/.test(quotes) && !/已(?:经)?(?:正式)?(?:上线|发布|延期|推迟|完成)/.test(quotes))
     warnings.push('引文涉及计划，请补充实际执行记录。');

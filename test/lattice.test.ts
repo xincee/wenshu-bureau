@@ -601,3 +601,28 @@ it('uses compact reference arrays only on indexed local grids and restores origi
   }));
   expect(report!.rows[0]).toMatchObject({evidence:'原文匹配',citations:[{ref:'S1',quote:'检测报告推迟至12月22日'}]});
 });
+
+it('limits a retry to one original lens after cloud grant and refuses changed scope or revoked consent', async () => {
+  const {store,id,run} = await setup();
+  const {report,retryContext} = await runLattice(store,null,id,run,cfg,reply);
+  const input = {...run,hash:retryContext!.hash,grant:false,retry:{model:'premortem',scope:retryContext!.scope}};
+  const send = vi.fn(async () => JSON.stringify({rows:[
+    {model:'premortem',judgment:'预留检测延迟的缓冲时间',ref:'S1',quote:'检测报告推迟'},
+  ]}));
+  const {finding} = await runLattice(store,null,id,input,cfg,send);
+  expect(finding?.evidence).toBe('原文匹配');
+  const {replaceFinding} = await import('../src/core/lattice-coverage');
+  const updated = replaceFinding(report!,finding!);
+  expect(updated.rows.slice(0,2)).toEqual(report!.rows.slice(0,2));
+  expect(updated.rows[2].judgment).not.toBe(report!.rows[2].judgment);
+  expect(updated.summary).toContain('尚未重新综合');
+  expect(() => replaceFinding(report!,{...finding!,judgment:report!.rows[0].judgment+'。'})).toThrow(/重复/);
+  expect(() => replaceFinding(report!,{...finding!,evidence:'部分匹配'})).toThrow(/引文/);
+  for (const change of [{grant:true},{include:['S1','S2'],confirmed:['S2']},{indexed:true},
+    {retry:{...input.retry,model:'unknown'}},{mode:'ordinary' as const}]) {
+    await expect(runLattice(store,null,id,{...input,...change},cfg,send)).rejects.toThrow();
+  }
+  revokeLattice(store,id);
+  await expect(runLattice(store,null,id,input,cfg,send)).rejects.toThrow(/重新预览/);
+  expect(send).toHaveBeenCalledTimes(1);
+});

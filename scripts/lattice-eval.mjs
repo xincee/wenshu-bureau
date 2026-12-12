@@ -32,20 +32,21 @@ function invoke(command, args, input) {
 }
 try {
   const exe = path.join(dir, 'local');
-  const compactReplay = process.argv.includes('--replay-compact');
+  const retryLocal = process.argv.includes('--retry-local');
+  const compactReplay = retryLocal || process.argv.includes('--replay-compact');
   const indexed = compactReplay || process.argv.includes('--indexed');
   const replay = compactReplay ? JSON.parse(readFileSync('test/fixtures/lattice-compact.json','utf8'))
     : process.argv.includes('--replay')
     ? JSON.parse(readFileSync(indexed ? 'test/fixtures/lattice-indexed.json' : 'test/fixtures/lattice-local.json', 'utf8')) : null;
-  if (!replay && process.platform !== 'darwin') throw Error('本评估需要 macOS 本机 Foundation Models');
-  if (!replay) invoke('swiftc', ['-parse-as-library', 'scripts/lattice-local.swift', '-o', exe]);
+  if ((!replay || retryLocal) && process.platform !== 'darwin') throw Error('本评估需要 macOS 本机 Foundation Models');
+  if (!replay || retryLocal) invoke('swiftc', ['-parse-as-library', 'scripts/lattice-local.swift', '-o', exe]);
   const bundle = path.join(dir, 'core.cjs');
   await build({
     stdin: { contents: `
       export {Store} from './src/core/store';
       export {createProject, saveBoard} from './src/core/projects';
       export {previewLattice, runLattice, latticeRequest, verifyRows} from './src/core/lattice-service';
-      export {analysisCoverage} from './src/core/lattice-coverage';
+      export {analysisCoverage, replaceFinding} from './src/core/lattice-coverage';
       export {parseJsonReply} from './src/core/ai';`, resolveDir: process.cwd() },
     bundle: true, platform: 'node', outfile: bundle, alias: { 'sql.js': require.resolve('sql.js') },
   });
@@ -64,7 +65,7 @@ try {
       const { models, sources, passages } = core.latticeRequest(pre, run);
       result.indexed = !!passages;
       result.stage = 'inference';
-      const { report } = await core.runLattice(store, null, id, run, cfg, async (messages) => {
+      const { report, retryContext } = await core.runLattice(store, null, id, run, cfg, async (messages) => {
         const started = performance.now();
         let reply;
         try {
@@ -89,6 +90,19 @@ try {
       result.checksProvided = report.rows.filter(row => row.check !== '需人工复核').length;
       result.warnings = report.consistencyWarnings;
       result.stage = 'review';
+      if (retryLocal && sample.id !== 'conflict') {
+        result.stage = 'retry';
+        const retry = {model:'premortem',scope:retryContext.scope};
+        const started = performance.now();
+        const {finding} = await core.runLattice(store,null,id,{...run,hash:retryContext.hash,retry},cfg,async messages => {
+          assert.deepEqual(JSON.parse(messages[1].content).models.map(m => m.id),[retry.model]);
+          return invoke(exe, [], JSON.stringify(messages));
+        });
+        result.retry = {finding, elapsedMs: Math.round(performance.now()-started)};
+        const changed = core.replaceFinding(report,finding);
+        assert.deepEqual(changed.rows.slice(0,2),report.rows.slice(0,2));
+        result.stage = 'review';
+      }
       if (compactReplay) {
         assert.equal(result.checksProvided, 3);
         assert.equal(result.summaryStatus, sample.id === 'conflict' ? 'shown' : 'withheld');
