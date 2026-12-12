@@ -1260,6 +1260,9 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-report .lg-dissent p {margin-top:3px}
 .pb-wrap {min-width:0}
 .pb-toolbar {flex-wrap:wrap; max-height:35%; overflow:auto; align-content:flex-start}
+.pb-toolbar[data-compact="true"] {gap:5px; padding:6px 10px}
+.pb-toolbar[data-folded="true"] > .pb-sep {display:none}
+.pb-toolbar[data-compact="true"] > .btn {padding-inline:8px}
 .pb-toolbar > button {flex-shrink:0; white-space:nowrap}
 .pb-toolbar button:focus-visible, .pb-start button:focus-visible {outline:2px solid var(--primary); outline-offset:2px}
 .pb-canvas .pb-empty {width:calc(100% - 32px); top:48%}

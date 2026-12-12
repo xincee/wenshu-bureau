@@ -295,6 +295,23 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [loaded, setLoaded] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [selEdge, setSelEdge] = useState<string | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const moreTools = useRef<HTMLButtonElement>(null);
+  const [narrow,setNarrow] = useState(false);
+  const [expandedTools,setExpandedTools] = useState(false);
+  React.useLayoutEffect(() => {
+    const bar = toolbarRef.current;
+    if (!bar) return;
+    const measure = () => {
+      const compact = bar.clientWidth < 760;
+      setNarrow(compact);
+      if (!compact) setExpandedTools(false);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  },[]);
   const [showEmptyTools, setShowEmptyTools] = useState(false);
   const [tool, setTool] = useState<Tool>('select');
   const [edgeMode, setEdgeMode] = useState<EdgeKind>('normal');
@@ -1193,6 +1210,12 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('.modal-mask, .palette-mask')) return;
+      if (expandedTools && e.key === 'Escape' && toolbarRef.current?.contains(t) && moreTools.current) {
+        setExpandedTools(false);
+        moreTools.current.focus();
+        e.preventDefault();
+        return;
+      }
       if (chartPeek && e.key === 'Escape' && !drag.current) {
         returnToChart();
         e.preventDefault();
@@ -1824,6 +1847,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     !discoverOpen && !folderPending.length && !pendingClueEdges.length && !timelineOpen &&
     !hist.current.past.length && !hist.current.future.length && tool === 'select';
   const simpleStart = canSimplify && !showEmptyTools;
+  const compact = narrow && !clue && loaded && items.length > 0;
+  const folded = compact && !expandedTools;
+  const activeTool = {select:'选择',hand:'平移',note:'便签',text:'文字',frame:'分组',
+    link:edgeMode === 'normal' ? '普通连线' : edgeMode === 'relation' ? '两两关联' : '多点综合'}[tool];
   const toolButtons = ([
     ['select', 'pointer', '选择（V）', 'Select (V)', '移动', 'Move'],
     ['hand', 'hand', '拖动画面（H，或按住空格）', 'Pan (H or hold Space)', '平移', 'Pan'],
@@ -1836,6 +1863,18 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     return <button key={t} className={`pb-tool ${tool === t ? 'on' : ''}`} title={title} aria-label={title}
       aria-pressed={tool === t} onClick={() => setTool(t)} data-testid={`tool-${t}`}><Icon name={icon} size={16} />{clue && <span>{biText(compactZh, compactEn)}</span>}</button>;
   });
+  const fitButton = <button className="pb-tool" title={clue ? biText('适应画面（0）', 'Fit board (0)') : '适应画面（0）'} onClick={() => fit()} data-testid="board-fit" aria-label={clue ? biText('适应画面', 'Fit board') : '适应画面'}><Icon name="fit" size={16} /></button>;
+  const addFilesButton = <button className={`btn btn-sm ${drawer ? 'btn-on' : clue ? 'btn-primary' : ''}`} aria-expanded={drawer} onClick={toggleFiles} data-testid="board-add-files"><Icon name="plus" size={14} /> {clue ? biText('添加文件', 'Add files') : '添加文件'}</button>;
+  const compactTools = compact && <>
+    {!readOnly && addFilesButton}
+    {fitButton}
+    <button ref={moreTools} type="button" title={readOnly ? '缩放和连线筛选' : '布局、绘图、连线、缩放与知识工具'} className="btn btn-sm" data-testid="board-more-tools"
+      aria-expanded={expandedTools} onClick={()=>setExpandedTools(value=>!value)}>
+      {expandedTools ? '收起工具' : '更多工具'}
+    </button>
+    {folded && !readOnly && tool !== 'select' && <button type="button" className="btn btn-sm btn-on"
+      onClick={()=>{setTool('select'); moreTools.current?.focus();}} title="切换回选择工具">{activeTool} · 退出</button>}
+  </>;
   const viewButtons = <>
     {!readOnly && <><button className="pb-tool" title={clue ? biText('撤销（Ctrl+Z）', 'Undo (Ctrl+Z)') : '撤销（Ctrl+Z）'} onClick={undo} data-testid="board-undo"><Icon name="undoArrow" size={16} /></button>
       <button className="pb-tool" title={clue ? biText('重做（Ctrl+Y）', 'Redo (Ctrl+Y)') : '重做（Ctrl+Y）'} onClick={redo} data-testid="board-redo"><Icon name="redo" size={16} /></button></>}
@@ -1843,11 +1882,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     <button className="pb-tool" title={clue ? biText('缩小', 'Zoom out') : '缩小'} onClick={() => zoomAt(1 / 1.2)}><Icon name="zoomOut" size={16} /></button>
     <span className="pb-zoom" data-testid="board-zoom">{Math.round(vp.zoom * 100)}%</span>
     <button className="pb-tool" title={clue ? biText('放大', 'Zoom in') : '放大'} onClick={() => zoomAt(1.2)}><Icon name="zoomIn" size={16} /></button>
-    <button className="pb-tool" title={clue ? biText('适应画面（0）', 'Fit board (0)') : '适应画面（0）'} onClick={() => fit()} data-testid="board-fit"><Icon name="fit" size={16} /></button>
+    {!compact && fitButton}
   </>;
   return (
     <div className="pb-wrap">
-      <div className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-empty={loaded && !items.length} role="group" aria-label="看板工具" data-testid="board-toolbar">
+      <div ref={toolbarRef} data-compact={compact} data-folded={folded} className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-empty={loaded && !items.length} role="group" aria-label="看板工具" data-testid="board-toolbar">
         {canSimplify && <button className="btn btn-sm" data-testid="empty-tools" aria-expanded={showEmptyTools}
           onClick={() => setShowEmptyTools(value => !value)}>
           {showEmptyTools ? biText('收起工具', 'Hide tools') : biText('展开看板工具', 'Show board tools')}
@@ -1876,7 +1915,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               setBatchMode(undefined);
               await flush();setGridIds(ids);
             }}><Icon name="ai" size={14}/> AI 分析 · {scopeLabel}</button>
-          <button className={'btn btn-sm '+(autoGrid?'btn-on':'')} data-testid="lattice-auto" aria-pressed={autoGrid}
+        </>}
+        {compactTools}
+        {!folded && <>
+        {!archived && <button className={'btn btn-sm '+(autoGrid?'btn-on':'')} data-testid="lattice-auto" aria-pressed={autoGrid}
             title={autoGrid ? '关闭后保留当前位置' : '开启前确认整板重排'}
             onClick={async e => {
               const trigger = e.currentTarget;
@@ -1891,8 +1933,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               const next = autoGrid ? before : arrange(before);
               commit(next, before, false, autoGrid ? 'off' : 'on');
               if (!autoGrid) fit(next.items);
-            }}>自动布局 · {autoGrid?'开':'关'}</button>
-        </>}
+            }}>自动布局 · {autoGrid?'开':'关'}</button>}
         {!clue && toolButtons}
         <div className="pb-edge-modes" title={clue ? biText('选择连线类型后拖动卡片', 'Choose a thread type, then drag between cards') : '选择连线模式后再拖卡片连线'}>
           <button
@@ -1919,7 +1960,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         </div>
         <span className="pb-sep" />
         {!clue && <>{viewButtons}<span className="pb-sep" /></>}
-        <button className={`btn btn-sm ${drawer ? 'btn-on' : clue ? 'btn-primary' : ''}`} aria-expanded={drawer} onClick={toggleFiles} data-testid="board-add-files"><Icon name="plus" size={14} /> {clue ? biText('添加文件', 'Add files') : '添加文件'}</button>
+        {!compact && addFilesButton}
         {kb && <button className={`btn btn-sm ${kbDrawer ? 'btn-on' : ''}`} onClick={() => { setKbDrawer(!kbDrawer); setDrawer(false); setDiscoverOpen(false); }} data-testid="board-add-kb" title={clue ? biText('把知识条目放到线索墙上', 'Pin a knowledge entry') : '把知识库里的条目放到画布上'}><Icon name="book" size={14} /> {clue ? biText('添加知识', 'Add knowledge') : '添加知识'}</button>}
         <span className="pb-sep" />
         <button className="btn btn-sm" onClick={() => setHarvestModal({ scopeKind: 'board' })} data-testid="board-harvest-open" disabled={clue && !clueConfig?.available}
@@ -1930,8 +1971,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           <Icon name="ai" size={14} /> {clue ? biText('发现关联', 'Discover links') : '发现关联'}
         </button>}
         </>}
+        </>}
+        {readOnly && compactTools}
         {readOnly && <span className="clue-case-seal" data-testid="clue-read-only">{biText('已结案 · 只读', 'Closed · read-only')}</span>}
-        {readOnly && !clue && viewButtons}
+        {readOnly && !clue && !folded && viewButtons}
         {clue && <>
           {!readOnly && <>
           <button className="btn btn-sm" data-testid="clue-ai-run" disabled={!clueConfig?.available || clueJob.status === 'running'}
@@ -1968,6 +2011,12 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               title={q.quote} onClick={e => openQuote(q, e.currentTarget)}>{q.direction}引文 · {q.ref}</button>)}
           <button type="button" className="btn btn-sm" onClick={() => setTrace(undefined)}>退出追溯</button>
         </> : availableEdges.length > 0 && <>
+        {folded ? <>
+          {edgeFilter !== 'all' && <button type="button" className="btn btn-sm btn-on" onClick={()=>{setEdgeFilter('all'); moreTools.current?.focus();}}>
+            {edgeFilter === 'relation' ? '仅关联线' : '仅综合线'} · 显示全部
+          </button>}
+          {focusChain && <button type="button" className="btn btn-sm btn-on" onClick={()=>{setFocusChain(false); moreTools.current?.focus();}}>链路聚焦 · 退出</button>}
+        </> : <>
         <span className="pb-sep" />
         {clue ? <select className="input input-xs clue-filter" aria-label={biText('筛选连线', 'Filter threads')}
           value={edgeFilter} onChange={(e) => setEdgeFilter(e.currentTarget.value as typeof edgeFilter)}>
@@ -1987,6 +2036,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         >
           <Icon name="eye" size={14} /> {clue ? biText('链路聚焦', 'Focus links') : '链路聚焦'}
         </button>
+        </>}
           {edgeFilter !== 'all' && <span role="status" data-testid="edge-filter-count">
             {biText(`显示 ${visibleEdges.length} / ${availableEdges.length} 条连线`, `Showing ${visibleEdges.length} / ${availableEdges.length} links`)}
           </span>}
@@ -2002,7 +2052,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             {biText(`${items.length} 张卡片 · ${board.edges.length} 根线`, `${items.length} cards · ${board.edges.length} threads`)} ·{' '}
             <span aria-live="polite" className={saving === 'error' ? 'warn-text' : ''}>{saving === 'saved' ? biText('已保存', 'Saved') : saving === 'error' ? biText('保存失败', 'Save failed') : biText('保存中…', 'Saving…')}</span>
           </> : <>
-            {items.filter(it => it.type !== 'frame').length} 张卡片 · {counts.files - counts.dangling} 个文件{counts.dangling ? <span className="warn-text"> · 另有 {counts.dangling} 张卡片的文件已不在文枢</span> : null}{counts.kb ? ` · ${counts.kb} 张知识卡` : ''} · {board.edges.length} 条连线 ·{' '}
+            {!folded && <>{items.filter(it => it.type !== 'frame').length} 张卡片 · {counts.files - counts.dangling} 个文件{counts.dangling ? <span className="warn-text"> · 另有 {counts.dangling} 张卡片的文件已不在文枢</span> : null}{counts.kb ? ` · ${counts.kb} 张知识卡` : ''} · {board.edges.length} 条连线 ·{' '}</>}
+            {folded && !readOnly && !archived && (autoGrid ? '自动布局 · ' : '手动布局 · ')}
+            {folded && !!counts.dangling && <span className="warn-text">{counts.dangling} 个文件缺失 · </span>}
             {saving === 'saved' ? '已自动保存' : saving === 'error' ? <span className="warn-text">保存失败</span> : '保存中…'}
           </>}
         </span>
