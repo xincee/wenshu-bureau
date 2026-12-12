@@ -285,6 +285,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [files, setFiles] = useState<Map<number, FileRow>>(new Map());
   const [textInfo,setTextInfo] = useState<Record<number,FileTextInfo>>({});
   const [textTrigger,setTextTrigger] = useState<HTMLButtonElement>();
+  const [onlyProblems,setOnlyProblems] = useState(false);
+  const [textPeek,setTextPeek] = useState<{id:string; original:Viewport; trigger:HTMLButtonElement}>();
   const [checkingText,setCheckingText] = useState(false);
   const [textNotice,setTextNotice] = useState('');
   const [fileState, setFileState] = useState<Record<number, string>>({});
@@ -339,6 +341,15 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   boardRef.current = board;
   const vpRef = useRef(vp);
   vpRef.current = vp;
+  // A temporary file inspection must not replace the saved camera on autosave or unmount.
+  const savedView = useRef(vp);
+  savedView.current = textPeek?.original ?? vp;
+  const returnFromText = () => {
+    if (!textPeek) return;
+    setVp(textPeek.original);
+    setTextPeek(undefined);
+    textPeek.trigger.focus({preventScroll:true});
+  };
   const edgeModeRef = useRef(edgeMode);
   edgeModeRef.current = edgeMode;
   const saveTimer = useRef<any>(null);
@@ -426,7 +437,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     setSaving('saving');
     const currentDrag = drag.current;
     const b = currentDrag?.t === 'bend' ? bendThread(boardRef.current, currentDrag.id, currentDrag.initial) : boardRef.current;
-    const p = api.saveBoard(projectId, { items: b.items, edges: b.edges, viewport: vpRef.current }).then(
+    const p = api.saveBoard(projectId, { items: b.items, edges: b.edges, viewport: savedView.current }).then(
       () => setSaving((s) => (s === 'saving' ? 'saved' : s)),
       (e) => {
         setSaving('error');
@@ -450,7 +461,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     if (saveTimer.current) {
       clearTimeout(saveTimer.current);
       const b = boardRef.current;
-      void api.saveBoard(projectId, { items: b.items, edges: b.edges, viewport: vpRef.current });
+      void api.saveBoard(projectId, { items: b.items, edges: b.edges, viewport: savedView.current });
     }
   }, [projectId]);
   // Viewport changes are saved quietly (no history entry).
@@ -459,7 +470,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     if (!loaded) return;
     clearTimeout(vpTimer.current);
     vpTimer.current = setTimeout(() => {
-      if (!saveTimer.current) void api.saveViewport(projectId, vpRef.current);
+      if (!saveTimer.current) void api.saveViewport(projectId, savedView.current);
     }, 1200);
   }, [vp]);
   useEffect(() => () => clearTimeout(vpTimer.current), []);
@@ -1170,6 +1181,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('.modal-mask, .palette-mask')) return;
+      if (textPeek && e.key === 'Escape' && !drag.current) {
+        returnFromText();
+        e.preventDefault();
+        return;
+      }
       if (trace && e.key === 'Escape' && !drag.current) {
         setTrace(undefined);
         e.preventDefault();
@@ -1313,9 +1329,24 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const batch = newFiles && !readOnly && !archived && !clue && !edge &&
     newFiles.ids.length === sel.size && newFiles.ids.every(id => sel.has(id) && byId.get(id)?.type === 'file') ? newFiles : undefined;
   useEffect(() => { if (newFiles && !batch) setNewFiles(undefined); }, [newFiles,batch]);
-  useEffect(() => { if (!batch) setTextTrigger(undefined); }, [batch]);
-  const batchFiles = batch ? selItems.map(item => ({item, info:item.fileId === null ? undefined : textInfo[item.fileId]})) : [];
-  const indexedCount = batchFiles.filter(f => f.info?.indexed).length;
+  const selectedFiles = useMemo(() => items.filter(item => item.type === 'file' && sel.has(item.id)),[items,sel]);
+  const textScope = batch ? '本批' : selectedFiles.length ? '选中' : '整板';
+  const reviewFiles = useMemo(() => (selectedFiles.length ? selectedFiles : items.filter(item => item.type === 'file')).map(item => {
+    const info = item.fileId === null ? undefined : textInfo[item.fileId];
+    const state = item.fileId === null ? undefined : fileState[item.fileId];
+    return {item,info,needsAttention:!info?.indexed || state === 'offline' || state === 'missing'};
+  }),[items,selectedFiles,textInfo,fileState]);
+  const indexedCount = reviewFiles.filter(f => f.info?.indexed).length;
+  const problems = reviewFiles.filter(f => f.needsAttention);
+  const openText = (trigger:HTMLButtonElement) => {
+    setTextNotice('');
+    setOnlyProblems(false);
+    setTextTrigger(trigger);
+  };
+  useEffect(() => {
+    if (clue || !reviewFiles.length) setTextTrigger(undefined);
+  },[clue,reviewFiles.length]);
+  useEffect(() => { setTextPeek(undefined); }, [sel,clue]);
   const closeText = () => {
     setTextTrigger(undefined);
     textTrigger?.focus({preventScroll:true});
@@ -1864,6 +1895,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         </>}
         </>}
         <span className="spacer" />
+        {!clue && !batch && !!reviewFiles.length && <button type="button" className="btn btn-sm"
+          aria-haspopup="dialog" data-testid="board-text-state" onClick={e => openText(e.currentTarget)}>
+          正文状态 · {textScope} {reviewFiles.length}{problems.length > 0 && ' · ' + problems.length + ' 需处理'}
+        </button>}
         <span className="muted small" data-testid="board-status">
           {clue ? <>
             {biText(`${items.length} 张卡片 · ${board.edges.length} 根线`, `${items.length} cards · ${board.edges.length} threads`)} ·{' '}
@@ -1903,6 +1938,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         }}
         data-testid="board-canvas"
       >
+        {textPeek && byId.has(textPeek.id) && <button type="button" className="btn btn-sm pb-text-return"
+          autoFocus title="返回原视图（Esc）" onMouseDown={e=>e.stopPropagation()} onClick={returnFromText}>返回原视图</button>}
         {clue && clueJob.status === 'running' && <div className="clue-worker-status" role="status" onMouseDown={(e) => e.stopPropagation()}>
           <span>{clueJob.phase === 'linking' ? biText('正在核对关联', 'Checking relationships')
             : biText(`正在读第 ${Math.min(clueJob.total, clueJob.completed + 1)}/${clueJob.total} 份文件`, `Reading file ${Math.min(clueJob.total, clueJob.completed + 1)}/${clueJob.total}`)}</span>
@@ -2181,7 +2218,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               selected={sel.has(it.id)}
               single={!readOnly && single?.id === it.id}
               editing={!readOnly && editing === it.id}
-              dimmed={isItemDimmed(it)}
+              textLocated={textPeek?.id === it.id}
+              dimmed={textPeek?.id !== it.id && isItemDimmed(it)}
               traceBadge={traced?.badges.get(it.id)}
               traceModel={traced?.target === it.id ? traced.model : undefined}
               onTrace={model => {
@@ -2299,10 +2337,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         <div role="status">
           <strong>已加入 {batch.ids.length} 个文件{batch.skipped > 0 && ' · 跳过 ' + batch.skipped + ' 个'}</strong>
           <div>
-            <button type="button" className="pb-batch-locate" aria-haspopup="dialog" onClick={e => {
-              setTextNotice('');
-              setTextTrigger(e.currentTarget);
-            }}>正文状态 · {indexedCount}/{batchFiles.length} 有索引</button>
+            <button type="button" className="pb-batch-locate" aria-haspopup="dialog" onClick={e => openText(e.currentTarget)}>正文状态 · {indexedCount}/{reviewFiles.length} 有索引</button>
             <button type="button" className="pb-batch-locate" onClick={() => fit(selItems)}>定位本批</button>
           </div>
           <small>{batch.ids.length > 80 ? '每次最多分析 80 张卡片，请分批选择。' : '先预览本批资料，确认后再分析。'}</small>
@@ -2320,22 +2355,31 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           analysisTrigger.current?.focus({preventScroll:true});
         }}>仅保留文件</button>
       </section>}
-      {batch && textTrigger && <Modal title="本批正文状态" className="pb-text-review" width={540} onClose={closeText}
+      {textTrigger && <Modal title={textScope + '文件的正文状态'} className="pb-text-review" width={540} onClose={closeText}
         footer={<>
           <button type="button" className="btn" autoFocus disabled={checkingText} onClick={refreshText}>
             {checkingText ? '刷新中…' : '刷新状态'}
           </button>
           <button type="button" className="btn btn-primary" onClick={closeText}>返回看板</button>
         </>}>
-        <div role="status">{textNotice && textNotice + ' · '}{indexedCount} / {batchFiles.length} 个文件有正文索引</div>
+        <div role="status">{textNotice && textNotice + ' · '}{indexedCount} / {reviewFiles.length} 个文件有正文索引</div>
         <p>分析范围以预览中的片段为准。刷新只检查本地状态。</p>
-        {batchFiles.map(({item,info}) => <section key={item.id}>
+        <label className="pb-text-filter">
+          <input type="checkbox" checked={onlyProblems} onChange={e => setOnlyProblems(e.target.checked)} />
+          只看需处理的文件（{problems.length}）
+        </label>
+        {onlyProblems && !problems.length && <p role="status">当前范围没有需要处理的文件。</p>}
+        {(onlyProblems ? problems : reviewFiles).map(({item,info}) => <section key={item.id}>
           <div>
             <strong>{(item.fileId !== null && files.get(item.fileId)?.name) || item.fileName}</strong>
             <b data-indexed={!!info?.indexed}>{info?.label ?? '未取得索引状态'}</b>
             <small>{info?.detail ?? '请确认文件仍在文枢中。'}</small>
           </div>
-          <button type="button" className="btn btn-sm" onClick={() => {closeText();centerOn(item);}}>定位卡片</button>
+          <button type="button" className="btn btn-sm" aria-label={'定位卡片 · ' + ((item.fileId !== null && files.get(item.fileId)?.name) || item.fileName)} onClick={() => {
+            setTextPeek({id:item.id,original:textPeek?.original ?? vpRef.current,trigger:textTrigger});
+            closeText();
+            centerOn(item);
+          }}>定位卡片</button>
         </section>)}
       </Modal>}
       {cluePanel === 'comparison' && <ClueComparison projectId={projectId} items={items} edges={board.edges} files={files} decision={decision}
@@ -2478,11 +2522,11 @@ function CardSummary({ text, lead }: { text: string; lead: boolean }) {
 }
 
 function BoardItemView({
-  it, file, fstate, textInfo, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
+  it, file, fstate, textInfo, textLocated, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
   clue, clueNumberValue, clueOptionNumber, clueArchived, clueClosed, frozen, premiseWarning, clueEvidence, onOpenSource, onClueInspect,
   onToggleTask, onHistory, traceBadge, traceModel, onTrace, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
-  it: BoardItem; file?: FileRow; fstate?: string; textInfo?: FileTextInfo; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
+  it: BoardItem; file?: FileRow; fstate?: string; textInfo?: FileTextInfo; textLocated:boolean; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
   clue: boolean; clueNumberValue?: number; clueOptionNumber?: number; clueArchived: boolean; clueClosed: boolean; frozen: boolean;
   premiseWarning: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
@@ -2852,6 +2896,7 @@ function BoardItemView({
       className={`pb-item pb-${it.type} ${derivedKind ? `pb-derived is-${derivedKind}` : ''} ${selected ? 'sel' : ''} ${dimmed ? 'dimmed' : ''} ${stale ? 'is-stale' : ''} ${collapsed ? 'is-collapsed' : ''} ${it.color === 'ai' && !derivedKind ? 'ai' : ''}`}
       style={style}
       data-item={it.id}
+      data-text-located={textLocated || undefined}
       data-clue-role={clue ? it.meta?.role : undefined}
       data-clue-fact={clue && it.meta?.clueFact ? true : undefined}
       data-clue-tape={clue && it.type === 'note' && !derivedKind ? clueTape(it.id) : undefined}

@@ -90,6 +90,8 @@ try {
   let fileScope, mockPair;
   const drops = [];
   let batchContent, finishedIndex = false;
+  let offlineId;
+  const savedViews = [];
   const errors = [];
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -108,8 +110,8 @@ try {
       case 'getBoard':
         const board = core.getBoard(db,id);
         const textInfo = Object.fromEntries(board.files.map(f => [f.id,
-          core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)]));
-        return { ...board,textInfo, ...(fixture ? { items: fixture } : {}), fileState: {}, evidence: {} };
+          core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),f.id===offlineId?'offline':'ok',false)]));
+        return { ...board,textInfo, ...(fixture ? { items: fixture } : {}), fileState: offlineId ? {[offlineId]:'offline'} : {}, evidence: {} };
       case 'boardUpdateItemMeta':
         return core.updateBoardItemMeta(db, id, args[1], args[2]);
       case 'saveBoard':
@@ -186,6 +188,7 @@ try {
         });
         return core.runLattice(db, null, id, args[1], config, chat);
       case 'saveViewport':
+        savedViews.push(args[1]);
         return;
       default:
         throw Error(method);
@@ -318,6 +321,75 @@ try {
   });
   await page.getByText(/先把所在文件夹关联进来/).waitFor();
   assert.equal(await batch.count(),0);
+  // Reopen a board without an active drop. Mixed selections scope the status list to files only.
+  const textState = page.getByTestId('board-text-state');
+  const textFilter = statusDialog.getByRole('checkbox',{name:/只看需处理/});
+  const cameraBefore = () => page.locator('.pb-world').evaluate(el => el.style.transform);
+  const selectedIds = () => page.locator('.pb-item.sel').evaluateAll(nodes => nodes.map(n=>n.dataset.item).sort());
+  offlineId = 81;
+  db.run("UPDATE files SET text_status='error' WHERE id=83");
+  await page.setViewportSize({width:420,height:760});
+  await page.reload();
+  assert.match(await textState.innerText(),/整板 3 · 2 需处理/);
+  await textState.press('Enter');
+  await textFilter.check();
+  assert.equal(await statusDialog.locator('section').count(),2);
+  assert.match(await statusDialog.innerText(),/仅有缓存正文/);
+  assert.match(await statusDialog.innerText(),/提取失败/);
+  assert(await statusDialog.locator('.modal-body').evaluate(el => el.scrollWidth<=el.clientWidth+1));
+  if (process.env.TEXT_SCOPE_CAPTURE) await page.screenshot({path:process.env.TEXT_SCOPE_CAPTURE});
+  await page.keyboard.press('Escape');
+  assert(await textState.evaluate(el=>el===document.activeElement));
+  await page.setViewportSize({width:1320,height:860});
+  await page.getByTestId('board-fit').click();
+  await page.locator('[data-item="n0"]').click();
+  assert.match(await textState.innerText(),/整板 3/);
+  await page.getByTestId('board-item-file').filter({hasText:'案例83'}).click({modifiers:['Shift']});
+  assert.match(await textState.innerText(),/选中 1 · 1 需处理/);
+  await page.getByTestId('board-item-file').filter({hasText:'案例82'}).click({modifiers:['Shift']});
+  assert.match(await textState.innerText(),/选中 2 · 1 需处理/);
+  const viewAtStart = await cameraBefore();
+  const selectedAtStart = await selectedIds();
+  assert.equal(selectedAtStart.length,3);
+  await textState.press('Enter');
+  assert.equal(await statusDialog.locator('section').count(),2);
+  await textFilter.check();
+  assert.equal(await statusDialog.locator('section').count(),1);
+  const oldSaveCount = savedViews.length;
+  await statusDialog.getByRole('button',{name:'定位卡片'}).press('Enter');
+  assert.match(await page.locator('[data-text-located]').innerText(),/案例83/);
+  assert.notEqual(await cameraBefore(),viewAtStart);
+  assert.deepEqual(await selectedIds(),selectedAtStart);
+  for (let i=0;i<100 && savedViews.length===oldSaveCount;i++) await new Promise(resolve=>setTimeout(resolve,25));
+  assert(savedViews.length>oldSaveCount);
+  const savedCamera = savedViews.at(-1);
+  // Compare both cameras using the browser's CSS precision.
+  assert.equal(viewAtStart,await page.evaluate(v=>{
+    const el=document.createElement('div');
+    el.style.transform='translate('+v.x+'px, '+v.y+'px) scale('+v.zoom+')';
+    return el.style.transform;
+  },savedCamera));
+  await page.getByRole('button',{name:'返回原视图'}).press('Enter');
+  assert.equal(await cameraBefore(),viewAtStart);
+  assert.deepEqual(await selectedIds(),selectedAtStart);
+  assert(await textState.evaluate(el=>el===document.activeElement));
+  await textState.click();
+  await statusDialog.getByRole('button',{name:/定位卡片 · 案例82/}).press('Enter');
+  await page.keyboard.press('Escape');
+  assert.equal(await cameraBefore(),viewAtStart);
+  assert.deepEqual(await selectedIds(),selectedAtStart);
+  archived = true;
+  await page.reload();
+  await textState.click();
+  await textFilter.check();
+  db.run("UPDATE files SET text_status='ok' WHERE id=83");
+  offlineId = undefined;
+  await statusDialog.getByRole('button',{name:'刷新状态'}).click();
+  await statusDialog.getByText(/没有需要处理/).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(calls,0);
+  assert.deepEqual(core.getBoard(db,id).items.filter(it=>[82,83].includes(it.fileId)).map(it=>[it.id,it.x,it.y]),initialPositions);
+  archived = false;
   batchContent = undefined;
   core.saveBoard(db,id,{items,edges:[]});
   for (skin of ['clue', 'standard']) {
