@@ -1,0 +1,85 @@
+import {expect,it,vi} from 'vitest';
+import {Store} from '../src/core/store';
+import {createProject,getBoard,saveBoard,isDerivedCardStale} from '../src/core/projects';
+import {addReport,arrange,protect,type Run} from '../src/core/lattice';
+import {previewLattice,runLattice,latticeRequest,reviewLens,revokeLattice} from '../src/core/lattice-service';
+import {WASM} from './helpers';
+
+const cfg={baseUrl:'https://example.invalid/v1',model:'test',enabled:true,budgetChars:12000};
+async function setup(){
+  const store=await Store.open(null,WASM);
+  const id=createProject(store,'新品').id;
+  const items=Array.from({length:30},(_,i)=>({id:'c'+i,type:'note' as const,x:0,y:0,w:200+i,h:160,z:i,text:'无关便签'+i}));
+  items[28].text='检测报告推迟至12月22日';
+  items[29].text='合同：报价 6500，邮箱 sample@example.org';
+  saveBoard(store,id,{items,edges:[{id:'e1',from:'c28',to:'c29'}]});
+  const selection={ids:['c28'],question:''};
+  const pre=previewLattice(store,null,id,selection,cfg);
+  const run:Run={...selection,hash:pre.hash,include:['S1'],confirmed:[],grant:true};
+  return {store,id,pre,run};
+}
+const reply=async()=>JSON.stringify({summary:'需要核查',disagreement:'未确认改期',
+  rows:[{model:'dependency',judgment:'时间风险',ref:'S1',quote:'检测报告推迟'},
+    {model:'alternatives',judgment:'已经开售',ref:'S1',quote:'报告已收到'},
+    {model:'premortem',judgment:'广告',ref:'S2',quote:'检测报告推迟'}]});
+it('retrieves connected evidence beyond card 24, masks and gates cloud material',async()=>{
+  const {pre,run}=await setup();
+  expect(pre.materials.map(s=>s.card)).toEqual(['c28','c29']);
+  expect(pre.materials[1]).toMatchObject({sensitive:true,layer:'关联'});
+  expect(pre.materials[1].text).not.toContain('example.org');
+  expect(()=>latticeRequest(pre,{...run,grant:false})).toThrow(/授权/);
+  expect(()=>latticeRequest(pre,{...run,include:['S1','S2']})).toThrow(/单独/);
+  expect(JSON.stringify(latticeRequest(pre,run).messages)).not.toContain('6500');
+  expect(protect('password: abc123',false).text).not.toContain('abc123');
+});
+it('does not send changed material after preview or use results after a midflight edit',async()=>{
+  const {store,id,run}=await setup();
+  const edit=()=>store.run("UPDATE project_items SET text = '变动' WHERE id = 'c28'");
+  const fn=vi.fn(async()=>{edit();return reply();});
+  await expect(runLattice(store,null,id,run,cfg,fn)).rejects.toThrow(/变化/);
+  await expect(runLattice(store,null,id,run,cfg,fn)).rejects.toThrow(/变化/);
+  expect(fn).toHaveBeenCalledTimes(1);
+  expect(getBoard(store,id).items).toHaveLength(30);
+});
+it('keeps reports in preview, rejects invented quotes, persists one traceable result and supports rollback',async()=>{
+  const {store,id,run}=await setup();
+  const {report}=await runLattice(store,null,id,run,cfg,reply);
+  expect(report!.rows.map(r=>r.evidence)).toEqual(['原文匹配','证据不足','证据不足']);
+  expect(previewLattice(store,null,id,run,cfg).authorized).toBe(true);
+  expect(previewLattice(store,null,id,run,{...cfg,model:'other'}).authorized).toBe(false);
+  revokeLattice(store,id);
+  expect(previewLattice(store,null,id,run,cfg).authorized).toBe(false);
+  const before=getBoard(store,id);
+  expect(before.items).toHaveLength(30);
+  const after=arrange(addReport(before,report!,()=>'g1'));
+  expect(()=>addReport(after,report!,()=>'g2')).toThrow(/已在/);
+  saveBoard(store,id,after);
+  const loaded=getBoard(store,id);
+  const card=loaded.items.find(x=>x.id.startsWith('grid_'))!;
+  expect(card.meta?.locked).toBe(true);
+  expect(isDerivedCardStale(loaded,card)).toBe(false);
+  loaded.items.find(i=>i.id==='c28')!.text+='调整';
+  expect(isDerivedCardStale(loaded,card)).toBe(true);
+  saveBoard(store,id,before);
+  expect(getBoard(store,id).items).toHaveLength(30);
+});
+it('keeps extracted models out of the active library until review',async()=>{
+  const {store,id,run}=await setup();
+  const extract=async()=>JSON.stringify({name:'履约节点',method:'核对前置条件',limit:'需日期',ref:'S1',quote:'检测报告推迟'});
+  const {draft}=await runLattice(store,null,id,{...run,extract:true},cfg,extract);
+  expect(previewLattice(store,null,id,run,cfg).models.some(x=>x.name===draft!.name)).toBe(false);
+  reviewLens(store,draft!.id,true);
+  const pre=previewLattice(store,null,id,run,cfg);
+  expect(pre.models.at(-1)?.name).toBe('履约节点');
+  expect(pre.drafts).toHaveLength(0);
+  expect(()=>latticeRequest(pre,{...run,hash:pre.hash,modelIds:[draft!.id]})).toThrow(/单独/);
+});
+it('packs unequal cards deterministically without overlap or changes to edges',async()=>{
+  const {store,id}=await setup();
+  const raw=getBoard(store,id);
+  const result=arrange(raw);
+  expect(arrange(result).items).toEqual(result.items);
+  expect(result.edges).toEqual(raw.edges);
+  for(const [i,a] of result.items.entries())for(const b of result.items.slice(i+1))
+    expect(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y).toBe(true);
+});

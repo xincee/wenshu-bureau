@@ -1,3 +1,5 @@
+import {previewLattice,runLattice,reviewLens,revokeLattice} from '../core/lattice-service';
+import type {Selection as GridSelection, Run as GridRun} from '../core/lattice';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -2143,6 +2145,15 @@ export class Api {
     this.store.save();
     return res;
   }
+  latticePreview(id:number, input:GridSelection) {
+    return previewLattice(this.store,this.content,id,input,this.aiConfig());
+  }
+  latticeRun(id:number, run:GridRun) {
+    return runLattice(this.store,this.content,id,run,this.aiConfig(),this.aiChat(id),()=>this.aiConfig());
+  }
+  latticeRevoke(id:number) { revokeLattice(this.store,id); }
+  latticeReview(id:string,accept:boolean) { reviewLens(this.store,id,accept); }
+
   async boardAnalyzeRelation(projectId: number, fromId: string, toId: string, opts: boardai.AnalyzeRelationOpts = {}) {
     const send = this.aiChat(projectId);
     const res = await boardai.analyzePairRelation(this.store, this.content, projectId, fromId, toId, opts, send, (file) => this.cachedClueText(file));

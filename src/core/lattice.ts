@@ -1,0 +1,122 @@
+import {frameOf, sha256Hex, type Board, type BoardEdge, type BoardItem} from './projects';
+
+export interface Lens {
+  id: string; name: string; method: string; limit: string; version: number;
+  source?: string; quote?: string;
+}
+export const lenses: Lens[] = [
+  ['dependency','前置条件','追踪必要条件、依赖方向和截止时间。','时间相近不能证明因果。'],
+  ['alternatives','竞争性假设','给出另一种解释，寻找可以排除其中一种的证据。','同源转述不能当成独立证据。'],
+  ['premortem','失败预演','假设目标未实现，找出可能的失败点和可提前核查的信号。','预演是风险假说，不是已发生的事实。'],
+  ['feedback','系统动力学','检查存量、变化率、反馈和时间延迟。','缺少数据时不推算增长率。'],
+  ['threshold','阈值模型','区分触发条件、当前值和达到阈值后的变化。','只比较对象和单位一致的值。'],
+  ['network','网络模型','追踪参与者、关键连接和单点依赖。','连接数量不等于影响力。'],
+  ['opportunity','机会成本','比较采取方案后放弃的最佳替代收益。','缺少可比收益时不估算金额。'],
+].map(([id,name,method,limit])=>({id,name,method,limit,version:1}));
+
+export type Layer = '选中'|'关联'|'知识库'|'问题'|'自定义模型';
+export interface Material {
+  id:string; layer:Layer; text:string; sensitive:boolean; card?:string; entry?:number;
+  truncated?:boolean;
+}
+export interface Preview {
+  hash:string; materials:Material[]; models:Lens[]; drafts:Lens[];
+  local:boolean; host:string; model:string; authorized:boolean; ready:boolean;
+  budget:number; omitted:number; sourceHash:string;
+}
+export interface Selection { ids:string[]; question:string; modelIds?:string[] }
+export interface Run extends Selection {
+  hash:string; include:string[]; confirmed:string[]; grant:boolean; extract?:boolean;
+}
+export interface Finding {
+  model:string; judgment:string; quote:string; ref:string; counter:string; check:string;
+  evidence:'原文匹配'|'证据不足';
+}
+export interface Report {
+  rows:Finding[]; sources:Material[]; models:Lens[]; key:string;
+  question:string; sourceHash:string; summary:string; disagreement:string;
+}
+export function chooseLenses(text:string, custom:Lens[]) {
+  const extras=[
+    [/成本|价格|收益|预算|方案|投资|利润/,6],
+    [/增长|反馈|库存|循环|积压/,3],
+    [/阈值|上限|下限|超过|临界|截止/,4],
+    [/供应链|客户|连接|网络|传播/,5],
+  ] as const;
+  const selected = [lenses[0],lenses[1],lenses[2]];
+  for(const [pattern,i] of extras) if(pattern.test(text)) selected.push(lenses[i]);
+  return [...selected,...custom.filter(m=>text.includes(m.name))];
+}
+
+// Redact before preview. The same strings, with no file paths or raw IDs added, go to chat.
+export function protect(raw:string,local:boolean) {
+  const sensitive=/合同|银行|账户|密码|密钥|身份证|护照|薪资|工资|财务|发票|回款|报价|保密|机密|联系方式|confidential|invoice|salary|contract|password|token|secret|api.key/i.test(raw);
+  const masked=raw.replace(/(?:密码|密钥|password|token|secret|api.key)\s*[:：=]\s*\S+/gi,'[凭据]')
+    .replace(/\bsk-[\w-]{10,}/g,'[密钥]').replace(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g,'[邮箱]')
+    .replace(/(?:\d[ -]?){10,}\d[xX]?/g,'[号码]');
+  return {text:local?raw:masked,sensitive:sensitive||masked!==raw};
+}
+
+type Snap=Pick<Board,'items'|'edges'>;
+// Connected cards share a row group. Keep frame membership and IDs, including isolated notes.
+export function arrange(board:Snap):Snap {
+  const frames=board.items.filter(x=>x.type==='frame');
+  const buckets=new Map<string,BoardItem[]>([['',[]],...frames.map(f=>[f.id,[]] as [string,BoardItem[]])]);
+  const links=new Map<string,string[]>();
+  for(const e of board.edges) for(const [a,b] of [[e.from,e.to],[e.to,e.from]]) {
+    if(!links.has(a)) links.set(a,[]);
+    links.get(a)!.push(b);
+  }
+  const byId=new Map(board.items.map(i=>[i.id,i]));
+  for(const it of board.items) if(it.type!=='frame') buckets.get(frameOf(it,frames)?.id??'')!.push(it);
+  const positions=new Map<string,Partial<BoardItem>>();
+  let top=48;
+  for(const [frame,group] of buckets) {
+    const remaining=new Set(group.map(it=>it.id));
+    const ordered:BoardItem[]=[];
+    for(const it of group) {
+      if(!remaining.delete(it.id)) continue;
+      const queue=[it.id];
+      for(const id of queue) {
+        ordered.push(byId.get(id)!);
+        for(const dest of links.get(id)??[]) if(remaining.delete(dest)) queue.push(dest);
+      }
+    }
+    const cols=Math.max(1,Math.ceil(Math.sqrt(group.length*1.35)));
+    let x=80,y=top+(frame?64:0),h=0,right=0;
+    ordered.forEach((it,i)=>{
+      if(i && i%cols===0){y+=h+58;x=80;h=0;}
+      positions.set(it.id,{x,y});
+      x+=it.w+60;right=Math.max(x,right);h=Math.max(h,it.h);
+    });
+    if(frame){
+      const frameHeight=Math.max(150,y+h+32-top);
+      positions.set(frame,{x:48,y:top,w:Math.max(240,right-64),h:frameHeight});
+      top+=frameHeight+64;
+    }else if(group.length) top=y+h+80;
+  }
+  return {items:board.items.map(it=>({...it,...positions.get(it.id)})),edges:board.edges};
+}
+
+export function reportText(report:Report) {
+  return [report.question||'思维格栅', '综合判断（推论） '+report.summary,'分歧与盲区 '+report.disagreement,
+    ...report.rows.map(row=>{
+      const model=report.models.find(m=>m.id===row.model)!;
+      return ['【'+model.name+' v'+model.version+'】'+row.evidence,row.judgment,
+        row.quote?'['+row.ref+'] “'+row.quote+'”':'未找到可核实引文',
+        '反证 '+row.counter,'核查 '+row.check].join('\n');
+    })].join('\n\n');
+}
+export function addReport(board:Snap, report:Report, newId:()=>string):Snap {
+  const key='grid_'+sha256Hex(report.key).slice(0,22);
+  if(board.items.some(i=>i.id===key)) throw Error('此分析已在看板中');
+  const ids=report.sources.flatMap(s=>s.card?[s.card]:[]);
+  const card:BoardItem={id:key,type:'note',x:0,y:0,w:390,h:340,z:board.items.length+1,
+    text:reportText(report),color:'#FFF1C2',fileId:null,kbId:null,fileName:'',filePath:'',
+    meta:{derivedKind:'synthesis',locked:true,sourceItemIds:ids,sourceHash:report.sourceHash,
+      perspective:'思维格栅',points:report.rows.map(r=>r.judgment),blindspot:report.disagreement,
+      actionHint:report.rows.map(r=>r.check).join('；'),updatedAt:Date.now()}};
+  const edges:BoardEdge[]=ids.map(from=>({id:newId(),from,to:key,arrow:'end',label:'依据',kind:'synthesis',
+    color:'#ca8a19',meta:{cardId:key,groupId:key,perspective:'思维格栅'}}));
+  return {items:[...board.items,card],edges:[...board.edges,...edges]};
+}

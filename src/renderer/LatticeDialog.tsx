@@ -1,0 +1,115 @@
+import React,{useEffect,useState} from 'react';
+import {api} from './api';
+import {Modal,confirmDialog} from './ui';
+import {chooseLenses,type Preview,type Report,type Run} from '../core/lattice';
+
+export function LatticeDialog({projectId,ids,onClose,onLocate,onApply}:{
+  projectId:number;ids:string[];onClose:()=>void;onLocate:(id:string)=>void;onApply:(r:Report)=>void;
+}){
+  const [preview,setPreview]=useState<Preview>();
+  const [selected,setSelected]=useState<string[]>([]);
+  const [custom,setCustom]=useState<string[]>([]);
+  const [question,setQuestion]=useState('');
+  const [query,setQuery]=useState('');
+  const [grant,setGrant]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [report,setReport]=useState<Report>();
+  const [error,setError]=useState('');
+  const [library,setLibrary]=useState(false);
+  const handle=async(fn:()=>Promise<void>)=>{
+    setBusy(true);setError('');
+    try{await fn();}catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
+  };
+  const refresh=async(q:string)=>{
+    const next=await api.latticePreview(projectId,{ids,question:q});
+    setPreview(next);setQuery(q);setGrant(false);setCustom([]);
+    setSelected(next.materials.filter(m=>next.local||!m.sensitive).map(m=>m.id));
+    setReport(undefined);
+  };
+  useEffect(()=>{void handle(()=>refresh(''));},[]);
+  const p=preview;
+  const sources=p?.materials.filter(m=>selected.includes(m.id))??[];
+  const size=sources.reduce((n,s)=>n+s.text.length,0)+Math.max(0,sources.length-1);
+  const models=chooseLenses(sources.map(s=>s.text).join(' '),[]);
+  const changed=query!==question;
+  const eligible=p?.ready&&!busy&&!changed&&size<=p.budget&&(p.local||p.authorized||grant)&&
+    sources.some(s=>s.layer==='选中')&&(!query||sources.some(s=>s.layer==='问题'));
+  const toggle=(list:string[],id:string)=>list.includes(id)?list.filter(x=>x!==id):[...list,id];
+  const run=(extract=false)=>handle(async()=>{
+    if(!p||!eligible)return;
+    const input:Run={ids,question:query,hash:p.hash,include:selected,modelIds:extract?[]:custom,
+      confirmed:[...sources.filter(s=>s.sensitive).map(s=>s.id),...custom],grant,extract};
+    const result=await api.latticeRun(projectId,input);
+    if(result.draft){await refresh(query);setLibrary(true);}
+    if(result.report)setReport(result.report);
+  });
+  const apply=()=>handle(async()=>{
+    if(!report||!p)return;
+    const current=await api.latticePreview(projectId,{ids,question:query});
+    if(current.sourceHash!==p.sourceHash||JSON.stringify(current.materials)!==JSON.stringify(p.materials)||
+      current.host!==p.host||current.model!==p.model||JSON.stringify(current.models)!==JSON.stringify(p.models))
+      throw Error('来源或模型已改变，请重新分析');
+    onApply(report);
+  });
+  return <Modal width={930} className="lattice" title="思维格栅 · 深度分析" onClose={onClose}
+    footer={<>
+      <button className="btn" onClick={onClose}>{busy?'关闭窗口':'取消'}</button>
+      {report?<><button className="btn" disabled={busy} onClick={()=>void handle(()=>refresh(question))}>返回取材</button>
+        <button className="btn btn-primary" disabled={busy} data-testid="lattice-apply" onClick={apply}>确认生成分析卡并自动布局</button></>:
+        <><button className="btn" disabled={!eligible} onClick={()=>run(true)}>提炼模型草稿</button>
+        <button className="btn btn-primary" disabled={!eligible} data-testid="lattice-run" onClick={()=>run()}>{busy?'处理中…':'开始交叉分析'}</button></>}
+    </>}>
+    {error&&<div className="lg-warning" role="alert">{error}</div>}
+    {busy&&<p role="status">正在处理，请稍候。关闭窗口不会撤回已发送的请求。</p>}
+    {report?<section data-testid="lattice-report">
+      <div className="lg-summary"><strong>{report.question}</strong><p>{report.summary}</p><b>分歧与盲区</b>　{report.disagreement}</div>
+      <p>以下为模型推断。原文匹配仅说明引文存在，仍需核对它是否支持判断。</p>
+      <div className="lg-scroll"><table><thead><tr><th>视角</th><th>判断与依据</th><th>反证或其他解释</th><th>下一步核查</th></tr></thead>
+        <tbody>{report.rows.map(r=><tr key={r.model}><th>{report.models.find(m=>m.id===r.model)?.name}</th>
+          <td>{r.judgment}<br/><b style={{color:r.quote?'var(--primary)':'var(--warn)'}}>{r.evidence} {r.ref}</b>{r.quote&&<p>“{r.quote}”</p>}</td>
+          <td>{r.counter}</td><td>{r.check}</td></tr>)}</tbody></table></div>
+      <h4>本次资料 · {report.sources.length}</h4>
+      {report.sources.map(s=><details key={s.id}><summary>{s.id} · {s.layer}　{s.text.slice(0,48)}</summary>
+        <p>{s.text}</p>{s.card&&<button className="btn btn-sm" onClick={()=>onLocate(s.card!)}>关闭预览并定位原卡</button>}</details>)}
+      <p>确认后将在整个看板开启自动布局，并添加锁定的分析卡和来源连线。可用撤销恢复原图。</p>
+    </section>:p&&<fieldset disabled={busy}>
+      <div className="lg-bar"><strong>{p.local?'本机推理':'云端或局域网'} · {p.ready?p.model:'未配置'}</strong>
+      <span>{p.host}</span><button className="btn btn-sm" onClick={()=>setLibrary(!library)}>模型库 · 待确认 {p.drafts.length}</button></div>
+      {library&&<div className="lg-library">
+        {p.drafts.map(d=>{
+          const prior=p.models.find(m=>m.name===d.name);
+          return <article key={d.id}><b>待确认 · {d.name}</b><p>{d.method}</p><p>限制 · {d.limit}</p>
+            <p>{d.source} · “{d.quote}”</p>
+            <p>{prior?'同名版本 v'+prior.version+' · '+prior.method:'仅核对了单一来源的引文，仍需独立佐证。'}</p>
+            {[true,false].map(accept=><button key={String(accept)} className="btn btn-sm" onClick={()=>void handle(async()=>{
+              if(!await confirmDialog(accept?'确认启用模型':'驳回模型草稿',d.name+' · '+d.method))return;
+              await api.latticeReview(d.id,accept);await refresh(query);
+            })}>{accept?'审核并启用':'驳回'}</button>)}</article>;
+        })}
+        {p.models.map(m=><details key={m.id}><summary>{m.name} · v{m.version}</summary><p>{m.method}</p><p>{m.limit}</p>
+          {m.source&&<><p>{m.source} · {m.quote}</p><label><input type="checkbox" checked={custom.includes(m.id)}
+            onChange={()=>setCustom(toggle(custom,m.id))}/> 允许本次分析使用模型名称、方法和限制</label></>}</details>)}
+      </div>}
+      {!p.ready&&<div className="lg-warning">可在本地预览资料。请在设置中启用 AI 并配置模型后重新打开。</div>}
+      <div className="lg-question"><input aria-label="分析问题" maxLength={400} placeholder="想核实什么？留空则综合所选资料" value={question}
+        onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)void handle(()=>refresh(question));}}/>
+        <button className="btn" onClick={()=>void handle(()=>refresh(question))}>更新取材</button></div>
+      <div className="lg-summary"><b>本轮视角</b>　{[...models,...p.models.filter(m=>custom.includes(m.id))].map(m=>m.name).join('  ·  ')}
+       <div>已选 {sources.length} / {p.materials.length} 段　{size} / {p.budget} 字　{p.omitted>0?'未纳入 '+p.omitted+' 张卡片（无效或超出关联上限）':''}</div>
+      </div>
+      {!p.local&&p.ready&&<div className="lg-warning">
+        {p.authorized?<>已授权本项目的普通片段。<button className="btn btn-sm" onClick={()=>void handle(async()=>{await api.latticeRevoke(projectId);await refresh(query);})}>撤销授权</button></>:
+          <label><input type="checkbox" checked={grant} onChange={e=>setGrant(e.target.checked)}/> 允许本项目向上述服务发送普通片段，成功分析后记住授权。</label>}
+        <div>请检查脱敏后的实际内容。敏感信息可能漏检，单独勾选仅授权本次发送。</div>
+      </div>}
+      {changed&&<p role="status">请先更新取材，核对问题和补充资料。</p>}
+      {size>p.budget&&<p className="lg-warning">超过预算，请减少勾选的片段。</p>}
+      {p.materials.map(s=><article key={s.id}><label>
+        <input type="checkbox" checked={selected.includes(s.id)} onChange={()=>setSelected(toggle(selected,s.id))}/>
+        <b>{s.id} · {s.layer}</b>{s.entry?' #'+s.entry:''}
+        {s.sensitive&&!p.local&&<strong>　单独确认</strong>}{s.truncated?'　已截取片段':''}
+        <div className="lg-source">{s.text}</div></label></article>)}
+    </fieldset>}
+  </Modal>;
+}

@@ -1031,3 +1031,23 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* Board analysis and source review */
+.lattice fieldset {border:0;padding:0;min-width:0;margin:0}
+.lattice article,.lattice details {padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin:8px 0;overflow-wrap:anywhere}
+.lattice summary,.lattice label {cursor:pointer}
+.lattice label {display:block}
+.lattice input[type=checkbox] {vertical-align:middle;margin-right:8px;accent-color:var(--primary)}
+.lattice p {margin:7px 0;line-height:1.55;overflow-wrap:anywhere}
+.lg-question,.lg-bar {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:10px 0}
+.lg-bar span {overflow-wrap:anywhere;flex:1;color:var(--muted)}
+.lg-question input {flex:1;min-width:140px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+.lg-summary,.lg-warning {padding:12px 14px;line-height:1.7;border-radius:10px;background:var(--primary-soft);overflow-wrap:anywhere;margin:10px 0}
+.lg-warning {background:var(--warn-bg);color:var(--warn)}
+.lg-source {white-space:pre-wrap;margin:6px 0 0 24px;line-height:1.6}
+.lg-scroll {overflow:auto}
+.lattice table {border-collapse:collapse;width:100%;table-layout:fixed;min-width:600px}
+.lattice th,.lattice td {border:1px solid var(--line);padding:12px;text-align:left;vertical-align:top;line-height:1.6;overflow-wrap:anywhere}
+.lattice th {background:var(--bg)}
+.lattice th:first-child {width:15%}
+.lattice .modal-foot {flex-wrap:wrap}

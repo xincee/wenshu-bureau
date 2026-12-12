@@ -1,3 +1,5 @@
+import {LatticeDialog} from './LatticeDialog';
+import {arrange,addReport} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, fmtDate, fmtSize, isDerivedCardStale, thumbUrl,
@@ -263,6 +265,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [saving, setSaving] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   const [drawer, setDrawer] = useState(false);
   const [dropHot, setDropHot] = useState(false);
+  const [gridIds,setGridIds]=useState<string[]|null>(null);
+  const [autoGrid,setAutoGrid]=useState(()=>localStorage.getItem('lattice-auto-'+projectId)==='on');
   const [harvestModal, setHarvestModal] = useState<null | { scopeKind: 'board' | 'frame' | 'selection' }>(null);
   const [perspModal, setPerspModal] = useState<
     | null
@@ -407,6 +411,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   /** Apply a change: remember the previous board for undo, then autosave. */
   const commit = (next: Snap, before: Snap = boardRef.current) => {
     if (readOnly) return;
+    if(autoGrid && !archived && (next.items.length!==before.items.length || next.edges!==before.edges ||
+      next.items.some((it,i)=>it.text!==before.items[i]?.text))) next=arrange(next);
     hist.current.past.push(clone(before));
     if (hist.current.past.length > 100) hist.current.past.shift();
     hist.current.future = [];
@@ -1538,6 +1544,20 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     <div className="pb-wrap">
       <div className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-testid="board-toolbar">
         {!readOnly && <>
+        {!archived && <>
+          <button className="btn btn-sm btn-primary" data-testid="lattice-open" disabled={!items.some(it=>it.type!=='frame')}
+            title="优先分析选中卡片，未选择时预览整板" onClick={async()=>{
+              const ids=(selNonFrame.length?selNonFrame:items.filter(it=>it.type!=='frame')).map(it=>it.id);
+              await flush();setGridIds(ids);
+            }}><Icon name="ai" size={14}/> 深度分析</button>
+          <button className={'btn btn-sm '+(autoGrid?'btn-on':'')} data-testid="lattice-auto" aria-pressed={autoGrid}
+            title="开启后立即重排全图，增删卡片、编辑或连线时自动排版。可撤销。"
+            onClick={()=>{
+              localStorage.setItem('lattice-auto-'+projectId,autoGrid?'off':'on');
+              setAutoGrid(!autoGrid);
+              if(!autoGrid){const next=arrange(boardRef.current);commit(next);fit(next.items);}
+            }}>自动布局{autoGrid?' · 开':''}</button>
+        </>}
         {!clue && toolButtons}
         <div className="pb-edge-modes" title={clue ? biText('选择连线类型后拖动卡片', 'Choose a thread type, then drag between cards') : '选择连线模式后再拖卡片连线'}>
           <button
@@ -2058,6 +2078,15 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
+      {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds}
+        onClose={()=>setGridIds(null)}
+        onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);setSel(new Set([id])); centerOn(it);}}}
+        onApply={report=>{
+          const next=arrange(addReport(boardRef.current,report,()=>newId('ge')));
+          commit(next);setGridIds(null);setAutoGrid(true);localStorage.setItem('lattice-auto-'+projectId,'on');
+          const card=next.items[next.items.length-1];setSel(new Set([card.id]));centerOn(card);
+          toast('已生成思维格栅，整批操作可撤销','ok');
+        }}/>}
       {harvestModal && (
         <BoardHarvestModal
           projectId={projectId}
