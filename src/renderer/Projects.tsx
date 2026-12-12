@@ -1327,10 +1327,27 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     return true;
   };
 
-  const visibleEdges = useMemo(
-    () => board.edges.filter((e) => (e.meta?.status !== 'rejected' || (clue && showRejected)) && (edgeFilter === 'all' || (e.kind ?? 'normal') === edgeFilter)),
-    [board.edges, edgeFilter, clue, showRejected],
-  );
+  const availableEdges = useMemo(() => board.edges.filter(e =>
+    e.meta?.status !== 'rejected' || (clue && showRejected)), [board.edges, clue, showRejected]);
+  const visibleEdges = useMemo(() => edgeFilter === 'all' ? availableEdges :
+    availableEdges.filter(e => e.kind === edgeFilter), [availableEdges, edgeFilter]);
+  const previousEdges = useRef(board.edges);
+  React.useLayoutEffect(() => {
+    const before = previousEdges.current;
+    previousEdges.current = board.edges;
+    if (!availableEdges.length) {
+      setEdgeFilter('all');
+      setFocusChain(false);
+    } else if (edgeFilter !== 'all' && before !== board.edges) {
+      const oldIds = new Set(before.map(e => e.id));
+      if (availableEdges.some(e => !oldIds.has(e.id) && e.kind !== edgeFilter)) {
+        setEdgeFilter('all');
+        return;
+      }
+    }
+    // A filtered-out selection must not remain a target for Delete.
+    if (selEdge && !visibleEdges.some(e => e.id === selEdge)) setSelEdge(null);
+  }, [availableEdges, visibleEdges, board.edges, edgeFilter, selEdge]);
 
   // ---------------------------------------------------------------- AI actions (relation / synthesis / discover / harvest / promote)
   const toggleDerivedMeta = async (it: BoardItem, patch: Partial<BoardItemMeta>) => {
@@ -1687,25 +1704,30 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           {!readOnly && <button className="btn btn-sm" data-testid="clue-split-all" disabled={!items.some((i) => i.meta?.clueExtract)}
             onClick={() => splitClueNotes(items.flatMap((i) => i.meta?.clueExtract?.clues ?? []))}>{biText('拆出便签', 'Split into notes')}</button>}
         </>}
+        {availableEdges.length > 0 && <>
         <span className="pb-sep" />
         {clue ? <select className="input input-xs clue-filter" aria-label={biText('筛选连线', 'Filter threads')}
           value={edgeFilter} onChange={(e) => setEdgeFilter(e.currentTarget.value as typeof edgeFilter)}>
           <option value="all">{biText('全部连线', 'All threads')}</option>
           <option value="relation">{biText('仅关联线', 'Relations only')}</option>
           <option value="synthesis">{biText('仅综合线', 'Synthesis only')}</option>
-        </select> : <div className="pb-edge-filters">
-          <button className={`pb-filter-pill ${edgeFilter === 'all' ? 'on' : ''}`} onClick={() => setEdgeFilter('all')} data-testid="edge-filter-all">全部连线</button>
-          <button className={`pb-filter-pill is-relation ${edgeFilter === 'relation' ? 'on' : ''}`} onClick={() => setEdgeFilter('relation')} data-testid="edge-filter-relation">仅关联线</button>
-          <button className={`pb-filter-pill is-synthesis ${edgeFilter === 'synthesis' ? 'on' : ''}`} onClick={() => setEdgeFilter('synthesis')} data-testid="edge-filter-synthesis">仅综合线</button>
+        </select> : <div className="pb-edge-filters" role="group" aria-label="筛选连线">
+          <button className={`pb-filter-pill ${edgeFilter === 'all' ? 'on' : ''}`} onClick={() => setEdgeFilter('all')} aria-pressed={edgeFilter === 'all'} data-testid="edge-filter-all">全部连线</button>
+          <button className={`pb-filter-pill is-relation ${edgeFilter === 'relation' ? 'on' : ''}`} onClick={() => setEdgeFilter('relation')} aria-pressed={edgeFilter === 'relation'} data-testid="edge-filter-relation">仅关联线</button>
+          <button className={`pb-filter-pill is-synthesis ${edgeFilter === 'synthesis' ? 'on' : ''}`} onClick={() => setEdgeFilter('synthesis')} aria-pressed={edgeFilter === 'synthesis'} data-testid="edge-filter-synthesis">仅综合线</button>
         </div>}
         <button
           className={`btn btn-sm ${focusChain ? 'btn-on' : ''}`}
           onClick={() => setFocusChain(!focusChain)}
-          data-testid="board-focus-chain"
+          data-testid="board-focus-chain" aria-pressed={focusChain}
           title={clue ? biText('聚焦相连的卡片与线', 'Focus connected cards and threads') : '开启后，选中任意卡片或连线只高亮其上下游链路，其余虚化'}
         >
           <Icon name="eye" size={14} /> {clue ? biText('链路聚焦', 'Focus links') : '链路聚焦'}
         </button>
+          {edgeFilter !== 'all' && <span role="status" data-testid="edge-filter-count">
+            {biText(`显示 ${visibleEdges.length} / ${availableEdges.length} 条连线`, `Showing ${visibleEdges.length} / ${availableEdges.length} links`)}
+          </span>}
+        </>}
         </>}
         <span className="spacer" />
         <span className="muted small" data-testid="board-status">
@@ -2193,6 +2215,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           const next = addReport(boardRef.current, report, () => newId('ge'));
           commit(next, boardRef.current, automatic, automatic ? 'on' : 'off');
           setGridIds(null);
+          setSelEdge(null);
           const card = boardRef.current.items[boardRef.current.items.length - 1];
           setSel(new Set([card.id]));
           centerOn(card);
