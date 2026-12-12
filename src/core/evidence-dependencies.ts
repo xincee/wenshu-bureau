@@ -71,7 +71,7 @@ export function evidenceDependencies(report:Pick<Report,'sources'|'rows'>) {
 // Keep raw offsets for the existing source viewer, including repeated occurrences.
 export function premiseMatches(sources:Material[],query:string) {
   const text=query.trim();
-  const hits:{ref:string;start:number;text:string;context:string;conditional:boolean}[]=[];
+  const hits:{ref:string;start:number;text:string;context:string;contextStart:number;conditional:boolean}[]=[];
   if(text.length<2 || text.includes('【中间省略】')) return hits;
   for(const source of sources){
     if(source.layer==='问题') continue;
@@ -81,7 +81,7 @@ export function premiseMatches(sources:Material[],query:string) {
       const after=raw.slice(start+text.length,start+text.length+72).split(/【中间省略】|[。！？；\n]/u)[0];
       const context=before+text+after;
       const conditional=/(?:如果|若(?!干)|仅当|只要|除非|前提下|为前提)/u.test(context);
-      hits.push({ref:source.id,start,text,context,conditional});
+      hits.push({ref:source.id,start,text,context,contextStart:start-before.length,conditional});
     }
   }
   return hits.sort((a,b)=>Number(a.conditional)-Number(b.conditional));

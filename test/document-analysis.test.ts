@@ -97,3 +97,18 @@ it('两份报价共享条件时可搜索未引用的审批记录，并保留否�
   expect(hits[0].context).toBe('预算未获批');
   expect(hits[1].start).toBe(sources[2].text.lastIndexOf('预算'));
 });
+
+import {pinSource} from '../src/core/lattice';
+it('核查引用保留重复句的第二处位置，原位上下文变化后不跳到第一处',()=>{
+  const s={...a,text:'预算获批。第二次预算获批。'};
+  const {ref,start,text,context,contextStart}=premiseMatches([s],'预算获批')[1];
+  const pin={ref,start,text,context,contextStart};
+  expect(start).toBe(s.text.lastIndexOf(text));
+  expect(pinSource([s],pin)).toBe(s);
+  expect(pinSource([{...s,text:s.text.replace('第二次','第三次')}],pin)).toBeUndefined();
+  expect(pinSource([{...s,layer:'问题'}],pin)).toBeUndefined();
+  const record={origin:'a'.repeat(64),basis:'旧备注',claim:'审批完成',outcome:'支持',recordedAt:1};
+  const read=(pins:unknown)=>sanitizeItemMeta({taskSource:'grid_123',checkRecord:{...record,pins}})?.checkRecord;
+  expect(read([pin,pin,{...pin,start:-1},{...pin,context:'不同内容'}])).toEqual({...record,pins:[pin]});
+  expect(read(undefined)).toEqual(record);
+});

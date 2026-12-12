@@ -112,7 +112,7 @@ export function projectShare(store: Store, id:number,acceptedOnly=false,
         const followup=findingFollowup(task,row,value,false);
         const warnings=auditFinding(row,report.sources,value);
         const notes=[followup.label];
-        if(followup.basis!==undefined && !followup.basis.trim()) notes.push('未填写核查依据');
+        if(followup.basis!==undefined && !followup.basis.trim() && !followup.pins?.length) notes.push('未填写核查依据');
         if(warnings.some(w=>w.startsWith('数值未核实'))) notes.push('有数值未在支持引文中找到');
         if(warnings.some(w=>!w.startsWith('数值未核实'))) notes.push('引文或资料范围需复核');
         if(deps.rows[entry.index].notes.length) notes.push('原稿有共用资料、重复引文或共同前提，请核对独立依据');

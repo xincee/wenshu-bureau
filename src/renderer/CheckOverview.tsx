@@ -4,8 +4,8 @@ import {sourceLocation} from '../core/source-position';
 import { QuoteContext } from './QuoteContext';
 import { reviewFinding } from '../core/lattice-evidence';
 import { usableJudgment } from '../core/lattice-coverage';
-import { projectChecks } from '../core/lattice';
-import { CHECK_OUTCOMES, type CheckRecord, type BoardItem } from '../core/projects';
+import { pinSource, projectChecks, type Report } from '../core/lattice';
+import { CHECK_OUTCOMES, type CheckPin, type CheckRecord, type BoardItem } from '../core/projects';
 import { confirmDialog, Modal } from './ui';
 
 export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLocate, onClose }: {
@@ -35,7 +35,7 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
     if (filter === '需复查' && !t.warning) return false;
     if (filter === '待核查' && t.done) return false;
     if (filter === '已完成' && !t.done) return false;
-    return [t.text,t.evidence?.title, t.original, t.perspective, t.record?.claim, t.record?.basis, t.record?.outcome].some((s) => s?.toLowerCase().includes(key));
+    return [t.text,t.evidence?.title, t.original, t.perspective, t.record?.claim, t.record?.basis, ...t.record?.pins?.map(p=>p.context)??[], t.record?.outcome].some((s) => s?.toLowerCase().includes(key));
   });
 
   const returnTo = React.useRef<string | undefined>(undefined);
@@ -111,7 +111,8 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
               {t.previous && t.record.riskSource && t.record.riskSource!==t.source &&
                 <button className="lg-link" onClick={()=>onLocate(t.record!.riskSource!)}>定位记录时的分析卡</button>}
               <strong>{t.record.claim}</strong>
-              <p>{t.record.basis || '未填写依据'}</p>
+              <p>{t.record.basis || (!t.record.pins?.length && '未填写依据')}</p>
+              <PinList pins={t.record.pins} report={t.trace?.report}/>
             </section>}
             {t.trace && <section className="check-trace" id={'trace-' + t.id} hidden={expanded !== t.id}>
               {expanded === t.id && <TaskTrace trace={t.trace} />}
@@ -150,9 +151,26 @@ function TaskTrace({ trace, origin }: { origin?: string; trace: NonNullable<Retu
   </>;
 }
 
-function BasisPicker({trace,index,basis,append}:{
+export function PinList({pins,report,remove}:{pins?:CheckPin[];report?:Report;remove?:(i:number)=>void}) {
+  return <>{pins?.map((pin,i)=>{
+    const source=report && pinSource(report.sources,pin);
+    const where=source && sourceLocation(source,pin.start,pin.text);
+    return <div className="check-pin" key={JSON.stringify(pin)} data-testid="check-pin">
+      <strong>{pin.ref} · {source?'快照第 '+(Array.from(source.text.slice(0,pin.start)).length+1)+' 字':'无法定位，请复核'}
+        {where && ' · '+where}{source?.fileVersion && ' · 文件版本 '+source.fileVersion.revision}</strong>
+      <p>{pin.context}</p>
+      {source && <details onToggle={e=>{if(e.currentTarget.open) e.currentTarget.querySelector('mark')?.focus();}}>
+        <summary>查看快照原文</summary>
+        <div className="pin-source">{source.text.slice(0,pin.start)}<mark tabIndex={-1}>{pin.text}</mark>{source.text.slice(pin.start+pin.text.length)}</div>
+      </details>}
+      {remove && <button type="button" className="btn btn-sm" onClick={()=>remove(i)}>移除引用</button>}
+    </div>;
+  })}</>;
+}
+
+function BasisPicker({trace,index,pins,append}:{
   trace:NonNullable<ReturnType<typeof projectChecks>[number]['trace']>;
-  index:number; basis:string; append:(value:string)=>void;
+  index:number; pins:CheckPin[]; append:(value:CheckPin)=>void;
 }) {
   const {report}=trace;
   const number=report.rows.indexOf(trace.task.findings[index])+1;
@@ -174,8 +192,10 @@ function BasisPicker({trace,index,basis,append}:{
         const offset=Array.from(source.text.slice(0,hit.start)).length+1;
         const version=source.fileVersion?' · 文件版本 '+source.fileVersion.revision:'';
         const line='【快照 '+hit.ref+version+(location?' · '+location:'')+' · 命中第 '+offset+' 字】'+hit.context;
-        const next=[basis.trimEnd(),line].filter(Boolean).join('\n');
-        const reason=basis.includes(line)?'已追加':next.length>2000?'追加后超过 2000 字，请先精简依据':'';
+        const {ref,start,text,contextStart,context}=hit;
+        const next={ref,start,text,contextStart,context};
+        const reason=pins.some(p=>p.ref===ref && p.start===start && p.text===text)?'已追加':
+          pins.length>=12?'已达 12 条引用上限':text.length>80?'请缩短关键词':'';
         return <blockquote key={hit.ref+':'+hit.start}>
           {hit.conditional && <strong>含条件词，请核实条件是否成立</strong>}
           <p>{line}</p>
@@ -192,7 +212,7 @@ function RecordEditor({ task, onSave, onClose }: {
   onSave: (record?: CheckRecord) => void;
   onClose: () => void;
 }) {
-  type Draft = Pick<CheckRecord, 'claim' | 'basis' | 'outcome'>;
+  type Draft = Pick<CheckRecord, 'claim' | 'basis' | 'outcome' | 'pins'>;
   const { trace, record } = task;
   const saved = record?.origin ?? '';
   const [origin, select] = useState(saved);
@@ -202,19 +222,19 @@ function RecordEditor({ task, onSave, onClose }: {
     claim: trace?.task.findings[trace.origins.indexOf(key)]?.judgment ?? '', basis: '', outcome: '仍无法判断',
   };
   const draft = drafts.get(origin) ?? initial(origin);
-  const { claim, basis, outcome } = draft;
+  const { claim, basis, outcome, pins=[] } = draft;
   const change = (patch: Partial<Draft>) => {
     const next = new Map(drafts);
     const value = { ...draft, ...patch };
     const base = initial(origin);
-    if (value.claim === base.claim && value.basis === base.basis && value.outcome === base.outcome) next.delete(origin);
+    if (value.claim === base.claim && value.basis === base.basis && value.outcome === base.outcome && JSON.stringify(value.pins??[])===JSON.stringify(base.pins??[])) next.delete(origin);
     else next.set(origin, value);
     setDrafts(next);
   };
   const save = async () => {
     const other = [...drafts.keys()].some(key => key !== origin);
     if (other && !await confirmDialog('只保存当前说法？', '其他说法的未保存修改将丢失。', '只保存当前说法', true)) return;
-    onSave({ ...(task.evidence && task.source && {riskSource:task.source}), ...(origin ? { origin } : {}), outcome, claim: claim.trim(), basis: basis.trim(), recordedAt: Date.now() });
+    onSave({ ...(task.evidence && task.source && {riskSource:task.source}), ...(origin ? { origin } : {}), ...(origin && pins.length && {pins}), outcome, claim: claim.trim(), basis: basis.trim(), recordedAt: Date.now() });
   };
   const cancel = async () => {
     if (!drafts.size || await confirmDialog('放弃修改？', '尚未保存的核查记录将丢失。', '放弃修改', true)) onClose();
@@ -257,7 +277,8 @@ function RecordEditor({ task, onSave, onClose }: {
         </label>)}
       </fieldset>
       {finding && trace && !task.warning && <BasisPicker key={"basis:"+origin} trace={trace}
-        index={trace.origins.indexOf(origin)} basis={basis} append={value=>change({basis:value})}/>}
+        index={trace.origins.indexOf(origin)} pins={pins} append={pin=>change({pins:[...pins,pin]})}/>}
+      <PinList pins={pins} report={trace?.report} remove={i=>change({pins:pins.filter((_,j)=>i!==j)})}/>
       <label>核查依据（可选）
         <textarea className="input" maxLength={2000} rows={4} value={basis} onChange={e => change({ basis: e.target.value })}
           placeholder="记录查看过的资料、日期或尚缺的证据" />

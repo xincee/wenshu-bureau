@@ -285,16 +285,24 @@ try {
   await picker.getByRole('searchbox').fill('报告延期');
   const append=picker.getByRole('button',{name:'追加到核查依据'}).first();
   await page.getByLabel('核查依据').fill('字'.repeat(1999));
-  assert(await picker.getByRole('button',{name:/追加后超过/}).first().isDisabled());
+  assert(await append.isEnabled());
   await page.getByLabel('核查依据').fill('内部回单 PRIVATE_28');
   await append.click();
   const savedBasis=await page.getByLabel('核查依据').inputValue();
-  assert.match(savedBasis,/^内部回单 PRIVATE_28\n【快照 S2 .*命中第 \d+ 字】.*报告延期至12月22日/);
+  assert.equal(savedBasis,'内部回单 PRIVATE_28');
+  const pin=page.locator('.check-editor').getByTestId('check-pin');
+  assert.match(await pin.innerText(),/报告延期至12月22日/);
+  await pin.getByText('查看快照原文').click();
+  assert.equal(await pin.locator('mark').innerText(),'报告延期');
+  await pin.getByRole('button',{name:'移除引用'}).click();
+  assert.equal(await pin.count(),0);
+  await append.click();
   assert(await picker.getByRole('button',{name:'已追加'}).first().isDisabled());
   assert(await page.getByRole('radio',{name:'反驳'}).isChecked());
   await origins.nth(2).check();
   assert.equal(await page.getByLabel('核查的说法').inputValue(), '可能采取其他上线安排');
   assert.equal(await page.getByLabel('核查依据').inputValue(), '');
+  assert.equal(await pin.count(),0);
   assert.equal(await page.locator('.check-editor blockquote[data-direction="反向"]').count(), 0);
   await origins.nth(1).check();
   assert.equal(await page.getByLabel('核查的说法').inputValue(), '报告可按期交付');
@@ -327,10 +335,10 @@ try {
     await delay(100);
   }
   const saved = await call('getBoard', id);
-  assert(saved.items.some(it => it.meta?.checkRecord?.basis === savedBasis && it.meta.taskDone));
+  assert(saved.items.some(it => it.meta?.checkRecord?.basis === savedBasis && it.meta.checkRecord.pins?.[0]?.text==='报告延期' && it.meta.taskDone));
   const sharedPreview=JSON.stringify(await call('previewProjectShare', id));
   assert(!sharedPreview.includes('PRIVATE_28'));
-  assert(!sharedPreview.includes('【快照 S2'));
+  assert(!sharedPreview.includes('contextStart'));
   assert.equal(saved.items.length, 5);
   assert(saved.items.some((it) => it.meta?.taskDone));
   for (const old of after.items) {
@@ -383,6 +391,7 @@ try {
   await overview.getByRole('button',{name:'编辑记录'}).click();
   assert.equal(await next.page.getByLabel('核查依据').inputValue(),savedBasis);
   assert.equal(await next.page.getByTestId('basis-picker').count(),0);
+  assert.match(await next.page.locator('.check-editor').getByTestId('check-pin').innerText(),/报告延期至12月22日/);
   await next.page.getByRole('button',{name:'取消',exact:true}).click();
   await overview.getByRole('button', { name: '追溯依据 · 2 个视角' }).click();
   assert.equal(await overview.locator('.check-finding').count(), 2);

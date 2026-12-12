@@ -476,7 +476,14 @@ export function readSnapshot(raw: string): Report | null {
   }
 }
 
+export function pinSource(sources:Material[],pin:import('./projects').CheckPin) {
+  return sources.find(s=>s.layer!=='问题' && s.id===pin.ref &&
+    s.text.startsWith(pin.context,pin.contextStart) && s.text.startsWith(pin.text,pin.start) &&
+    pin.start>=pin.contextStart && pin.context.startsWith(pin.text,pin.start-pin.contextStart));
+}
+
 export interface CheckTask {
+  pinsInvalid?:boolean;
   id: string;
   text: string;
   perspectives: string[];
@@ -504,7 +511,8 @@ export function checkTasks(board: Snap, source: string, report: Report): CheckTa
     if (!saved && review?.action==='驳回') continue;
     const task: CheckTask = tasks.get(id) ?? {
       id, text, perspectives: [], findings: [],
-      ...(saved?.meta?.taskSource===source && {currentText:saved.text,record:saved.meta.checkRecord,snapshotDigest}),
+      ...(saved?.meta?.taskSource===source && {currentText:saved.text,record:saved.meta.checkRecord,snapshotDigest,
+        pinsInvalid:saved.meta.checkRecord?.pins?.some(pin=>!pinSource(report.sources,pin))}),
       status: !saved ? '待创建' : saved.meta?.taskDone ? '已完成' : '待核查',
     };
     const name = report.models.find((m) => m.id === row.model)?.name ?? row.model;
@@ -521,7 +529,7 @@ function checkOrigin(digest:string,id:string,model:string,index:number) {
 }
 
 // A shared task can have one recorded outcome for just one of its original claims.
-export function findingFollowup(task:CheckTask|undefined,row:Finding,claim:string,stale:boolean) {
+export function findingFollowup(task:CheckTask|undefined,row:Finding,claim:string,stale:boolean):{label:string;basis?:string;pins?:import('./projects').CheckPin[]} {
   const record=task?.record;
   if(stale) return {label:'来源变化，需复核'};
   if(!task || !record) return {label:'尚无核查记录'};
@@ -530,7 +538,8 @@ export function findingFollowup(task:CheckTask|undefined,row:Finding,claim:strin
      record.origin!==checkOrigin(task.snapshotDigest,task.id,row.model,index))
     return {label:'任务有其他说法的记录'};
   if(record.claim.trim()!==claim.trim()) return {label:'说法已变化，需重新核查'};
-  return {label:'人工核查 · '+record.outcome,basis:record.basis};
+  if(task.pinsInvalid) return {label:'原文引用无法定位，需复核'};
+  return {label:'人工核查 · '+record.outcome,basis:record.basis,...(record.pins?.length && {pins:record.pins})};
 }
 
 export function addCheckTasks(board: Snap, source: string, selected: string[], newId: () => string): Snap {
@@ -598,7 +607,8 @@ export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boo
     const recordWarning=risk && record && (!previous || previous.facts!==risk.facts)
       ? previous && previous.issue!==risk.issue?'人工记录后增加了来源，请核对新增依据':previous?'人工记录后，原文中的金额或日期已变化':'人工记录的原始依据无法核对' : '';
     const warning = !parent ? '原分析卡已移除' : candidate && !trace ? '原视角快照无法匹配' : !original && !evidence ? '无法匹配原始建议' :
-      stale.get(source) ? '来源资料已变化' : recordWarning;
+      stale.get(source) ? '来源资料已变化' :
+      record?.pins?.some(pin=>!trace || !pinSource(trace.report.sources,pin))?'原文引用无法定位':recordWarning;
     return [{
       previous, recordWarning,
       id: item.id, text: item.text, done: !!item.meta?.taskDone, perspective: trace?.task.perspectives.join('、') ?? item.meta?.perspective,

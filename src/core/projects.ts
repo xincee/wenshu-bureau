@@ -39,7 +39,9 @@ export const BOARD_PERSPECTIVES = ['通用洞察', '找商业机会', '复盘找
 export type BoardPerspective = (typeof BOARD_PERSPECTIVES)[number] | (string & {});
 
 export const CHECK_OUTCOMES = ['支持', '反驳', '仍无法判断'] as const;
+export type CheckPin={ref:string;start:number;text:string;contextStart:number;context:string};
 export interface CheckRecord {
+  pins?:CheckPin[];
   riskSource?: string;
   origin?: string;
   outcome: typeof CHECK_OUTCOMES[number];
@@ -355,6 +357,21 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
         ...(typeof record.origin === 'string' && /^[a-f0-9]{64}$/.test(record.origin) ? { origin: record.origin } : {}),
         outcome: record.outcome, claim: record.claim.trim(),
         basis: record.basis.trim(), recordedAt: record.recordedAt };
+      if(out.checkRecord.origin && Array.isArray(record.pins)){
+        const pins:CheckPin[]=[];
+        for(const pin of record.pins.slice(0,12)){
+          if(!pin || typeof pin.ref!=='string' || !ID_RE.test(pin.ref) ||
+             !Number.isSafeInteger(pin.start) || !Number.isSafeInteger(pin.contextStart) ||
+             pin.contextStart<0 || pin.start<pin.contextStart ||
+             typeof pin.text!=='string' || !pin.text.trim() || pin.text.length>80 ||
+             typeof pin.context!=='string' || pin.context.length>224 || pin.context.includes('【中间省略】') ||
+             !pin.context.startsWith(pin.text,pin.start-pin.contextStart) ||
+             pins.some(p=>p.ref===pin.ref && p.start===pin.start && p.text===pin.text)) continue;
+          const {ref,start,text,contextStart,context}=pin;
+          pins.push({ref,start,text,contextStart,context});
+        }
+        if(pins.length) out.checkRecord.pins=pins;
+      }
     }
   }
   if (member(CLUE_ROLES, r.role)) out.role = r.role;

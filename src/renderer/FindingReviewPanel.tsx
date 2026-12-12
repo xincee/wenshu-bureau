@@ -1,3 +1,4 @@
+import {PinList} from './CheckOverview';
 import {evidenceDependencies} from '../core/evidence-dependencies';
 import {auditFinding} from '../core/finding-audit';
 import React,{useState} from 'react';
@@ -41,6 +42,7 @@ export function FindingReviewPanel({report,entries,save,stale,jump,tasks,onCreat
           <span>{followup.label}</span>
           {task && <span>任务 · {task.status}</span>}
         </div>
+        <PinList pins={followup.pins} report={report}/>
         {followup.basis && <p>核查依据 · {followup.basis}</p>}
         {row.counter && <p>其他解释 · {row.counter}</p>}
         {[...row.citations,...(row.counterCitations??[])].map((c,i)=><button key={i} className="lg-link" type="button"
