@@ -144,7 +144,7 @@ export function metricHints(excerpts: ReturnType<typeof metricExcerpt>[]) {
 }
 
 // Fixed-point subtraction preserves decimal precision, including inputs such as 0.30 − 0.10.
-function metricDifference(before:string, after:string, unit:string) {
+export function metricDifference(before:string, after:string, unit:string) {
   const digits = Math.max(...[before,after].map(v=>v.split('.')[1]?.length ?? 0));
   const scaled = (v:string)=>{
     const [integer,fraction=''] = v.split('.');
@@ -207,7 +207,10 @@ function bodyMetricChange(old:string,current:string,quote:string) {
   const difference = metricDifference(prev[2],next[2],prev[3]);
   if (!difference) return;
   const scope = [...new Set(prefix.match(qualifier) ?? [])].sort();
-  return {start,group:[prev[1],prev[3],...scope].join(' · '),oldValue:Number(prev[2]),newValue:Number(next[2]),
+  const budget = prev[1]==='预算' && ['元','万元','亿元'].includes(prev[3]) &&
+    /\p{L}/u.test(prefix.replace(qualifier,'').replace(/^(?:总|净|毛|旧|新|原|当前)$/u,'')) ?
+    {subject:prefix,unit:prev[3]} : undefined;
+  return {budget,start,group:[prev[1],prev[3],...scope].join(' · '),oldValue:Number(prev[2]),newValue:Number(next[2]),
     before:prev[0].slice(prev[0].indexOf(prev[2])),after:next[0].slice(next[0].indexOf(next[2])),difference};
 }
 

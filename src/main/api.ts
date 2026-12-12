@@ -1,6 +1,7 @@
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
+import { budgetLimit } from '../core/budget-limit';
 import { fileMetricChange } from '../core/analysis-metrics';
 import { sourceImpacts, fileQuoteStatus } from '../core/lattice-impact';
 import {knowledgeWarnings, previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
@@ -2317,6 +2318,10 @@ export class Api {
     if (!group?.fileReview) return null;
     const indexed = body.text.trim().replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n');
     return {group,source,indexed};
+  }
+
+  projectBudgetLimit(id:number,scope:string,write?:{limit:string|null}) {
+    return budgetLimit(this.store,id,scope,write);
   }
 
   latticeFileCheck(id:number, key:string, ref:string, revision:number) {

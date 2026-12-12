@@ -683,7 +683,7 @@ it('按来源版本定位历史判断，区分失联、反向证据与旧报告'
   };
   expect(sourceImpacts(report,board)).toEqual([]);
   board.items.find(i=>i.id==='c28')!.text='日期待定';
-  expect(sourceImpacts(report,board)).toEqual([{ref:'S1',reason:'来源卡或文件已变化',
+  expect(sourceImpacts(report,board)).toEqual([{ref:'S1',cardId:'c28',reason:'来源卡或文件已变化',
     comparison:expect.any(Object),rows:[{index:0,evidence:[{quote:'检测报告推迟',direction:'反向引文'}],judgment:'交付延期',tags:['交期与期限','反向证据']}]}]);
   expect(sourceImpacts({...report,sourceVersions:undefined},board)[0].reason).toBe('缺少单项版本');
   expect(sourceImpacts(report,{...board,items:[]})[0].reason).toBe('来源卡已移除');

@@ -61,7 +61,7 @@ export function sourceImpacts(report:Report, board:Pick<Board,'items'|'files'|'k
       revision, unavailable: states[file.id]!=='ok' ? '原件不可访问，请检查文件位置和连接' :
         !revision ? '正文索引未就绪，暂不能比对' : '',
     } : undefined;
-    return [{ref,reason,rows,comparison,fileReview}];
+    return [{ref,cardId:source.card,reason,rows,comparison,fileReview}];
   });
 }
 

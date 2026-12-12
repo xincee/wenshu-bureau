@@ -400,6 +400,8 @@ export const api = {
   latticeFileRecovery:(id:number,key:string,ref:string,revision:number,action?:string)=>
     call<{message:string;action?:'refresh'|'update'|'retry'}>('latticeFileRecovery',id,key,ref,revision,action),
   latticeFileValues:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/analysis-metrics').MetricChange|null)[][]|null>('latticeFileValues',id,key,ref,revision),
+  projectBudgetLimit:(id:number,scope:string,write?:{limit:string|null})=>
+    call<{limit:string|null;editable:boolean}>('projectBudgetLimit',id,scope,write),
   latticeFileCheck:(id:number,key:string,ref:string,revision:number)=>call<string[][]|null>('latticeFileCheck',id,key,ref,revision),
   latticePreview:(id:number,input:GridSelection)=>call<GridPreview>('latticePreview',id,input),
   latticeRun:(id:number,input:GridRun,runId:string)=>call<{synthesisIssue?:SynthesisIssue;synthesis?:Synthesis;report?:GridReport;draft?:Lens;finding?:Finding;retryContext?:{hash:string;scope:string}}>('latticeRun',id,input,runId),

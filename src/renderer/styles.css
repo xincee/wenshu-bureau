@@ -1478,3 +1478,8 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-metric-change i {display:block;height:9px;border-radius:3px;background:var(--text-2)}
 .lg-metric-change [data-current=true] i {background:var(--primary)}
 .lg-file-values {margin-block:8px;font-size:13px;color:var(--text-2)}
+.lg-impact .lg-budget {margin-top:10px;padding-top:8px}
+.lg-budget label {flex-wrap:wrap;font-weight:600}
+.lg-budget input {min-width:0;max-width:100%;width:12em;flex:1 1 8em;border:1px solid var(--line);border-radius:5px;padding:6px;color:var(--text);background:var(--panel)}
+.lg-budget small {display:block;margin:5px 0;color:var(--text-2);font-size:12px}
+.lg-budget [role=alert] {color:var(--warn-text-strong)}

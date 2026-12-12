@@ -20,7 +20,7 @@ try {
       ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
     });
   await bundle(
-    `export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    `export {budgetLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
     'node',
     'service.cjs',
   );
@@ -118,6 +118,7 @@ try {
         const f = db.getFile(args[1]);
         return {state:'ok',info:core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)};
       }
+      case 'projectBudgetLimit': return core.budgetLimit(db,...args);
       case 'getBoard':
         boardReads++;
         const board = core.getBoard(db,id);
@@ -1356,8 +1357,18 @@ try {
     const [a,b]=el.querySelectorAll('[aria-hidden=true]');
     return a.clientWidth>0 && a.clientWidth===b.clientWidth;
   })));
+  const rule80 = impact.getByTestId('budget-limit');
+  await rule80.getByRole('button',{name:'设置预算上限'}).click({timeout:4000});
+  const limit80 = rule80.getByRole('textbox',{name:/甲预算上限/});
+  await limit80.fill('-2');
+  await limit80.press('Enter');
+  await rule80.getByRole('alert').waitFor({timeout:3000});
+  assert(await rule80.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await limit80.fill('16');
+  await limit80.press('Enter');
+  await rule80.getByText('本次超出上限 0.25万元').waitFor({timeout:3000});
   if (process.env.PAIR_CAPTURE) {
-    await page.setViewportSize({width:420,height:1180});
+    await page.setViewportSize({width:420,height:1280});
     await impact.screenshot({path:process.env.PAIR_CAPTURE+'-changes.png'});
   }
   await impact.getByRole('button',{name:'撤销本次比对 S1'}).press('Enter');
@@ -1365,6 +1376,14 @@ try {
   assert.doesNotMatch(await impact.innerText(),/16.25万元|72件/);
   await impact.getByRole('button',{name:/允许本次在本机比对 S1/}).press('Enter');
   assert.equal(await changes.count(),2);
+  await rule80.getByText('本次超出上限 0.25万元').waitFor({timeout:3000});
+  await rule80.getByRole('button',{name:'修改预算上限'}).click();
+  await limit80.fill('14');
+  await rule80.getByRole('button',{name:'保存上限'}).click();
+  await rule80.getByText('仍超出上限 2.25万元').waitFor({timeout:3000});
+  await rule80.getByRole('button',{name:'修改预算上限'}).click();
+  await rule80.getByRole('button',{name:'移除上限'}).click();
+  await rule80.getByRole('button',{name:'设置预算上限'}).waitFor({timeout:3000});
   await page.keyboard.press('Escape');
   await page.getByTestId('lattice-history').click();
   assert.equal(await changes.count(),0);

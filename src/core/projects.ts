@@ -289,6 +289,7 @@ export function setArchived(store: Store, id: number, archived: boolean): Projec
 /** Delete the project itself (canvas, note). The files it referenced are not touched. */
 export function deleteProject(store: Store, id: number) {
   store.transaction(() => {
+    store.db.run("DELETE FROM kv WHERE k GLOB ?", ['budget.limit.'+Number(id)+'.*']);
     store.db.run('DELETE FROM project_items WHERE project_id = ?', [id]);
     store.db.run('DELETE FROM project_edges WHERE project_id = ?', [id]);
     store.db.run('DELETE FROM project_notes WHERE project_id = ?', [id]);

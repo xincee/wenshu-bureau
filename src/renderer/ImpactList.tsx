@@ -1,3 +1,5 @@
+import { limitScope } from '../core/budget-limit';
+import { BudgetLimit } from './BudgetLimit';
 import { changeCharts, type MetricChange } from '../core/analysis-metrics';
 import { api } from './api';
 import React, {useState} from 'react';
@@ -149,7 +151,7 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
         return <div className="lg-impact-proof" key={quote}>
           <span>{direction}{same && !status && ' · 与判断相同'}</span>{!same && quote}
           {chart ? (preview?.first.get(chart.change.start)===key ?
-            <ChangeChart change={chart.change} max={chart.max} rows={[...chart.rows]} locate={locate}/> :
+            <ChangeChart projectId={projectId} card={group.cardId} change={chart.change} max={chart.max} rows={[...chart.rows]} locate={locate}/> :
             <button type="button" className="lg-link" onClick={()=>locate([...chart.rows][0])}>
               查看同一引文的变化图
             </button>) : status && <div className="lg-quote-status"  data-inline={same}>{status}</div>}
@@ -159,10 +161,12 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
   </section>;
 }
 
-function ChangeChart({change,max,rows,locate}:{
+function ChangeChart({projectId,card,change,max,rows,locate}:{
+  projectId:number;card?:string;
   change:MetricChange;max:number;rows:number[];locate:(index:number)=>void;
 }) {
-  return <figure className="lg-metric-change" data-testid="metric-change">
+  const scope = card && limitScope(card,change);
+  return <figure className="lg-metric-change"  data-testid="metric-change">
     <figcaption>{change.group}<b>变化 {change.difference}</b></figcaption>
     {([['原值',change.before,change.oldValue],['现值',change.after,change.newValue]] as const).map(([label,text,value])=>
       <div key={label} data-current={label==='现值'}>
@@ -170,6 +174,7 @@ function ChangeChart({change,max,rows,locate}:{
         <span aria-hidden="true"><i style={{width:(max ? value/max*100 : 0)+'%'}} /></span>
         <b>{text}</b>
       </div>)}
+    {scope && <BudgetLimit key={scope} projectId={projectId} scope={scope} change={change}/>}
     {rows.length>1 && <footer>同一引文还用于{rows.slice(1).map(index=>
       <button key={index} type="button" className="lg-link" onClick={()=>locate(index)}>判断 {index+1}</button>)}</footer>}
   </figure>;

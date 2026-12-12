@@ -628,9 +628,14 @@ try {
   await valueChart.waitFor({timeout:5000});
   assert.match(await valueChart.innerText(),/16.25万元/);
   assert.doesNotMatch(await fileReview.innerText(),/35件|RECOVERED_LOCAL_TEXT/);
+  const budget80 = valueChart.getByTestId('budget-limit');
+  await budget80.getByRole('button',{name:'设置预算上限'}).click({timeout:4000});
+  await budget80.getByRole('textbox').fill('16');
+  await budget80.getByRole('button',{name:'保存上限'}).click();
+  await budget80.getByText('本次超出上限 0.25万元').waitFor({timeout:4000});
   if (process.env.FILE_CAPTURE) await ui.getByTestId('source-impact').screenshot({path:process.env.FILE_CAPTURE});
   await fileReview.getByRole('button',{name:/撤销本次数值授权/}).press('Enter');
-  assert.doesNotMatch(await fileReview.innerText(),/16.25/);
+  assert.doesNotMatch(await fileReview.innerText(),/16.25|超出上限|预算上限/);
   assert.equal(await fileReview.locator('.lg-quote-status').count(),1);
   await allowValues.press('Enter');
   await valueChart.waitFor({timeout:5000});
