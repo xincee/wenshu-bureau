@@ -8,6 +8,7 @@ import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
 import { reviewedSummary } from '../core/lattice-coverage';
 import {localFileLabels} from './fileChanges';
+import {useRiskDeadlines} from './useRiskDeadlines';
 import {followRisks} from '../core/risk-tasks';
 import {visualSources,visualSourceEdges,findingLinks,analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -1496,6 +1497,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     return map;
   }, [items, fileSnapshotList, kbSnapshotList, kbWarnings,textInfo]);
 
+  const notices=useRiskDeadlines(projectId,items,staleById,!!(archived || readOnly || gridIds || historyGrid));
   const impacts = useMemo(()=>historyGrid && staleById.get(historyGrid.source) ?
     sourceImpacts(historyGrid.report,{items,files:fileSnapshotList,kb:kbSnapshotList},kbWarnings.get(historyGrid.source),textInfo,fileState) : [],
     [historyGrid,staleById,items,fileSnapshotList,kbSnapshotList,kbWarnings,textInfo,fileState]);
@@ -1914,7 +1916,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           }}>返回分析卡</button>}
         {taskItems.length > 0 && (
           <button className="btn btn-sm" data-testid="open-checks" onClick={() => setShowChecks(true)}>
-            核查总览 · 完成 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}{(archived || readOnly) && ' · 只读'}
+            核查总览 · 完成 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}{notices.size>0 && ` · 期限提醒 ${notices.size}`}{(archived || readOnly) && ' · 只读'}
           </button>
         )}
         {!readOnly && <>
@@ -2612,7 +2614,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
-      {showChecks && <CheckOverview items={items} stale={staleById}
+      {showChecks && <CheckOverview notices={notices} items={items} stale={staleById}
         onRecord={readOnly || archived ? undefined : (id, record) => {
           const current = boardRef.current;
           commit({ ...current, items: current.items.map(item => item.id === id && item.meta?.taskSource

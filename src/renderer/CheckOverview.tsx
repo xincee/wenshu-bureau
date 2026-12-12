@@ -6,7 +6,8 @@ import { projectChecks } from '../core/lattice';
 import { CHECK_OUTCOMES, type CheckRecord, type BoardItem } from '../core/projects';
 import { confirmDialog, Modal } from './ui';
 
-export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onClose }: {
+export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLocate, onClose }: {
+  notices:import('./useRiskDeadlines').Notices;
   items: BoardItem[];
   stale: ReadonlyMap<string, boolean>;
   onRecord?: (id: string, record?: CheckRecord) => void;
@@ -23,9 +24,10 @@ export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onCl
   const done = tasks.filter((t) => t.done).length;
   const review = tasks.filter((t) => t.warning).length;
   const recorded = tasks.filter(t => t.record).length;
-  const counts = { 全部: tasks.length, 待核查: tasks.length - done, 已完成: done, 需复查: review, 已记录: recorded };
+  const counts = { 全部: tasks.length, 待核查: tasks.length - done, 已完成: done, 需复查: review, 已记录: recorded, ...(notices.size>0 || filter==='期限提醒' ? {期限提醒:notices.size} : {}) };
   const key = query.trim().toLowerCase();
   const visible = tasks.filter((t) => {
+    if (filter==='期限提醒' && !notices.has(t.id)) return false;
     if (judgment && (t.record?.outcome ?? '未记录') !== judgment) return false;
     if (filter === '已记录' && !t.record) return false;
     if (filter === '需复查' && !t.warning) return false;
@@ -74,6 +76,7 @@ export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onCl
             <div>
               <small>{t.perspective}</small>
               <strong>{t.text || '未命名任务'}</strong>
+              {notices.has(t.id) && <p className="lg-warning" data-testid="risk-due">{notices.get(t.id)?.label} · {notices.get(t.id)?.date}</p>}
               {t.evidence && <details className="risk-evidence" data-testid="risk-evidence">
                 <summary>{t.evidence.title} · {t.risk?.over?'有来源超出设定范围':'分歧仍待核实'}</summary>
                 <p>分析时的原文 · 请核对有效版本</p>

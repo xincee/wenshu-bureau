@@ -14,7 +14,8 @@ export function followRisks(board:Snapshot,source:string,checks:RiskCheck[],newI
     const last=active ?? matches.at(-1);
     const old=last?.meta?.risk;
     const material=old?.facts!==check.facts;
-    const risk={issue:check.issue,facts:check.facts,breach:check.breach,over:check.over};
+    const risk={...(check.kind==='schedule' && {deadlines:check.rows.flatMap(row=>row.scope?[row.scope]:[])}),
+      issue:check.issue,facts:check.facts,breach:check.breach,over:check.over};
     const perspective=check.kind==='budget'?'预算核实':'排期核实';
     let target:string;
     if (active && old) {

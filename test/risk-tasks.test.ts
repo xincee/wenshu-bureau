@@ -57,3 +57,20 @@ it('已完成事项遇到实质变更另起跟进，保留原结论，单改规�
   expect(again.board.edges.some(e=>e.label==='再次跟进')).toBe(true);
   expect((await apply(again.board,report('17万元'))).created).toBe(0);
 });
+
+import {pendingDeadlines,deadlineNotice} from '../src/core/risk-deadlines';
+it('仅展示有效来源且尚未完成的核实任务的近期最晚日期',async()=>{
+  const {board}=await apply(empty,report());
+  const stale=new Map([[board.items[0].id,false]]);
+  const pending=pendingDeadlines(board.items,stale);
+  expect(pending).toHaveLength(1);
+  expect(pending[0].scopes).toHaveLength(2);
+  expect(pendingDeadlines(board.items,new Map())).toEqual([]);
+  expect(pendingDeadlines(board.items,new Map([[board.items[0].id,true]]))).toEqual([]);
+  board.items[2].meta!.taskDone=true;
+  expect(pendingDeadlines(board.items,stale)).toEqual([]);
+  expect(deadlineNotice('2026-12-29',[null,'2027-01-02'])).toBeUndefined();
+  expect(deadlineNotice('2026-12-29',['2027-01-02','2027-01-01'])?.days).toBe(3);
+  expect(deadlineNotice('2027-01-01',['2027-01-01'])?.label).toBe('今天是最晚日期');
+  expect(deadlineNotice('2027-01-02',['2027-01-01'])?.days).toBe(-1);
+});

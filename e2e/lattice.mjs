@@ -127,6 +127,7 @@ try {
         const board = core.getBoard(db,id);
         const textInfo = Object.fromEntries(board.files.map(f => [f.id,
           core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),f.id===offlineId?'offline':'ok',false)]));
+        if (scheduleFixture) for (const row of scheduleFixture) textInfo[row.fileVersion.id]={revision:row.fileVersion.revision};
         return { ...board,textInfo, ...(fixture ? { items: fixture } : {}), fileState: offlineId ? {[offlineId]:'offline'} : {}, evidence: {} };
       case 'boardUpdateItemMeta':
         return core.updateBoardItemMeta(db, id, args[1], args[2]);
@@ -172,7 +173,7 @@ try {
           assert(!JSON.stringify(args).includes('客户书面确认'));
           const rows=scheduleFixture.map((m,i)=>({model:'item-'+i,judgment:m.text.split('，')[1],
             evidence:'原文匹配',counter:'',check:'',citations:[{ref:m.id,quote:m.text.split('，')[1]}]}));
-          return {report:{mode:args[1].mode,rows,sources:scheduleFixture,key:'dates',sourceHash:'dates',
+          return {report:{mode:args[1].mode,rows,sources:scheduleFixture,key:'dates',sourceHash:core.computeSourceHash(core.getBoard(db,id),['n0','n1']),
             summary:'交付计划待核对',disagreement:'',question:'',
             models:rows.map(r=>({id:r.model,name:'事实',version:1,method:'',limit:''}))}};
         }
@@ -649,6 +650,9 @@ try {
     sensitive:true,text:'[文件卡] 计划'+i+'.txt\n正文摘要：项目编号：P-42，乙发货日2026-12-'+(10+i)+'。甲交付日'+date+'。甲采购预算'+(i?'162500.25元':'15万元')+'。'
   }));
   await page.setViewportSize({width:420,height:760});
+  await page.clock.setFixedTime(new Date('2026-12-30T12:00:00'));
+  await page.reload();
+  await page.locator('[data-item="n0"]').waitFor();
   for (const ordinaryMode of [true,false]) {
     if (!ordinaryMode) {
       for (const m of scheduleFixture) m.fileVersion.revision++;
@@ -787,6 +791,10 @@ try {
     if (ordinaryMode) {
       await page.getByTestId('lattice-apply').click();
       await page.getByTestId('open-checks').click({timeout:5000});
+      const dueFilter=page.getByTestId('check-overview').getByRole('button',{name:'期限提醒 1',exact:true});
+      await dueFilter.click({timeout:4000});
+      assert.match(await page.getByTestId('risk-due').innerText(),/距最晚日期 2 天/);
+      await page.getByTestId('check-overview').getByRole('button',{name:'全部 2'}).click();
       const autoChecks=page.getByTestId('risk-evidence');
       assert.equal(await autoChecks.count(),2);
       for(const detail of await autoChecks.all()) {
@@ -795,12 +803,18 @@ try {
       }
       if(process.env.RISK_CAPTURE) await page.locator('.toast').last().waitFor({state:'hidden'});
       if(process.env.RISK_CAPTURE) await page.getByTestId('check-overview').screenshot({path:process.env.RISK_CAPTURE});
+      await dueFilter.click();
+      await page.getByTestId("check-overview").getByRole("button",{name:"标记完成"}).click();
+      await page.getByTestId("risk-due").waitFor({state:"detached"});
+      assert.doesNotMatch(await page.getByTestId("open-checks").innerText(),/期限提醒/);
       await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+z');
       await page.keyboard.press('Control+z');
       assert.equal(await page.getByTestId('open-checks').count(),0);
       await page.keyboard.press('Escape');
     } else await page.keyboard.press('Escape');
   }
+  await page.clock.setFixedTime(new Date());
   scheduleFixture=undefined;
   await page.setViewportSize({width:1320,height:860});
   await page.reload();

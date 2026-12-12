@@ -52,7 +52,7 @@ export interface BoardItemMeta {
   latticeSnapshot?: string;
   taskSource?: string;
   taskDone?: boolean;
-  risk?: {issue:string;facts:string;breach:string;over:boolean};
+  risk?: {deadlines?:string[];issue:string;facts:string;breach:string;over:boolean};
   /** Private user assessment. Never append to card text, AI context or sharing inputs. */
   checkRecord?: CheckRecord;
   role?: ClueRole;
@@ -321,6 +321,9 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
     const risk=r.risk as BoardItemMeta['risk'];
     if (risk && typeof risk.over==='boolean' && [risk.issue,risk.facts,risk.breach].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)))
       out.risk={issue:risk.issue,facts:risk.facts,breach:risk.breach,over:risk.over};
+    if (out.risk && Array.isArray(risk?.deadlines) && risk.deadlines.length<=100 &&
+        risk.deadlines.every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)))
+      out.risk.deadlines=[...new Set(risk.deadlines)];
     const record = r.checkRecord as Partial<CheckRecord> | undefined;
     if (record && member(CHECK_OUTCOMES, record.outcome) &&
       typeof record.claim === 'string' && record.claim.trim() && record.claim.length <= 400 &&
