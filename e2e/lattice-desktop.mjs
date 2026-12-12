@@ -56,6 +56,11 @@ async function open() {
 }
 async function checkEvidence(page) {
   await page.getByTestId('lattice-report').getByText(/S1、S2 存在相同引文/).waitFor();
+  await page.locator('.lg-dates summary').click();
+  assert.match(await page.locator('.lg-dates').innerText(), /年份未明/);
+  assert.equal(await page.locator('.lg-dates small').count(), 0);
+  await page.getByRole('button', { name: '时间轴来源 S1' }).click();
+  assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S1'));
   await page.getByRole('button', { name: '查看反向来源 S2' }).click();
   assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
 }

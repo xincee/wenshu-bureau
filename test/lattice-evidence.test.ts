@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { citationContexts, reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
+import { timelineGroups, citationContexts, reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
 import { verifyRows } from '../src/core/lattice-service';
 import { lenses, type Material } from '../src/core/lattice';
 const sources: Material[] = [
@@ -92,4 +92,16 @@ it('locates repeated text and identifies the occurrence with a missing negation'
   const quote = '批准本次上线';
   expect(citationContexts(text, quote).map((m) => m.warning)).toEqual(['前文含否定或限制词', '']);
   expect(verifyCitations('S2', quote, [{ ...sources[1], text }]).invalid).toBe(0);
+});
+it('groups equivalent dates and calculates calendar gaps across leap days and years', () => {
+  const [full, partial] = timelineGroups(datedSources([
+    { ...sources[1], text: '计划2024年2月28日上线。2024-03-01已发布。12月8日未完成。' },
+    { ...sources[2], text: '2024年3月1日已完成。2023-12-31。2月29日。0000-01-01。' },
+  ]));
+  expect(full.days.map((d) => d.gap)).toEqual([null, 59, 2]);
+  expect(full.days[2].events.map((e) => e.ref)).toEqual(['S2', 'S3']);
+  expect(full.days[1].events[0].kind).toBe('计划');
+  expect(full.days[2].events.map((e) => e.kind)).toEqual(['实际', '实际']);
+  expect(partial.days.map((d) => d.gap)).toEqual([null, null]);
+  expect(partial.days[1].events[0].kind).toBe('待辨别');
 });

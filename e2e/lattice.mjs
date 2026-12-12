@@ -27,7 +27,7 @@ try {
   const core = require(path.join(dir, 'service.cjs'));
   const db = await core.Store.open(null, path.resolve('node_modules/sql.js/dist/sql-wasm.wasm'));
   const id = core.createProject(db, '新品上线评审').id;
-  const items = ['12月18日上线前需检测报告。复查：上线前需检测报告。', '12月22日交付，报告延期四天', '合同报价 6500 元'].map((text, i) => ({
+  const items = ['计划2026年12月18日上线前需检测报告。复查：上线前需检测报告。', '2026-12-22已交付，报告延期四天', '合同报价 6500 元'].map((text, i) => ({
     text,
     id: 'n' + i,
     x: i * 280,
@@ -102,6 +102,9 @@ try {
   await page.locator('.lg-source').first().waitFor();
   assert(await run.isDisabled());
   assert(!(await page.locator('.lattice article').filter({ hasText: '6500' }).getByRole('checkbox').isChecked()));
+  await page.locator('.lg-dates summary').click();
+  await page.getByRole('button', { name: '时间轴来源 S1' }).click();
+  assert.equal(await page.locator('.lattice article input:focus').count(), 1);
   await page.locator('.lg-warning input').check();
   await run.click();
   await page.getByTestId('lattice-report').waitFor();
@@ -109,7 +112,16 @@ try {
   assert.equal(await page.locator('.lattice tbody tr').count(), 3);
   assert.equal(core.getBoard(db, id).items.length, 3);
   await page.locator('.lg-dates summary').click();
-  assert.equal(await page.locator('.lg-dates div').count(), 2);
+  const timeline = page.locator('.lg-dates');
+  assert.equal(await timeline.locator('.lg-event').count(), 2);
+  assert.deepEqual(await timeline.locator('[data-kind]').allTextContents(), ['计划', '实际']);
+  assert.match(await timeline.innerText(), /距上一日期 4 天/);
+  if (process.env.TIMELINE_CAPTURE) await timeline.screenshot({ path: process.env.TIMELINE_CAPTURE });
+  await page.setViewportSize({ width: 420, height: 760 });
+  assert(await timeline.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await page.setViewportSize({ width: 1320, height: 860 });
+  await page.getByRole('button', { name: '时间轴来源 S1' }).click();
+  assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S1'));
   assert.equal(await page.locator('.lattice td b').filter({ hasText: '原文匹配' }).count(), 2);
   await page.getByText('正反引文并存，请核对时间和适用条件。').waitFor();
   await page.getByRole('button', { name: '查看反向来源 S2' }).click();

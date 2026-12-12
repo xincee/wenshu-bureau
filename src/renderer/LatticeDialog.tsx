@@ -1,4 +1,4 @@
-import { citationContexts, type Citation, reviewFinding, citationOverview, datedSources } from '../core/lattice-evidence';
+import { citationContexts, type Citation, reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
@@ -95,27 +95,38 @@ export function LatticeDialog({
       .reduce((n, m) => n + m.name.length + m.method.length + m.limit.length, 0) ?? 0);
   const models = chooseLenses(sources.map((s) => s.text).join(' '));
   const dates = datedSources(report?.sources ?? sources);
-  const sourceEls = useRef(new Map<string, HTMLDetailsElement>());
+  const sourceEls = useRef(new Map<string, HTMLElement>());
   const jump = (id: string) => {
     const details = sourceEls.current.get(id);
     if (!details) return;
-    details.open = true;
-    details.querySelector('summary')?.focus({ preventScroll: true });
+    if (details instanceof HTMLDetailsElement) details.open = true;
+    details.querySelector<HTMLElement>('summary, input')?.focus({ preventScroll: true });
     details.scrollIntoView({ block: 'center' });
   };
   const timeline = dates.length > 0 && (
     <details className="lg-dates">
-      <summary>本地日期对照 · {dates.length} 处</summary>
-      <p>未标年份的日期单独按月日排序，不推断年份、因果或冲突。</p>
-      {dates.map((d, i) => (
-        <div key={i}>
-          <strong>
-            {d.year ? '' : '年份未明 · '}
-            {d.date}
-          </strong>
-          <span>{d.ref}</span>
-          <span>{d.context}</span>
-        </div>
+      <summary>项目时间轴 · {dates.length} 条日期记录</summary>
+      <p>标签来自原文关键词，需结合上下文核对。间隔按日历日计算，不代表延期。</p>
+      {timelineGroups(dates).map(({ known, days }) => (
+        <section key={String(known)}>
+          <h4>{known ? '完整日期' : '年份未明 · 仅按月日排序，不计算间隔'}</h4>
+          <ol>
+            {days.map(({ label, gap, events }) => (
+              <li key={label}>
+                <strong>{label}</strong>
+                {gap !== null && <small>距上一日期 {gap} 天</small>}
+                {events.map((event, i) => (
+                  <div className="lg-event" key={i}>
+                    <span data-kind={event.kind}>{event.kind}</span>
+                    <button type="button" className="lg-link" aria-label={'时间轴来源 ' + event.ref}
+                      onClick={() => jump(event.ref)}>{event.ref}</button>
+                    <span>{event.context}</span>
+                  </div>
+                ))}
+              </li>
+            ))}
+          </ol>
+        </section>
       ))}
     </details>
   );
@@ -484,7 +495,10 @@ export function LatticeDialog({
             {changed && <p role="status">请先更新取材，核对问题和补充资料。</p>}
             {size > p.budget && <p className="lg-warning">超过预算，请减少勾选的片段。</p>}
             {p.materials.map((s) => (
-              <article key={s.id}>
+              <article key={s.id} ref={(el) => {
+                if (el) sourceEls.current.set(s.id, el);
+                else sourceEls.current.delete(s.id);
+              }}>
                 <label>
                   <input
                     type="checkbox"

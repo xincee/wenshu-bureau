@@ -99,28 +99,70 @@ export function citationOverview(rows: Finding[]) {
   );
 }
 
+function eventKind(clause: string) {
+  if (/未|没有|尚无|否认|取消|并非|能否|是否|[?？]/u.test(clause)) return '待辨别';
+  const plan = /计划|拟于|预计|预定|原定|预订|预期|定于|暂定|截止|最迟/u.test(clause);
+  const actual = /已于|实际|已(?:经|正式)?(?:交付|完成|上线|发布|收到|验收|发出|签署|开售)/u.test(clause);
+  return plan === actual ? '待辨别' : plan ? '计划' : '实际';
+}
+
 export function datedSources(sources: Material[]) {
-  const rows: { date: string; ref: string; context: string; year: number; month: number; day: number }[] = [];
+  const rows: {
+    date: string; ref: string; context: string; kind: string;
+    year: number; month: number; day: number;
+  }[] = [];
   for (const source of sources) {
     if (source.layer === '问题') continue;
-    for (const m of source.text.matchAll(
+    const matches = [...source.text.matchAll(
       /(?<![\d./-])(?:(\d{4})年(\d{1,2})月(\d{1,2})日|(\d{4})-(\d{2})-(\d{2})|(\d{1,2})月(\d{1,2})日)(?!\d)/gu,
-    )) {
+    )];
+    for (const [i, m] of matches.entries()) {
       const year = Number(m[1] || m[4] || 0),
         month = Number(m[2] || m[5] || m[7]),
         day = Number(m[3] || m[6] || m[8]);
       const t = new Date(Date.UTC(year || 2000, month - 1, day));
-      if (t.getUTCMonth() + 1 !== month || t.getUTCDate() !== day || (year && year < 1000)) continue;
+      if (t.getUTCMonth() + 1 !== month || t.getUTCDate() !== day || ((m[1] || m[4]) && year < 1000)) continue;
       const at = m.index!;
+      const prev = matches[i - 1];
+      const left = source.text.slice(Math.max(prev ? prev.index! + prev[0].length : 0, at - 24), at)
+        .split(/[，,。；;！!？?\n]/u).at(-1) ?? '';
+      const right = source.text.slice(at + m[0].length, Math.min(matches[i + 1]?.index ?? Infinity, at + m[0].length + 24))
+        .split(/[，,。；;！!\n]/u)[0];
       rows.push({
+        kind: eventKind(left + m[0] + right),
         date: m[0],
         ref: source.id,
         year,
         month,
         day,
-        context: source.text.slice(Math.max(0, at - 16), at + m[0].length + 16).replace(/\s+/g, ' '),
+        context: (at > 24 ? '…' : '') +
+          source.text.slice(Math.max(0, at - 24), at + m[0].length + 24).replace(/\s+/g, ' ') +
+          (at + m[0].length + 24 < source.text.length ? '…' : ''),
       });
     }
   }
   return rows.sort((a, b) => a.year - b.year || a.month - b.month || a.day - b.day);
+}
+
+type DatedEvent = ReturnType<typeof datedSources>[number];
+export function timelineGroups(events: DatedEvent[]) {
+  return [true, false].map((known) => {
+    const days: { label: string; gap: number | null; events: DatedEvent[] }[] = [];
+    let previous: number | undefined;
+    for (const event of events) {
+      if (Boolean(event.year) !== known) continue;
+      // A leap year is only a sorting key for undated years. Never infer elapsed time there.
+      const time = Date.UTC(event.year || 2000, event.month - 1, event.day);
+      if (time !== previous) {
+        days.push({
+          label: (known ? event.year + '年' : '') + event.month + '月' + event.day + '日',
+          gap: known && previous !== undefined ? (time - previous) / 86400000 : null,
+          events: [],
+        });
+        previous = time;
+      }
+      days[days.length - 1].events.push(event);
+    }
+    return { known, days };
+  }).filter((group) => group.days.length);
 }

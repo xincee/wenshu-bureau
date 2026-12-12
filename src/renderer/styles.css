@@ -1055,8 +1055,16 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lattice .lg-link {cursor:pointer;color:var(--primary);background:var(--primary-soft);border:0;border-radius:5px;padding:2px 6px;font:inherit;font-weight:600}
 .lattice .lg-link:hover {text-decoration:underline}
 .lattice details:focus-within {border-color:var(--primary)}
-.lattice .lg-dates > div {display:grid;grid-template-columns:minmax(126px,auto) 32px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line)}
-.lattice .lg-dates > div span:first-of-type {color:var(--primary)}
+.lg-dates ol {list-style:none;margin:12px 0 0 6px;padding:0}
+.lg-dates li {position:relative;padding:0 0 14px 18px;border-left:2px solid var(--line)}
+.lg-dates li:last-child {border-color:transparent;padding-bottom:0}
+.lg-dates li::before {content:"";position:absolute;left:-6px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--primary)}
+.lg-dates small {margin-left:12px;display:inline-block}
+.lg-event {display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-top:6px;line-height:1.55}
+.lg-event span:last-child {flex:1 1 210px;min-width:0}
+.lg-event [data-kind] {font-size:12px;border:1px solid var(--line);padding:1px 6px;border-radius:5px}
+.lg-event [data-kind="计划"] {border-style:dashed;color:var(--primary)}
+.lg-event [data-kind="实际"] {background:var(--primary-soft);color:var(--primary)}
 .lattice h4 {margin:18px 0 6px}
 .lattice .lg-scroll th,.lattice .lg-scroll td {font-size:14px}
 
