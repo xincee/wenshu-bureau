@@ -103,3 +103,12 @@ export function scheduleClauses(body:string) {
     start:offset+e.start,text:body.slice(offset+e.start,offset+e.end)
   }] : []);
 }
+
+// A single plan has no prior date. Never infer a transition or actual delivery.
+export function planStatus(date:string,limit:string) {
+  const day=calendarDay(date),deadline=calendarDay(limit);
+  if (day===undefined || deadline===undefined) return;
+  const gap=day-deadline;
+  return {over:gap>0,excess:gap>0 ? gap+' 个自然日' : '',
+    label:gap>0?'计划晚于期限':gap===0?'计划与期限同日':'计划在期限内'};
+}

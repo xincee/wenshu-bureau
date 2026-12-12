@@ -34,3 +34,12 @@ it('隔离项目和金额规则，删除时清除',async()=>{
   deleteProject(db,a);
   expect(db.getKv('deadline.limit.'+a+'.'+key)).toBeUndefined();
 });
+
+import {planStatus} from '../src/core/date-change';
+it('单份计划只核对当前期限，不虚构历史变化',()=>{
+  expect(planStatus('2027年1月3日','2026-12-31')).toEqual({over:true,excess:'3 个自然日',label:'计划晚于期限'});
+  expect(planStatus('2028-03-01','2028-02-28')?.excess).toBe('2 个自然日');
+  expect(planStatus('2028-03-01','2028-03-01')?.label).toBe('计划与期限同日');
+  expect(planStatus('2028-03-01','2028-03-02')?.label).toBe('计划在期限内');
+  expect(planStatus('2027年2月29日','2027-02-28')).toBeUndefined();
+});

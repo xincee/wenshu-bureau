@@ -1489,3 +1489,13 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-date-change time {display:inline-block}
 .lg-date-change > div:last-of-type time {color:var(--primary);font-weight:600}
 .lg-review-date {display:inline-block;max-width:100%;font-variant-numeric:tabular-nums}
+
+.lg-conflicts {margin-block:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow-wrap:anywhere}
+.lg-conflicts summary {font-weight:650;cursor:pointer}
+.lg-conflicts p {font-size:13px;color:var(--text-2);line-height:1.6}
+.lg-conflict-group {margin-top:12px}
+.lg-conflict-group .lg-priority {display:none}
+.lg-conflict-group:has([data-over=true]) .lg-priority {display:inline-block;margin-left:8px;color:var(--warn-text-strong);font-size:12px}
+.lg-plan {margin-top:8px;padding-block:4px;border-top:1px solid var(--line)}
+.lg-plan .lg-budget {margin:4px 0 0 36px}
+.lg-plan .lg-budget [role=status] {display:flex;flex-wrap:wrap;gap:2px 12px;margin-block:6px;font-variant-numeric:tabular-nums}

@@ -3,9 +3,9 @@ import {budgetStatus,validLimit} from '../core/budget-limit';
 import type {MetricChange} from '../core/analysis-metrics';
 import {api} from './api';
 
-import {deadlineStatus,validDeadline,type DateChange} from '../core/date-change';
+import {planStatus,deadlineStatus,validDeadline,type DateChange} from '../core/date-change';
 
-type Props={projectId:number;scope:string} & ({change:MetricChange;date?:never}|{date:DateChange;change?:never});
+type Props={projectId:number;scope:string} & ({change:MetricChange;date?:never}|{date:DateChange|string;change?:never});
 export function ProjectLimit({projectId,scope,change,date}:Props) {
   const request=date?api.projectDeadlineLimit:api.projectBudgetLimit;
   const title=date?'最晚日期':'预算上限';
@@ -24,7 +24,8 @@ export function ProjectLimit({projectId,scope,change,date}:Props) {
   },[projectId,scope,request]);
   if (!rule || (!date && !change?.budget)) return error ? <p role="alert">{error}</p> : null;
   const {subject,unit}=change?.budget ?? {subject:'',unit:''};
-  const status=rule.limit && (date?deadlineStatus(date,rule.limit):budgetStatus(change,rule.limit));
+  const status=rule.limit && (change ? budgetStatus(change,rule.limit) :
+    typeof date==='string' ? planStatus(date,rule.limit) : deadlineStatus(date,rule.limit));
   const close=()=>{
     setEditing(false);
     setError('');
@@ -45,7 +46,7 @@ export function ProjectLimit({projectId,scope,change,date}:Props) {
     finally { setBusy(false); }
   };
   return <section className="lg-budget" data-testid={date?'deadline-limit':'budget-limit'}>
-    {status && <div role="status" className={status.over?'lg-warning':''}>
+    {status && <div role="status" data-over={status.over} className={status.over?'lg-warning':''}>
       <b>{status.label}{status.over && <> <span className="metric-amount">{status.excess}</span></>}</b>
       <div>{title} <span className="metric-amount">{rule.limit}{unit}</span></div>
     </div>}

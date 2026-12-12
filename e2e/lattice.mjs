@@ -655,8 +655,20 @@ try {
     await boxes.last().check();
     await issues.waitFor({timeout:4000});
     assert.match(await issues.innerText(),/相差 3 天/);
+    const rules=issues.getByTestId('deadline-limit');
+    const priority=issues.locator('.lg-priority');
+    await rules.first().getByText('设置最晚日期').waitFor({timeout:4000});
+    if (ordinaryMode) {
+      assert(!await priority.isVisible());
+      await rules.last().getByText('设置最晚日期').click();
+      await rules.last().locator('input').fill('2027-01-01');
+      await rules.last().getByText('保存日期').click();
+    }
+    await priority.waitFor({timeout:4000});
+    assert.match(await rules.last().innerText(),/计划晚于期限 2 个自然日/);
+    assert.doesNotMatch(await rules.first().innerText(),/2027-01-01/);
     assert(await issues.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-    await issues.getByRole('button').last().click();
+    await issues.getByRole('button',{name:/排期来源 S2/}).click();
     assert(await boxes.last().evaluate(el=>document.activeElement===el));
     await boxes.last().uncheck();
     assert.equal(await issues.count(),0);
@@ -664,11 +676,22 @@ try {
     await page.getByRole('button',{name:ordinaryMode?/普通分析/:/思维格栅交叉分析/}).click();
     await page.getByRole('button',{name:ordinaryMode?'开始普通分析':'开始交叉分析'}).click({timeout:4000});
     await page.getByTestId('lattice-report').waitFor({timeout:4000});
+    await priority.waitFor({timeout:4000});
     if(process.env.SCHEDULE_CAPTURE) await issues.screenshot({path:process.env.SCHEDULE_CAPTURE});
-    await issues.getByRole('button').last().click();
+    await issues.getByRole('button',{name:/排期来源 S2/}).click();
     assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲交付日2027年1月3日');
     await page.getByRole('button',{name:'返回引用处'}).click();
-    assert(await issues.getByRole('button').last().evaluate(el=>document.activeElement===el));
+    assert(await issues.getByRole('button',{name:/排期来源 S2/}).evaluate(el=>document.activeElement===el));
+    if (!ordinaryMode) {
+      await rules.last().getByText('修改最晚日期').click();
+      await rules.last().locator('input').fill('2027-01-03');
+      await rules.last().getByText('保存日期').click();
+      await rules.last().getByText('计划与期限同日').waitFor({timeout:4000});
+      assert(!await priority.isVisible());
+      await rules.last().getByText('修改最晚日期').click();
+      await rules.last().getByText('移除日期').click();
+      await rules.last().getByText('设置最晚日期').waitFor({timeout:4000});
+    }
     await page.keyboard.press('Escape');
   }
   scheduleFixture=undefined;
