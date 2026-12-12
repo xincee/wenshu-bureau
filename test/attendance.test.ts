@@ -1,0 +1,116 @@
+import {it,expect} from 'vitest';
+import ExcelJS from 'exceljs';
+import {newMonth,calendar,attendanceRows,blankPunch,validateMonth} from '../src/core/attendance';
+import {blankPayroll,payroll} from '../src/core/payroll';
+import {applyAttendance,previewAttendance,suggestColumns} from '../src/core/attendance-import';
+import {readTables} from '../src/core/office-sheets';
+import {attendanceMonth} from '../src/core/attendance-store';
+import {Store} from '../src/core/store';
+import {WASM} from './helpers';
+import {createProject,deleteProject} from '../src/core/projects';
+import {projectShare} from '../src/core/project-share';
+
+it('按基准周连续轮换，包括反向、跨年、闰月与节假日例外',()=>{
+  const jan=newMonth('2026-01');
+  jan.anchor='2026-01-10';
+  expect(calendar(jan).filter(d=>d.weekday===6).map(d=>d.work)).toEqual([false,true,false,true,false]);
+  const dec=newMonth('2025-12',jan);
+  expect(calendar(dec).at(-5)?.work).toBe(true);
+  jan.single=false;
+  expect(calendar(jan)[2].work).toBe(true);
+  jan.overrides['2026-01-03']='休息';
+  jan.overrides['2026-01-04']='上班';
+  expect(calendar(jan).slice(2,4).map(d=>d.work)).toEqual([false,true]);
+  expect(calendar(newMonth('2024-02')).length).toBe(29);
+});
+it('自然天数计薪，只扣确认无薪工作日，个人缴费和单位成本分开',()=>{
+  const month=newMonth('2025-02');
+  const pay={...blankPayroll(),salary:'8400',tax:'100',bonus:'150.25',other:'10'};
+  pay.personal=['100','50','10','0','0','40'];pay.company[0]='600';
+  month.people.push({code:'A01',pay,days:{}});
+  const person=month.people[0];
+  for(const d of ['02','03','04','05','06','07','10'])person.days['2025-02-'+d]={...blankPunch(),mark:'无薪缺勤'};
+  person.days['2025-02-04'].mark='带薪假';
+  person.days['2025-02-05'].mark='请假';
+  person.days['2025-02-06'].start='09:00';
+  person.days['2025-02-07'].mark='缺卡待核实';
+  const today='2025-02-08';
+  const rows=attendanceRows(month,person,today);
+  expect(payroll(pay,rows,today)).toMatchObject({daily:'300.00',deduction:'300.00',gross:'8250.25',personal:'200.00',net:'7940.25',cost:'8850.25'});
+  expect(payroll({...pay,basis:'自定义计薪天数',custom:'21.75'},rows,today).deduction).toBe('386.21');
+  expect(payroll({...pay,basis:'当月应出勤天数'},rows,today).divisor).toBe(String(rows.filter(d=>d.expected).length));
+  expect(payroll({...pay,salary:'1.234'},rows,today).error).toBeTruthy();
+  expect(payroll({...pay,salary:'100'},rows.map(d=>({...d,expected:true,status:'无薪缺勤',pending:false})),today).deduction).toBe('28.57');
+});
+it('工资考勤本地保存、并发保护、次月仅沿用排班和代号，个人数据不进入对外分享',async()=>{
+  const db=await Store.open(null,WASM);
+  const id=createProject(db,'A').id;
+  const draft=attendanceMonth(db,id,'2026-12');
+  draft.data.people.push({code:'PRIVATE01',pay:{...blankPayroll(),salary:'12345.67'},days:{'2026-12-12':blankPunch()}});
+  const result=attendanceMonth(db,id,'2026-12',draft);
+  expect(attendanceMonth(db,id,'2026-12')).toEqual(result);
+  expect(()=>attendanceMonth(db,id,'2026-12',draft)).toThrow(/更新/);
+  expect(attendanceMonth(db,id,'2027-01').data.people).toEqual([{code:'PRIVATE01',days:{}}]);
+  expect(JSON.stringify(projectShare(db,id))).not.toMatch(/PRIVATE01|12345/);
+  deleteProject(db,id);
+  expect(db.getKv('attendance.'+id+'.2026-12')).toBeUndefined();
+});
+it('实际 Excel 行号、重复工号日期、公式和无薪状态隔离，导入不覆盖工资',async()=>{
+  const wb=new ExcelJS.Workbook();
+  const sheet=wb.addWorksheet('一月');
+  sheet.addRow(['工号','日期','签到','签退','状态']);
+  sheet.addRow([1,new Date('2026-01-01T00:00:00Z'),'09:00','18:00','']);
+  sheet.getCell('A2').numFmt='000';
+  sheet.getRow(3).hidden=true;
+  for(const date of ['02','02','03','04'])sheet.addRow(['001','2026-01-'+date,'','','请假']);
+  sheet.getCell('C6').value={formula:'NOW()',result:1};
+  sheet.getCell('E7').value='无薪缺勤';
+  const [table]=await readTables(new Uint8Array(await wb.xlsx.writeBuffer()),'xlsx');
+  const data=newMonth('2026-01');
+  data.people.push({code:'001',pay:{...blankPayroll(),salary:'1234'},days:{}});
+  const preview=previewAttendance(data,table,0,suggestColumns(table.rows[0]));
+  expect(preview.rows.map(r=>r.line)).toEqual([2,4,5,6,7]);
+  expect(preview.rows.map(r=>r.issue)).toEqual(['','同人同日重复','同人同日重复','公式、隐藏列或合并单元格','无薪缺勤须逐日人工确认']);
+  const applied=applyAttendance(data,preview);
+  validateMonth(applied);
+  expect(applied.people[0].pay?.salary).toBe('1234');
+  expect(Object.keys(applied.people[0].days)).toEqual(['2026-01-01']);
+  expect(previewAttendance(applied,table,0,suggestColumns(table.rows[0])).rows[0].issue).toMatch(/已有/);
+});
+
+import {payrollSummary,suggestPayroll,comparePayroll} from '../src/core/payroll-review';
+it('工资表按员工代号与期间核对，排除同月重复、其他币种及未录入项',()=>{
+  const data=newMonth('2026-03');
+  data.people=['001','002','003','004'].map((code,i)=>({code,days:{},pay:i===3?undefined:{...blankPayroll(),salary:'6200'}}));
+  const summary=payrollSummary(data,'2026-03-01');
+  expect(summary.net).toBe('18600.00');
+  expect(summary.count).toBe(3);
+  const table={name:'实发',rows:[
+    ['工号','工资月份','实发','币种'],['001','2026-03','6150.80','CNY'],['002','2026-03','120','元'],
+    ['002','2026年3月','100','人民币'],['003','2026-02','6200','CNY'],['003','2026-03','6200','USD'],
+    ['005','2026-03','6210','CNY']
+  ].map((values,i)=>({line:i+1,values}))};
+  const map=suggestPayroll(table.rows[0]);
+  const checks=comparePayroll(data.month,summary,table,0,map,false);
+  expect(checks.rows[0].difference).toBe('-49.20');
+  expect(checks.rows.map(r=>r.issue)).toEqual(['金额不符','同月重复','同月重复','月份不符','币种待核实','未登记员工','缺少当月实发记录']);
+  expect(comparePayroll(data.month,summary,table,0,[0,1,2,-1],false).rows).toHaveLength(0);
+});
+
+import {lineAmount,type Payroll} from '../src/core/payroll';
+it('计件、绩效与分档提成混合计薪，扣假仅按底薪，单位缴费不影响实发',()=>{
+  const pay:Payroll={...blankPayroll(),salary:'6200',lines:[
+    {kind:'计件',label:'包装',base:'125',rate:'1.2345'},
+    {kind:'绩效',label:'考核',base:'1000',rate:'110'},
+    {kind:'提成',label:'首档',base:'10000',rate:'2'},
+    {kind:'提成',label:'超额',base:'2000',rate:'3.5'}
+  ]};
+  pay.personal[0]='100';pay.company[0]='500';
+  const month=newMonth('2026-03');
+  const days=attendanceRows(month,{code:'A01',days:{'2026-03-02':{...blankPunch(),mark:'无薪缺勤'}}},'2026-03-03');
+  expect(payroll(pay,days,'2026-03-03')).toMatchObject({piece:'154.31',performance:'1100.00',commission:'270.00',deduction:'200.00',gross:'7524.31',net:'7424.31',cost:'8024.31'});
+  expect(payroll({...pay,salary:'0'},days,'2026-03-03').net).toBe('1424.31');
+  expect(lineAmount({kind:'计件',label:'',base:'1',rate:'0.005'})).toBe(1n);
+  expect(lineAmount({kind:'提成',label:'',base:'100',rate:'101'})).toBeUndefined();
+  expect(payroll({...pay,lines:[{kind:'计件',label:'',base:'',rate:'3'}]},days,'2026-03-03').net).toBeUndefined();
+});

@@ -149,12 +149,12 @@ export function chooseLenses(text: string) {
 // Redact before preview. The same strings, with no file paths or raw IDs added, go to chat.
 export function protect(raw: string, local: boolean) {
   const sensitive =
-    /员工|姓名|薪酬|月薪|奖金|应付|已付|未付|付款凭证|银行卡|收款账号|工号|报销|借款|入职|离职|转正|实发|应发|考勤|开户行|收款人|社保|公积金|合同|银行|账户|密码|密钥|身份证|护照|薪资|工资|财务|发票|回款|报价|保密|机密|联系方式|confidential|invoice|salary|contract|password|token|secret|api.key/i.test(
+    /员工|姓名|薪酬|月薪|奖金|绩效|计件|提成|应付|已付|未付|付款凭证|银行卡|收款账号|工号|报销|借款|入职|离职|转正|实发|应发|考勤|开户行|收款人|社保|公积金|合同|银行|账户|密码|密钥|身份证|护照|薪资|工资|财务|发票|回款|报价|保密|机密|联系方式|confidential|invoice|salary|contract|password|token|secret|api.key/i.test(
       raw,
     );
   const masked = raw
     .replace(/(?:员工姓名|姓名|收款人|报销人|开户名|员工编号|工号|身份证号?|银行卡号|收款账号)\s*[:：=]\s*[^，,。；;\n]+/gu, '[身份信息]')
-    .replace(/(?:基本工资|工资|月薪|薪资|薪酬|应发工资|实发工资|应发|实发|奖金)\s*(?:为|是|[:：=])?\s*[¥￥]?[\d,.]+\s*(?:万元|元|万)?/gu,'[薪酬金额]')
+    .replace(/(?:基本工资|工资|月薪|薪资|薪酬|应发工资|实发工资|应发|实发|绩效工资|计件工资|提成|奖金)\s*(?:为|是|[:：=])?\s*[¥￥]?[\d,.]+\s*(?:万元|元|万)?/gu,'[薪酬金额]')
     .replace(/(?:密码|密钥|password|token|secret|api.key)\s*[:：=]\s*\S+/gi, '[凭据]')
     .replace(/\bsk-[\w-]{10,}/g, '[密钥]')
     .replace(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g, '[邮箱]')

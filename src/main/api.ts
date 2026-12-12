@@ -1,3 +1,5 @@
+import {attendanceMonth} from '../core/attendance-store';
+import {officeSheets} from '../core/office-sheets';
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
@@ -2324,6 +2326,12 @@ export class Api {
     const indexed = body.text.trim().replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n');
     return {group,source,indexed};
   }
+
+  attendanceMonth(id:number,month:string,write?:import('../core/attendance').SavedMonth){
+    return attendanceMonth(this.store,id,month,write);
+  }
+
+  officeSheets(id:number,fileId:number){return officeSheets(this.store,id,fileId);}
 
   projectTemplates(id:number,change?:import('../core/document-templates').TemplateChange) {
     return projectTemplates(this.store,id,change);

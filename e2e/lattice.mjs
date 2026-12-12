@@ -20,7 +20,7 @@ try {
       ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
     });
   await bundle(
-    `export {projectTemplates} from './src/core/document-templates';export {lineRules} from './src/core/line-rules';export {ledgerSettings} from './src/core/ledger-settings';export {projectReviewFocus} from './src/core/review-focus';export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    `export {attendanceMonth} from './src/core/attendance-store';export {projectTemplates} from './src/core/document-templates';export {lineRules} from './src/core/line-rules';export {ledgerSettings} from './src/core/ledger-settings';export {projectReviewFocus} from './src/core/review-focus';export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
     'node',
     'service.cjs',
   );
@@ -118,6 +118,7 @@ try {
         const f = db.getFile(args[1]);
         return {state:'ok',info:core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)};
       }
+      case 'attendanceMonth': return core.attendanceMonth(db,...args);
       case 'projectTemplates': return core.projectTemplates(db,...args);
       case 'lineRules': return core.lineRules(db,...args);
       case 'ledgerSettings': return core.ledgerSettings(db,...args);
@@ -272,6 +273,39 @@ try {
     assert.equal(await page.getByTestId('board-add-files').count(), 1);
     assert(await page.getByTestId('tool-note').isVisible());
     assert(await more.evaluate(el => document.activeElement === el));
+    if(skin==='standard'){
+      const entry=page.getByTestId('attendance-open');
+      await entry.click();
+      const attendance=page.locator('.att-modal');
+      await attendance.getByLabel('考勤月份').fill('2025-02');
+      await attendance.getByLabel('新员工代号').fill('A01');
+      await attendance.getByRole('button',{name:'添加员工'}).click();
+      await attendance.getByLabel('2025-02-03 考勤状态').selectOption('无薪缺勤');
+      const pay=attendance.getByTestId('payroll');
+      await pay.locator('summary').click();
+      await pay.getByLabel('月工资（元）').fill('8400');
+      await pay.getByLabel('养老保险个人').fill('100');
+      await pay.getByLabel('住房公积金个人').fill('200');
+      assert.match(await pay.innerText(),/预计实发 7800.00 元/);
+      for(const [kind,base,rate,n,k] of [['计件','合格数量','计件单价（元）','100','1.25'],['绩效','绩效基数（元）','兑现比例（%）','500','90'],['提成','计提金额（元）','提成比例（%）','10000','2.5']]){
+        await pay.getByRole('button',{name:'添加'+kind}).click();
+        await pay.getByLabel(base).fill(n);
+        await pay.getByLabel(rate).fill(k);
+      }
+      assert.match(await pay.innerText(),/预计实发 8625.00 元/);
+      assert(await attendance.locator('.modal-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await attendance.getByRole('button',{name:'全员工资表'}).click();
+      assert.match(await attendance.getByTestId('payroll-summary').innerText(),/已计入 1\/1 人 · 预计实发 8625.00 元/);
+      await attendance.getByRole('button',{name:'保存本月'}).click();
+      await attendance.getByText('本月考勤已保存到本机').waitFor({timeout:5000});
+      await attendance.getByRole('button',{name:'关闭',exact:true}).last().click();
+      await entry.click();
+      await attendance.getByLabel('考勤月份').fill('2025-02');
+      await pay.locator('summary').click();
+      assert.match(await pay.innerText(),/预计实发 8625.00 元/);
+      assert.equal(await pay.getByLabel('提成比例（%）').inputValue(),'2.5');
+      await page.keyboard.press('Escape');
+    }
     await more.press('Space');
     assert.equal(await openAnalysis.count(), 0);
     const received = drops.length;

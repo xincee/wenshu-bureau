@@ -1,3 +1,4 @@
+import {Attendance} from './Attendance';
 import {revisionQueue,revisionRun,refreshRevisionTasks} from '../core/report-revision';
 import {checkRisks} from '../core/risk-facts';
 import {sha256Hex as reviewDigest} from '../core/projects';
@@ -334,6 +335,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [drawer, setDrawer] = useState(false);
   const [dropHot, setDropHot] = useState(false);
   const [locatingCheck,setLocatingCheck]=useState(false);
+  const [attendance,setAttendance]=useState(false);
   const [showChecks, setShowChecks] = useState(false);
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
   const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;citation?:FindingQuote;fromList?:boolean;trigger?:HTMLButtonElement;ref?:string;metric?:string;date?:string}|null>(null);
@@ -1983,6 +1985,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         )}
         {!readOnly && <>
         {!archived && <>
+          {!clue && <button type="button" className="btn btn-sm" data-testid="attendance-open" onClick={async()=>{await flush();setAttendance(true);}}>考勤与工资</button>}
           <button ref={analysisTrigger} className="btn btn-sm btn-primary" data-testid="lattice-open" disabled={!scopeCards.length}
             title={scopeCards.length ? '先预览卡片和关联资料，确认后再分析' : scopeLabel} onClick={async()=>{
               const ids = scopeCards.map(it => it.id);
@@ -2714,6 +2717,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           setQuoteTrigger(undefined);
           quoteTrigger.focus({preventScroll:true});
         }} />}
+      {attendance && <Attendance key={projectId} project={projectId} files={items.filter(i=>i.type==='file')} onClose={()=>setAttendance(false)}/>}
       {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={{ ...historyGrid, impacts, previous:revisionParent?items.find(i=>i.id===revisionParent)?.meta??undefined:undefined, stale: !!staleById.get(historyGrid.source), warnings: kbWarnings.get(historyGrid.source) }}
         findingReview={{
           entries:items.find(i=>i.id===historyGrid.source)?.meta?.findingReviews?.entries??[],

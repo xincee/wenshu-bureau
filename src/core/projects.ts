@@ -299,6 +299,7 @@ export function deleteProject(store: Store, id: number) {
   store.transaction(() => {
     store.db.run("DELETE FROM kv WHERE k GLOB ?", ['budget.limit.'+Number(id)+'.*']);
     store.db.run('DELETE FROM kv WHERE k = ?', ['document.templates.'+Number(id)]);
+    store.db.run('DELETE FROM kv WHERE k GLOB ?', ['attendance.'+Number(id)+'.*']);
     store.db.run('DELETE FROM kv WHERE k = ?', ['lattice.reading.'+Number(id)]);
     store.db.run('DELETE FROM kv WHERE k = ?', ['ledger.rules.'+Number(id)]);
     store.db.run('DELETE FROM kv WHERE k = ?', ['ledger.settings.'+Number(id)]);

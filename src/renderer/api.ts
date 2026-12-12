@@ -401,6 +401,9 @@ export const api = {
     call<{message:string;action?:'refresh'|'update'|'retry'}>('latticeFileRecovery',id,key,ref,revision,action),
   latticeFileDates:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/date-change').DateChange|null)[][]|null>('latticeFileDates',id,key,ref,revision),
   latticeFileValues:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/analysis-metrics').MetricChange|null)[][]|null>('latticeFileValues',id,key,ref,revision),
+  attendanceMonth:(id:number,month:string,write?:import('../core/attendance').SavedMonth)=>
+    call<import('../core/attendance').SavedMonth>('attendanceMonth',id,month,write),
+  officeSheets:(id:number,fileId:number)=>call<import('../core/attendance-import').Table[]>('officeSheets',id,fileId),
   projectTemplates:(id:number,change?:import('../core/document-templates').TemplateChange)=>
     call<ReturnType<typeof import('../core/document-templates').projectTemplates>>('projectTemplates',id,change),
   lineRules:(id:number,write?:import('../core/line-rules').RuleUpdate)=>

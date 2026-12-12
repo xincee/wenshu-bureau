@@ -1578,3 +1578,21 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-focus summary {cursor:pointer;font-weight:600}
 .lg-focus label,.lg-focus meter,.lg-focus .lg-link {display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .lg-focus input {max-width:100%;min-width:0}
+.att-body {border:none;padding:0;margin:0;min-width:0;line-height:1.55}
+.att-fields,.att-summary {display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.att-fields label {display:grid;gap:4px;flex:1 1 140px;min-width:0}
+.att-body select,.att-body input:not([type=checkbox]) {min-width:0;max-width:100%;border:1px solid var(--line);border-radius:6px;padding:5px;color:var(--text);background:var(--bg);font:inherit}
+.att-summary,.att-import {background:var(--primary-soft);padding:10px;border-radius:8px;margin:12px 0}
+.att-summary label {margin-left:auto}
+.att-preview {max-height:180px;overflow:auto;overflow-wrap:anywhere;margin-bottom:8px}
+.att-day {display:grid;align-items:center;gap:6px;grid-template-columns:90px repeat(4,minmax(92px,1fr)) 105px 1fr;border-bottom:1px solid var(--line);padding:7px 4px;font-size:13px}
+.att-day[data-rest=true] {background:var(--primary-soft)}
+.att-modal .modal-foot {flex-wrap:wrap;overflow-wrap:anywhere}
+.att-modal .modal-foot span {margin-right:auto}
+@media(max-width:820px){.att-day{grid-template-columns:repeat(2,minmax(0,1fr))}.att-day input:last-child{grid-column:1/-1}}
+.att-pay {margin:12px 0;border:1px solid var(--line);border-radius:8px;padding:10px}
+.att-pay summary {font-weight:600;cursor:pointer}
+.att-pay .att-fields {margin:6px 0}
+.att-pay .att-summary {overflow-wrap:anywhere}
+.att-pay p {margin:6px 0}
+.att-line {margin:10px 0;padding:8px 10px;border-left:3px solid var(--primary);background:var(--primary-soft)}

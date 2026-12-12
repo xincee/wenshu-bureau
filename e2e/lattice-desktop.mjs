@@ -94,6 +94,11 @@ try {
   await call('aiSaveConfig', { enabled: true, baseUrl, model: 'fixture' });
   const other = await call('createProject', '偏好对照组');
   const { id } = await call('createProject', '模拟项目格栅');
+  const month=await call('attendanceMonth',id,'2025-02');
+  month.data.people.push({code:'PRIVATE_STAFF_21',days:{'2025-02-03':{start:'',end:'',mark:'无薪缺勤',note:'私人备注'}},
+    pay:{salary:'8400',basis:'当月自然天数',custom:'',bonus:'',tax:'',other:'',personal:['100','','','','','200'],company:['','','','','','']}});
+  await call('attendanceMonth',id,'2025-02',month);
+  await assert.rejects(call('attendanceMonth',id,'2025-02',month),/记录已有更新/);
   const items = ['12月18日上线前需要报告', '转引：上线前需要报告。报告延期至12月22日', '合同报价 6500 元'].map((text, i) => ({
     text,
     id: 'c' + i,
@@ -372,6 +377,12 @@ try {
   await app.close();
   app = undefined;
   const next = await open();
+  const payrollAfter=await next.call('attendanceMonth',id,'2025-02');
+  assert.equal(payrollAfter.data.people[0].pay.salary,'8400');
+  assert.equal(payrollAfter.data.people[0].days['2025-02-03'].mark,'无薪缺勤');
+  assert(!JSON.stringify(await next.call('previewProjectShare',id)).includes('PRIVATE_STAFF_21'));
+  assert(!JSON.stringify(cases).includes('PRIVATE_STAFF_21'));
+  console.log('PASS: attendance and payroll persist locally, excluded from project share and model calls');
   await enter(next.page);
   assert.equal(await next.page.getByTestId('lattice-auto').getAttribute('aria-pressed'), 'false');
   assert.equal(await next.page.getByTestId('toggle-check').getAttribute('aria-pressed'), 'true');
