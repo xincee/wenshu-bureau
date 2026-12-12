@@ -158,3 +158,16 @@ it('按完整金额、单位和状态词高亮，保留其他原文及换行',()
   const long='😀甲\n'.repeat(200);
   expect(pinDifference(long+'甲',long+'乙')[1].at(-1)).toEqual({changed:true,text:'乙'});
 });
+
+import {pinReview} from '../src/core/pin-comparison';
+it('筛选前统计复合变化，分页前排序，重复原句保留独立位置',()=>{
+  const old={...a,card:'memo',text:'批准采购150万元。'};
+  const pin=premiseMatches([old],'采购')[0];
+  const hits=comparePin(old,pin,{...old,text:old.text.repeat(6)+'批准采购160万元。尚未批准采购170万元。采购备注。'});
+  const review=pinReview(hits);
+  expect(review.counts).toMatchObject({'全部':9,'数字或单位':2,'状态或否定词':1,'重复原句':6,'上下文':1});
+  expect(review.visible.slice(0,3).map(r=>r.number)).toEqual([8,7,9]);
+  expect(pinReview(hits,'数字或单位',true).visible.map(r=>r.number)).toEqual([7,8]);
+  expect(pinReview(hits,'重复原句').visible.map(r=>r.hit.start)).toEqual(hits.slice(0,6).map(h=>h.start));
+  expect(pinReview([]).visible).toEqual([]);
+});

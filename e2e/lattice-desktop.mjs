@@ -418,7 +418,7 @@ try {
   const {addReport,computeSourceHash}=require(bundle);
   const board122=await next.call('getBoard',id);
   const revised=board122.items.find(it=>it.id==='c1');
-  revised.text='交付更新。报告延期至12月25日。签收人需确认。';
+  revised.text='交付更新。报告延期至12月22日。报告延期至12月25日。签收人需确认。报告延期至12月22日。报告未延期至12月26日。报告延期至12月22日。报告延期至12月22日。';
   const original122=JSON.parse(board122.items.find(it=>it.meta?.latticeSnapshot).meta.latticeSnapshot).report;
   const report122={...original122,key:'comparison122',question:'新版交付日期',summary:'交付核查',rows:[],
     sourceHash:computeSourceHash(board122,['c1']),sources:[{id:'S4',card:'c1',layer:'选中',sensitive:false,text:revised.text}]};
@@ -429,15 +429,28 @@ try {
   await next.page.getByTestId('open-checks').click();
   await compare121.locator('summary').click();
   await compare121.locator('select').selectOption({index:1});
-  assert.equal(await compare121.locator('del').innerText(),'22');
-  assert.equal(await compare121.locator('ins').innerText(),'25');
-  await compare121.getByText('查看候选上下文').click();
-  assert.equal(await compare121.locator('mark').innerText(),'报告延期至12月25日');
+  const rows123=compare121.locator('blockquote');
+  assert.match(await compare121.getByRole('status').innerText(),/共 6 处候选.*显示 5 \/ 6/);
+  assert.match(await rows123.first().innerText(),/报告未延期至12月26日/);
+  await compare121.getByText('查看更多候选').click();
+  assert.equal(await rows123.count(),6);
+  await compare121.getByLabel('按原文顺序').check();
+  assert.match(await rows123.first().innerText(),/原文候选 1/);
+  await compare121.getByRole('button',{name:'重复原句 4'}).click();
+  assert.equal(await rows123.count(),4);
+  await compare121.getByRole('button',{name:'状态或否定词 1'}).click();
+  assert.equal(await rows123.count(),1);
+  await compare121.getByRole('button',{name:'数字或单位 2'}).click();
+  assert.equal(await rows123.count(),2);
+  assert.equal(await rows123.first().locator('del').innerText(),'22');
+  assert.equal(await rows123.first().locator('ins').innerText(),'25');
+  await rows123.first().getByText('查看候选上下文').click();
+  assert.equal(await rows123.first().locator('mark').innerText(),'报告延期至12月25日');
   assert.match(await compare121.innerText(),/签收人需确认/);
   const priorWidth=next.page.viewportSize();
   await next.page.setViewportSize({width:420,height:760});
   assert(await compare121.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-  assert(await compare121.locator('.pin-pair').evaluate(el=>el.children[0].offsetTop<el.children[1].offsetTop));
+  assert(await rows123.first().locator('.pin-pair').evaluate(el=>el.children[0].offsetTop<el.children[1].offsetTop));
   await next.page.setViewportSize(priorWidth??{width:1280,height:800});
   assert.deepEqual((await next.call('getBoard',id)).items.find(it=>it.meta?.checkRecord).meta.checkRecord,
     saved.items.find(it=>it.meta?.checkRecord).meta.checkRecord);

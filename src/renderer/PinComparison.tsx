@@ -1,5 +1,5 @@
 import React,{useMemo,useState} from 'react';
-import {comparePin,comparisonSources,pinDifference} from '../core/pin-comparison';
+import {comparePin,comparisonSources,pinDifference,pinReview,type PinFilter} from '../core/pin-comparison';
 import {sourceLocation} from '../core/source-position';
 import type {BoardItem,CheckPin} from '../core/projects';
 import type {Material} from '../core/lattice';
@@ -16,19 +16,30 @@ function Compare({items,stale,parent,old,pin}:Props){
   const options=useMemo(()=>comparisonSources(items,stale,parent,old),[items,stale,parent,old]);
   const [key,select]=useState('');
   const [limit,setLimit]=useState(5);
+  const [filter,setFilter]=useState<PinFilter>('全部');
+  const [originalOrder,setOriginalOrder]=useState(false);
   const id=(o:typeof options[number])=>o.id+':'+o.source.id;
   const source=options.find(o=>id(o)===key)?.source;
   const hits=useMemo(()=>source?comparePin(old,pin,source):[],[old,pin,source]);
+  const {counts,visible,overlap}=useMemo(()=>pinReview(hits,filter,originalOrder),[hits,filter,originalOrder]);
   if(!options.length) return <p>没有可对照的同源快照。请重新分析这份资料并保存到看板。</p>;
   return <>
-    <label>选择同源快照<select className="input" value={source?key:''} onChange={e=>{select(e.target.value);setLimit(5);}}>
+    <label>选择同源快照<select className="input" value={source?key:''} onChange={e=>{select(e.target.value);setLimit(5);setFilter('全部');setOriginalOrder(false);}}>
       <option value="">请选择</option>
       {options.map((o,i)=><option key={id(o)} value={id(o)}>{i+1} · {o.title.slice(0,35)} · {o.source.id}
         {o.source.fileVersion && ' · 文件版本 '+o.source.fileVersion.revision}{o.source.sensitive?' · 敏感资料':''}</option>)}
     </select></label>
     {source && <>
-      <p role="status">{hits.length>1?'发现多处候选，请逐条核对':hits.length?'找到一处候选':'快照内未找到对应原句，可能未收录或已改写'}。仅供对照，原记录保持不变。</p>
-      {hits.slice(0,limit).map(h=><blockquote key={key+":"+h.start}>
+      {hits.length>1 && <div className="pin-filters" role="group" aria-label="按变化筛选">
+        {(Object.keys(counts) as PinFilter[]).filter(tag=>counts[tag]>0).map(tag=>
+          <button key={tag} type="button" className="btn btn-sm" aria-pressed={filter===tag}
+            onClick={()=>{setFilter(tag);setLimit(5);}}>{tag} {counts[tag]}</button>)}
+        <label><input type="checkbox" checked={originalOrder} onChange={e=>{setOriginalOrder(e.target.checked);setLimit(5);}}/>按原文顺序</label>
+      </div>}
+      <p role="status">{hits.length?<>共 {hits.length} 处候选{hits.length>1 && <> · {originalOrder?'原文顺序':'重点变化优先'} · 显示 {Math.min(limit,visible.length)} / {visible.length}</>}。
+        {overlap && '同一处可有多类变化，总数只计一次。'}</>:'快照内未找到对应原句，可能未收录或已改写。'}仅供对照，原记录保持不变。</p>
+      {visible.slice(0,limit).map(({hit:h,number})=><blockquote key={key+":"+h.start}>
+        {hits.length>1 && <small>原文候选 {number} · </small>}
         <strong>{h.changes.join('、')}</strong> · {sourceLocation(source,h.start,h.text)??'快照第 '+(Array.from(source.text.slice(0,h.start)).length+1)+' 字'}
         <div className="pin-pair">
           {pinDifference(pin.context,h.text).map((parts,i)=><div key={i}>
@@ -41,7 +52,7 @@ function Compare({items,stale,parent,old,pin}:Props){
           <div className="pin-source">{source.text.slice(Math.max(0,h.start-240),h.start)}<mark tabIndex={-1}>{h.text}</mark>{source.text.slice(h.start+h.text.length,h.start+h.text.length+240)}</div>
         </details>
       </blockquote>)}
-      {hits.length>limit && <button className="lg-link" onClick={()=>setLimit(limit+5)}>查看更多候选</button>}
+      {visible.length>limit && <button className="lg-link" onClick={()=>setLimit(limit+5)}>查看更多候选</button>}
     </>}
   </>;
 }

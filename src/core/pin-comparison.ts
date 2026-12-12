@@ -84,3 +84,21 @@ export function pinDifference(before:string,after:string){
   }
   return [group(a,left),group(b,right)];
 }
+
+export type PinFilter='全部'|'数字或单位'|'状态或否定词'|'上下文'|'重复原句'|'原句';
+export function pinReview(hits:ReturnType<typeof comparePin>,filter:PinFilter='全部',originalOrder=false){
+  const counts:Record<PinFilter,number>={'全部':hits.length,'数字或单位':0,'状态或否定词':0,'上下文':0,'重复原句':0,'原句':0};
+  const exact=hits.filter(h=>h.changes.some(c=>c.startsWith('原句'))).length;
+  const rows=hits.map((hit,index)=>{
+    const tags:PinFilter[]=[];
+    if(hit.changes.includes('数字或单位变化')) tags.push('数字或单位');
+    if(hit.changes.includes('状态或否定词变化')) tags.push('状态或否定词');
+    const priority=tags.length;
+    if(!priority) tags.push(hit.changes.includes('上下文变化')?'上下文':exact>1?'重复原句':'原句');
+    for(const tag of tags) counts[tag]++;
+    return {hit,number:index+1,tags,priority:priority*2+Number(tags.includes('上下文'))};
+  });
+  const visible=rows.filter(r=>filter==='全部'||r.tags.includes(filter));
+  if(!originalOrder) visible.sort((a,b)=>b.priority-a.priority||a.number-b.number);
+  return {counts,visible,overlap:rows.some(r=>r.tags.length>1)};
+}

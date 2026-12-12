@@ -1551,3 +1551,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pin-pair :is(del,ins) {font-weight:700;text-decoration-thickness:2px}
 .pin-pair del {background:color-mix(in srgb,var(--warn) 18%,transparent)}
 .pin-pair ins {background:var(--primary-soft);text-underline-offset:3px}
+.pin-filters {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0}
+.pin-filters button[aria-pressed="true"] {background:var(--primary-soft);border-color:var(--primary);font-weight:700}
+.pin-filters label {display:inline-flex;align-items:center;gap:4px;cursor:pointer}
