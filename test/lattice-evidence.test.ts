@@ -20,14 +20,12 @@ it('matches model output containing multiple source numbers and separate quotati
 });
 it('flags partial results and does not count one source as independent support', () => {
   const rows = verifyRows(
-    lenses
-      .slice(0, 2)
-      .map((m) => ({
-        model: m.id,
-        ref: 'S2、S3',
-        quote: '新品原计划12月18日上线\n没有这句话',
-        judgment: '存在延期风险',
-      })),
+    lenses.slice(0, 2).map((m) => ({
+      model: m.id,
+      ref: 'S2、S3',
+      quote: '新品原计划12月18日上线\n没有这句话',
+      judgment: '存在延期风险',
+    })),
     lenses.slice(0, 2),
     sources,
   );

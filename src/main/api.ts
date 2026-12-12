@@ -2152,7 +2152,7 @@ export class Api {
     return runLattice(this.store,this.content,id,run,this.aiConfig(),this.aiChat(id),()=>this.aiConfig());
   }
   latticeRevoke(id:number) { revokeLattice(this.store,id); }
-  latticeReview(id:string,accept:boolean) { reviewLens(this.store,id,accept); }
+  latticeReview(id:string,accept:boolean) { reviewLens(this.store,id,accept,this.content); }
 
   async boardAnalyzeRelation(projectId: number, fromId: string, toId: string, opts: boardai.AnalyzeRelationOpts = {}) {
     const send = this.aiChat(projectId);

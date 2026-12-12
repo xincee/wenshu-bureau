@@ -1,6 +1,16 @@
 import { citationOverview, type Citation } from './lattice-evidence';
 import { frameOf, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
 
+export interface LensProof {
+  project: number;
+  card?: string;
+  entry?: number;
+  local: boolean;
+  digest: string;
+  label: string;
+  quote: string;
+  stance: '定义' | '补充' | '反例';
+}
 export interface Lens {
   id: string;
   name: string;
@@ -9,6 +19,8 @@ export interface Lens {
   version: number;
   source?: string;
   quote?: string;
+  proofs?: LensProof[];
+  rejectedProofs?: number;
 }
 export const lenses: Lens[] = [
   ['dependency', '前置条件', '追踪必要条件、依赖方向和截止时间。', '时间相近不能证明因果。'],

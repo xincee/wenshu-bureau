@@ -103,3 +103,49 @@ it('packs unequal cards deterministically without overlap or changes to edges', 
     for (const b of result.items.slice(i + 1))
       expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
 });
+it('checks secondary sources, discards fake citations and prevents approval after a source changes', async () => {
+  const { store, id, run } = await setup();
+  const extract = async () =>
+    JSON.stringify({
+      name: '交付复核',
+      method: '检查报告与报价',
+      limit: '需原件',
+      ref: 'S1',
+      quote: '检测报告推迟',
+      checks: [
+        { ref: 'S2', quote: '合同：报价 6500', stance: '反例' },
+        { ref: 'S2', quote: '合同：报价 6500', stance: '补充' },
+        { ref: 'S9', quote: '从未出现过的引文', stance: '补充' },
+      ],
+    });
+  const { draft } = await runLattice(
+    store,
+    null,
+    id,
+    { ...run, include: ['S1', 'S2'], confirmed: ['S2'], extract: true },
+    cfg,
+    extract,
+  );
+  expect(draft!.proofs?.map((p) => p.stance)).toEqual(['定义', '反例']);
+  expect(draft!.rejectedProofs).toBe(1);
+  store.run("UPDATE project_items SET text='修订后' WHERE id='c29'");
+  expect(() => reviewLens(store, draft!.id, true)).toThrow(/来源已变化/);
+  expect(previewLattice(store, null, id, run, cfg).models.some((m) => m.name === '交付复核')).toBe(false);
+  reviewLens(store, draft!.id, false);
+  expect(previewLattice(store, null, id, run, cfg).drafts).toHaveLength(0);
+});
+it('versions approved model updates and never exposes draft methods to ordinary analysis', async () => {
+  const { store, id, run } = await setup();
+  for (const version of [1, 2]) {
+    const pre = previewLattice(store, null, id, run, cfg);
+    const method = '检查交期版本' + version;
+    const { draft } = await runLattice(store, null, id, { ...run, extract: true, hash: pre.hash }, cfg, async () =>
+      JSON.stringify({ name: '交期检查', method, limit: '需原件', ref: 'S1', quote: '检测报告推迟' }),
+    );
+    expect(JSON.stringify(latticeRequest(pre, { ...run, hash: pre.hash }).messages)).not.toContain(method);
+    reviewLens(store, draft!.id, true);
+    expect(previewLattice(store, null, id, run, cfg).models.filter((m) => m.name === '交期检查')).toMatchObject([
+      { version, method },
+    ]);
+  }
+});

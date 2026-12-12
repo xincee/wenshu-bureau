@@ -1,3 +1,4 @@
+import { getEntry } from './knowledge';
 import { verifyCitations } from './lattice-evidence';
 import { aiReady, isLoopback, parseJsonReply, type AiConfig } from './ai';
 import { buildBoardCardContext } from './boardai';
@@ -10,6 +11,7 @@ import {
   lenses,
   protect,
   type Lens,
+  type LensProof,
   type Material,
   type Preview,
   type Report,
@@ -24,11 +26,34 @@ type Catalog = { active: Lens[]; drafts: Lens[] };
 function catalog(store: Store): Catalog {
   return JSON.parse(store.getKv(catalogKey) || '{"active":[],"drafts":[]}');
 }
-export function reviewLens(store: Store, id: string, accept: boolean) {
+function checkDraftSources(store: Store, content: TextIndex | null, draft: Lens) {
+  if (!draft.proofs?.length) throw Error('旧草稿缺少可核验来源，请驳回后重新提炼');
+  const project = draft.proofs[0].project;
+  if (!getProject(store, project)) throw Error('原项目不存在，请重新提炼');
+  const board = getBoard(store, project);
+  for (const proof of draft.proofs) {
+    let raw = '';
+    if (proof.card) {
+      const item = board.items.find((i) => i.id === proof.card);
+      if (
+        item &&
+        (item.type !== 'knowledge' || board.kb.some((k) => k.id === item.kbId && !k.draft && !k.stale && !k.missing))
+      )
+        raw = buildBoardCardContext(store, content, board, item, 1400).text;
+    } else if (proof.entry) {
+      const e = getEntry(store, proof.entry);
+      if (e && e.status === 'active' && !e.stale && !e.missing) raw = e.question + '\n' + e.answer;
+    }
+    if (!raw || sig(protect(raw, proof.local).text.slice(0, 1200)) !== proof.digest)
+      throw Error('草稿来源已变化或不可用，请驳回后重新提炼');
+  }
+}
+export function reviewLens(store: Store, id: string, accept: boolean, content: TextIndex | null = null) {
   const c = catalog(store),
     draft = c.drafts.find((x) => x.id === id);
   if (!draft) throw Error('草稿已变化，请重新打开');
   if (accept) {
+    checkDraftSources(store, content, draft);
     const same = (x: Lens) => x.name.normalize('NFKC').toLowerCase() === draft.name.normalize('NFKC').toLowerCase();
     if (lenses.some(same)) throw Error('已有同名内置模型，不能覆盖');
     const old = c.active.find(same);
@@ -156,7 +181,7 @@ export function latticeRequest(pre: Preview, run: Run) {
   if (text.length + custom.reduce((n, m) => n + m.method.length + m.limit.length + m.name.length, 0) > pre.budget)
     throw Error('资料超过 AI 字数预算，请减少勾选或调整设置');
   const task = run.extract
-    ? '从材料提炼一个可复用的思维模型。给出定义和操作方法、适用限制、逐字引文及来源编号。无依据返回 {}。格式 {"name":"","method":"","limit":"","ref":"S1","quote":""}'
+    ? '从材料提炼一个可复用的思维模型。给出定义和操作方法、适用限制、逐字引文及来源编号。无依据返回 {}。比较其他资料，列出能补充或反驳该方法的不同来源原文。没有则 checks 为空数组。格式 {"name":"","method":"","limit":"","ref":"S1","quote":"","checks":[{"ref":"S2","quote":"","stance":"补充或反例"}]}'
     : '使用每个给定模型各分析一次。只根据资料，区分事实和假设，同日不意味着因果或冲突。每行只引用一个非问题资料编号和一段逐字连续原文，无法证明就留空。列出反证或替代解释和核查行动。汇总各模型的共识和分歧，不能按票数判真。judgment 必须写明具体事件、依据和影响，不要只写“假设”“事实”等分类标签。各模型给出不同的判断。引文不能添加括号。严格填写此模板，不要重复或改变 model 字段：' +
       JSON.stringify({
         rows: active.map((m) => ({
@@ -219,8 +244,43 @@ export async function runLattice(
       quote = str(raw?.quote, 300);
     if (!name || !method || !limit || !source || quote.length < 6 || !source.text.includes(quote))
       throw Error('缺少可核实的模型定义或原文，未入库');
+    const proofs: LensProof[] = [];
+    const seen = new Set<string>();
+    let rejectedProofs = 0;
+    function record(m: Material, q: string, stance: LensProof['stance']) {
+      const key = q.replace(/\s+/g, '');
+      if (seen.has(key) || proofs.some((p) => (m.card ? p.card === m.card : p.entry === m.entry))) return;
+      seen.add(key);
+      proofs.push({
+        project: id,
+        card: m.card,
+        entry: m.entry,
+        local: pre.local,
+        digest: sig(m.text),
+        label: m.card ? '卡片 ' + m.card : '知识 #' + m.entry,
+        quote: q,
+        stance,
+      });
+    }
+    record(source, quote, '定义');
+    for (const check of Array.isArray(raw.checks) ? raw.checks.slice(0, 6) : []) {
+      const evidence = sources.find((s) => s.id === check?.ref && s.layer !== '问题');
+      const excerpt = str(check?.quote, 300);
+      if (
+        !evidence ||
+        excerpt.length < 6 ||
+        !evidence.text.includes(excerpt) ||
+        !['补充', '反例'].includes(check?.stance)
+      ) {
+        rejectedProofs++;
+        continue;
+      }
+      record(evidence, excerpt, check.stance);
+    }
     const draft = {
-      id: 'm' + sig([name, method, limit, quote]).slice(0, 20),
+      proofs,
+      rejectedProofs,
+      id: 'm' + sig([name, method, limit, proofs]).slice(0, 20),
       name,
       method,
       limit,

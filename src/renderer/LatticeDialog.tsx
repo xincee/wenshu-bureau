@@ -227,7 +227,9 @@ export function LatticeDialog({
             {library && (
               <div className="lg-library">
                 {p.drafts.map((d) => {
-                  const prior = p.models.find((m) => m.name === d.name);
+                  const prior = p.models.find(
+                    (m) => m.name.normalize('NFKC').toLowerCase() === d.name.normalize('NFKC').toLowerCase(),
+                  );
                   return (
                     <article key={d.id}>
                       <b>待确认 · {d.name}</b>
@@ -236,14 +238,29 @@ export function LatticeDialog({
                       <p>
                         {d.source} · “{d.quote}”
                       </p>
-                      <p>
-                        {prior
-                          ? '同名版本 v' + prior.version + ' · ' + prior.method
-                          : '仅核对了单一来源的引文，仍需独立佐证。'}
+                      {prior && (
+                        <p>
+                          同名版本 v{prior.version} · {prior.method} · {prior.limit}
+                        </p>
+                      )}
+                      {d.proofs?.slice(1).map((proof) => (
+                        <p key={proof.label}>
+                          <b>
+                            {proof.stance} · {proof.label}
+                          </b>{' '}
+                          “{proof.quote}”
+                        </p>
+                      ))}
+                      <p className="lg-warning">
+                        {(d.proofs?.length ?? 0) < 2
+                          ? '仅有一份资料，仍需独立佐证。'
+                          : '原文存在，是否支持该模型请人工核对。'}
+                        {!!d.rejectedProofs && ' 已剔除 ' + d.rejectedProofs + ' 条无效引用。'}
                       </p>
                       {[true, false].map((accept) => (
                         <button
                           key={String(accept)}
+                          disabled={accept && !!prior && !prior.source}
                           className="btn btn-sm"
                           onClick={() =>
                             void handle(async () => {
@@ -259,7 +276,13 @@ export function LatticeDialog({
                             })
                           }
                         >
-                          {accept ? '审核并启用' : '驳回'}
+                          {accept
+                            ? prior
+                              ? prior.source
+                                ? '确认升级已有版本'
+                                : '内置模型不可覆盖'
+                              : '审核并启用'
+                            : '驳回'}
                         </button>
                       ))}
                     </article>
