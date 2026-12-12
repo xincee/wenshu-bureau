@@ -171,3 +171,19 @@ it('筛选前统计复合变化，分页前排序，重复原句保留独立位�
   expect(pinReview(hits,'重复原句').visible.map(r=>r.hit.start)).toEqual(hits.slice(0,6).map(h=>h.start));
   expect(pinReview([]).visible).toEqual([]);
 });
+
+import {reviewBySource} from '../src/core/pin-comparison';
+it('复查按来源去重，区分人工引用与原稿关联，保留未能定位的任务',()=>{
+  const source={...a,card:'one'};
+  const other={...b,card:'two'};
+  const f=finding('a','S1','采购预算150万元');
+  f.counterCitations=[{ref:'S2',quote:'采购预算120万元'}];
+  const record={claim:'PRIVATE_甲',basis:'PRIVATE_乙',recordedAt:10,outcome:'支持' as const,
+    pins:[premiseMatches([source],'采购预算')[0],premiseMatches([source],'付款')[0]]};
+  const trace={report:{key:'x',question:'',summary:'',disagreement:'',sourceHash:'x',models:[],sources:[source,other],rows:[f]},
+    origins:['origin'],task:{id:'t',text:'',perspectives:[],findings:[f],status:'已完成' as const}};
+  const t={id:'t',source:'parent',warning:'来源资料已变化',trace,record,done:true};
+  const groups=reviewBySource([t,{...t,id:'u',record:undefined,done:false},{...t,id:'v',trace:undefined},{...t,id:'ok',warning:''}],[],new Map());
+  expect(groups.map(g=>[g.ids.size,g.recorded,g.done,g.ready,g.missing,g.unlinked])).toEqual([[2,1,1,0,1,1],[2,1,1,0,0,2],[1,1,1,0,0,1]]);
+  expect(JSON.stringify(groups)).not.toMatch(/PRIVATE|采购|万元/);
+});

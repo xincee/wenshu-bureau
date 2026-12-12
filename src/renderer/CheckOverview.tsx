@@ -1,3 +1,4 @@
+import {reviewBySource,reviewSourceKey} from '../core/pin-comparison';
 import {PinComparison} from './PinComparison';
 import React, { useMemo, useState } from 'react';
 import {evidenceDependencies,premiseMatches} from '../core/evidence-dependencies';
@@ -24,12 +25,16 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
   const [expanded, setExpanded] = useState<string>();
   const [query, setQuery] = useState('');
   const tasks = useMemo(() => projectChecks(items, stale), [items, stale]);
+  const [sourceKey,setSourceKey]=useState('');
+  const groups=useMemo(()=>filter==='需复查'?reviewBySource(tasks,items,stale):[],[filter,tasks,items,stale]);
+  const active=groups.find(g=>g.key===sourceKey);
   const done = tasks.filter((t) => t.done).length;
   const review = tasks.filter((t) => t.warning).length;
   const recorded = tasks.filter(t => t.record).length;
   const counts = { 全部: tasks.length, 待核查: tasks.length - done, 已完成: done, 需复查: review, 已记录: recorded, ...(notices.size>0 || filter==='期限提醒' ? {期限提醒:notices.size} : {}) };
   const key = query.trim().toLowerCase();
   const visible = tasks.filter((t) => {
+    if(active && !active.ids.has(t.id)) return false;
     if (filter==='期限提醒' && !notices.has(t.id)) return false;
     if (judgment && (t.record?.outcome ?? '未记录') !== judgment) return false;
     if (filter === '已记录' && !t.record) return false;
@@ -63,7 +68,7 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
         <div className="lg-filters" role="group" aria-label="核查任务筛选">
           {Object.entries(counts).map(([label, count]) => (
             <button key={label} className="btn btn-sm" aria-pressed={filter === label}
-              onClick={() => setFilter(label)}>{label} {count}</button>
+              onClick={() => {setFilter(label);setSourceKey('');}}>{label} {count}</button>
           ))}
           <select aria-label="按人工判断筛选" value={judgment} onChange={e => setJudgment(e.target.value)}>
             <option value="">全部判断</option>
@@ -72,8 +77,23 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
           <input className="input" type="search" placeholder="搜索任务、视角或核查记录" aria-label="搜索核查任务"
             value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
+        {!!groups.length && <section className="review-sources" data-testid="review-sources">
+          <strong>按来源复查 · {review} 项任务</strong>
+          <p>按全部需复查任务统计。同一任务可涉及多份资料，关联资料本身未必有变化。</p>
+          <div role="group" aria-label="按来源筛选任务">
+            {groups.map(g=><button key={g.key} type="button" aria-pressed={active===g}
+              onClick={()=>setSourceKey(active===g?'':g.key)}>
+              <b>{g.label} · {g.ids.size} 项</b>
+              <span>已完成 {g.done} · 有人工判断 {g.recorded}</span>
+              <span>{[g.ready?'可对照 '+g.ready:'',g.missing?'缺少同源快照 '+g.missing:'',g.unlinked?'无可定位的人工引用 '+g.unlinked:''].filter(Boolean).join(' · ')}</span>
+            </button>)}
+          </div>
+          {active && <p role="status">{active.label} · 当前显示 {visible.length} 项　
+            {active.card && items.some(it=>it.id===active.card) && <button className="btn btn-sm" onClick={()=>onLocate(active.card!)}>定位来源卡片</button>}
+            <button className="btn btn-sm" onClick={()=>setSourceKey('')}>全部来源</button></p>}
+        </section>}
         {!visible.length && <p role="status">没有符合条件的核查任务　<button className="btn btn-sm"
-          onClick={() => { setFilter('全部'); setQuery(''); setJudgment(''); }}>清除筛选</button></p>}
+          onClick={() => { setFilter('全部'); setSourceKey(''); setQuery(''); setJudgment(''); }}>清除筛选</button></p>}
         {visible.map((t) => (
           <article key={t.id}>
             <div>
@@ -113,7 +133,7 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
                 <button className="lg-link" onClick={()=>onLocate(t.record!.riskSource!)}>定位记录时的分析卡</button>}
               <strong>{t.record.claim}</strong>
               <p>{t.record.basis || (!t.record.pins?.length && '未填写依据')}</p>
-              <PinList pins={t.record.pins} report={t.trace?.report} compare={t.source && t.warning?{items,stale,parent:t.source}:undefined}/>
+              <PinList selected={active?.key} pins={t.record.pins} report={t.trace?.report} compare={t.source && t.warning?{items,stale,parent:t.source}:undefined}/>
             </section>}
             {t.trace && <section className="check-trace" id={'trace-' + t.id} hidden={expanded !== t.id}>
               {expanded === t.id && <TaskTrace trace={t.trace} />}
@@ -152,12 +172,12 @@ function TaskTrace({ trace, origin }: { origin?: string; trace: NonNullable<Retu
   </>;
 }
 
-export function PinList({pins,report,remove,compare}:{compare?:{items:BoardItem[];stale:ReadonlyMap<string,boolean>;parent:string};pins?:CheckPin[];report?:Report;remove?:(i:number)=>void}) {
+export function PinList({pins,report,remove,compare,selected}:{selected?:string;compare?:{items:BoardItem[];stale:ReadonlyMap<string,boolean>;parent:string};pins?:CheckPin[];report?:Report;remove?:(i:number)=>void}) {
   return <>{pins?.map((pin,i)=>{
     const source=report && pinSource(report.sources,pin);
     const where=source && sourceLocation(source,pin.start,pin.text);
     return <div className="check-pin" key={JSON.stringify(pin)} data-testid="check-pin">
-      <strong>{pin.ref} · {source?'快照第 '+(Array.from(source.text.slice(0,pin.start)).length+1)+' 字':'无法定位，请复核'}
+      <strong>{selected && source && reviewSourceKey(source)===selected && '当前来源 · '}{pin.ref} · {source?'快照第 '+(Array.from(source.text.slice(0,pin.start)).length+1)+' 字':'无法定位，请复核'}
         {where && ' · '+where}{source?.fileVersion && ' · 文件版本 '+source.fileVersion.revision}</strong>
       <p>{pin.context}</p>
       {source && <details onToggle={e=>{if(e.currentTarget.open) e.currentTarget.querySelector('mark')?.focus();}}>

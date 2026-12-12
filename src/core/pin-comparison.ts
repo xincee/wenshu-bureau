@@ -1,4 +1,5 @@
-import {pinSource,readSnapshot,reportCardId,type Material} from './lattice';
+import {verifyCitations} from "./lattice-evidence";
+import {type projectChecks,pinSource,readSnapshot,reportCardId,type Material} from './lattice';
 import type {BoardItem,CheckPin} from './projects';
 
 export function sameMaterial(old:Material,next:Material){
@@ -10,13 +11,75 @@ export function sameMaterial(old:Material,next:Material){
 }
 
 // A report's S-number has no identity outside that report.
-export function comparisonSources(items:BoardItem[],stale:ReadonlyMap<string,boolean>,parent:string,old:Material){
-  return items.flatMap(item=>{
-    if(item.id===parent || stale.get(item.id)!==false || !item.meta?.latticeSnapshot) return [];
+export function reviewSourceKey(s:Material){
+  if(s.layer==='问题') return;
+  if(s.fileVersion) return 'file:'+s.fileVersion.id;
+  if(s.entry) return 'entry:'+s.entry;
+  if(s.card) return 'card:'+s.card;
+}
+
+function currentSources(items:BoardItem[],stale:ReadonlyMap<string,boolean>){
+  const index=new Map<string,{id:string;source:Material;title:string}[]>();
+  for(const item of items){
+    if(stale.get(item.id)!==false || !item.meta?.latticeSnapshot) continue;
     const report=readSnapshot(item.meta.latticeSnapshot);
-    if(!report || reportCardId(report)!==item.id) return [];
-    return report.sources.filter(s=>sameMaterial(old,s)).map(source=>({id:item.id,source,title:report.question||report.summary}));
-  });
+    if(!report || reportCardId(report)!==item.id) continue;
+    for(const source of report.sources){
+      const key=reviewSourceKey(source);
+      if(!key) continue;
+      if(!index.has(key)) index.set(key,[]);
+      index.get(key)!.push({id:item.id,source,title:report.question||report.summary});
+    }
+  }
+  return (parent:string,old:Material)=>(index.get(reviewSourceKey(old)??'')??[])
+    .filter(o=>o.id!==parent && sameMaterial(old,o.source));
+}
+
+export function comparisonSources(items:BoardItem[],stale:ReadonlyMap<string,boolean>,parent:string,old:Material){
+  return currentSources(items,stale)(parent,old);
+}
+
+type ReviewTask=Pick<ReturnType<typeof projectChecks>[number],'id'|'source'|'warning'|'trace'|'record'|'done'>;
+export function reviewBySource(tasks:ReviewTask[],items:BoardItem[],stale:ReadonlyMap<string,boolean>){
+  const available=currentSources(items,stale);
+  const groups=new Map<string,{key:string;label:string;card?:string;ids:Set<string>;recorded:number;done:number;ready:number;missing:number;unlinked:number}>();
+  const serial=new Map<string,number>();
+  for(const t of tasks){
+    if(!t.warning) continue;
+    const linked=new Map<string,{source?:Material;pinned:boolean}>();
+    const add=(s:Material|undefined,pinned:boolean)=>{
+      const key=s && reviewSourceKey(s) || 'unknown';
+      if(!linked.has(key)||pinned) linked.set(key,{source:s,pinned});
+    };
+    if(t.trace){
+      const sources=t.trace.report.sources;
+      for(const f of t.trace.task.findings){
+        for(const c of [...f.citations,...f.counterCitations??[]]){
+          const s=sources.find(x=>x.id===c.ref && x.layer!=='问题');
+          if(s && verifyCitations(c.ref,c.quote,[s]).citations.length) add(s,false);
+        }
+      }
+      for(const pin of t.record?.pins??[]) add(pinSource(sources,pin),true);
+    }
+    if(!linked.size) add(undefined,false);
+    for(const [key,{source,pinned}] of linked){
+      if(!groups.has(key)){
+        const kind=source?.fileVersion?'文件':source?.entry?'知识条目':'卡片';
+        const n=(serial.get(kind)??0)+1;
+        if(key!=='unknown') serial.set(kind,n);
+        const label=key==='unknown'?'来源待定位':kind+' '+n;
+        groups.set(key,{key,label,card:source?.card,ids:new Set(),recorded:0,done:0,ready:0,missing:0,unlinked:0});
+      }
+      const group=groups.get(key)!;
+      group.ids.add(t.id);
+      if(t.record) group.recorded++;
+      if(t.done) group.done++;
+      if(!source || !pinned || !t.source || key==='unknown') group.unlinked++;
+      else if(available(t.source,source).length) group.ready++;
+      else group.missing++;
+    }
+  }
+  return [...groups.values()].sort((a,b)=>b.ready-a.ready||b.ids.size-a.ids.size);
 }
 
 const amounts=/[+＋−-]?\d+(?:,\d{3})*(?:\.\d+)?(?:亿元|万元|元|美元|%|％|万|亿)?/gu;

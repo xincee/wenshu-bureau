@@ -388,6 +388,13 @@ try {
   await overview.getByText('来源资料已变化，请复查').waitFor();
   assert.match(await overview.locator('.check-state').innerText(), /任务 · 已完成[\s\S]*上次人工判断 · 反驳/);
   assert.match(await overview.getByTestId('check-record').innerText(), /PRIVATE_28/);
+  const groups124=overview.getByTestId('review-sources');
+  assert.match(await groups124.innerText(),/缺少同源快照 1/);
+  assert(!(await groups124.innerText()).includes('PRIVATE_28'));
+  assert(!(await groups124.innerText()).includes('延期'));
+  await groups124.getByRole('button',{name:/缺少同源快照/}).click();
+  assert.equal(await overview.locator('article').count(),1);
+  await groups124.getByRole('button',{name:'全部来源'}).click();
   const compare121=overview.getByTestId('pin-comparison');
   await compare121.locator('summary').click();
   await compare121.getByText(/没有可对照的同源快照/).waitFor();
@@ -427,6 +434,11 @@ try {
   await next.page.reload();
   await enter(next.page);
   await next.page.getByTestId('open-checks').click();
+  await overview.getByRole('button',{name:'需复查 1'}).click();
+  await groups124.getByRole('button',{name:/可对照 1/}).click();
+  assert.match(await groups124.innerText(),/当前显示 1 项/);
+  assert.match(await overview.getByTestId('check-pin').innerText(),/当前来源 · S2/);
+  assert(await groups124.getByRole('button',{name:'定位来源卡片'}).isVisible());
   await compare121.locator('summary').click();
   await compare121.locator('select').selectOption({index:1});
   const rows123=compare121.locator('blockquote');
