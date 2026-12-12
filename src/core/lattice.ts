@@ -3,6 +3,7 @@ import { reviewFinding, citationOverview, verifyCitations, type Citation } from 
 import { MAX_ITEMS, frameOf, placeCards, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
 
 export interface LensProof {
+  focusAt?: number;
   project: number;
   card?: string;
   entry?: number;
@@ -45,13 +46,20 @@ export const fileCoverage = {
   missing: '文件不在索引中，请重新添加',
   unavailable: '未取得正文，请检查文件并更新资料',
   metadata: '备注或标签过长，请缩短后更新资料',
+  focused: '正文开头和问题相关片段，未覆盖全文',
+  unmatched: '后文未匹配到问题关键词，仅分析开头',
   excerpt: '仅正文开头，末尾未纳入',
   indexed: '已提取的正文',
 };
 export function usableMaterial(m: Material) {
-  return !m.fileScope || m.fileScope === 'excerpt' || m.fileScope === 'indexed';
+  return !m.fileScope || m.fileScope === 'focused' || m.fileScope === 'unmatched' || m.fileScope === 'excerpt' || m.fileScope === 'indexed';
+}
+export function coverageLabel(m: Material) {
+  if (!m.fileScope) return '';
+  return fileCoverage[m.fileScope] + (m.focusAt ? ' · 相关片段从处理后正文第 ' + m.focusAt + ' 位起' : '');
 }
 export interface Material {
+  focusAt?: number;
   fileScope?: keyof typeof fileCoverage;
   id: string;
   layer: Layer;
@@ -136,7 +144,7 @@ export function protect(raw: string, local: boolean) {
   const masked = raw
     .replace(/(?:密码|密钥|password|token|secret|api.key)\s*[:：=]\s*\S+/gi, '[凭据]')
     .replace(/\bsk-[\w-]{10,}/g, '[密钥]')
-    .replace(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g, '[邮箱]')
+    .replace(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g, '[邮箱]')
     .replace(/(?:\d[ -]?){10,}\d[xX]?/g, '[号码]');
   return { text: local ? raw : masked, sensitive: sensitive || masked !== raw };
 }

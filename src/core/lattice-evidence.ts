@@ -50,6 +50,7 @@ export function verifyCitations(ref: unknown, quote: unknown, sources: Material[
     const key = citationKey(q);
     if (
       !source ||
+      (source.fileScope === 'focused' && !source.text.split('【中间省略】').some(part => citationKey(part).includes(key))) ||
       key.replace(/\s/g, '').length < 4 ||
       q.length > 300 ||
       !citationContexts(source.text, q).some((m) => !m.warning) ||

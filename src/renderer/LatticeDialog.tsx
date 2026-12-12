@@ -9,7 +9,7 @@ import { reviewFinding, citationOverview, timelineGroups, datedSources } from '.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
-import { fileCoverage, usableMaterial, sourceUsage, chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
+import { coverageLabel, usableMaterial, sourceUsage, chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
 
 // S1, S2… can be reassigned when a question changes.
 function materialKey(m: Preview['materials'][number]) {
@@ -453,7 +453,7 @@ export function LatticeDialog({
               }}
             >
               <summary>
-                {s.id} · {usage?.[i] && <>{usage[i]} · </>}{s.layer === '选中' ? '起始卡片' : s.layer}{s.fileScope && ` · ${fileCoverage[s.fileScope]}`}　{s.text.slice(0, 48)}
+                {s.id} · {usage?.[i] && <>{usage[i]} · </>}{s.layer === '选中' ? '起始卡片' : s.layer}{s.fileScope && ` · ${coverageLabel(s)}`}　{s.text.slice(0, 48)}
               </summary>
               {history?.stale && <p className="lg-warning" data-testid="snapshot-caution">历史片段 · 来源资料需复核，引用方向仅对应分析当时的内容。</p>}
               {!hit && returnButton}
@@ -609,7 +609,11 @@ export function LatticeDialog({
               </div>
             )}
             {!p.ready && <div className="lg-warning">可在本地预览资料。请在设置中启用 AI 并配置模型后重新打开。</div>}
-            <label className="lg-prompt" htmlFor="lg-question">想分析什么？<small>可选，留空时综合分析所选资料</small></label>
+            <label className="lg-prompt" htmlFor="lg-question">想分析什么？<small>
+              {p.materials.some(m => m.fileScope === 'excerpt' || m.fileScope === 'focused' || m.fileScope === 'unmatched')
+                ? '输入关键词后点「更新资料」，可查找长文件后文。留空只看开头。'
+                : '可选，留空时综合分析所选资料'}
+            </small></label>
             <div className="lg-question">
               <input
                 id="lg-question" aria-label="分析问题"
@@ -629,7 +633,8 @@ export function LatticeDialog({
               <div data-testid="analysis-scope" aria-live="polite">
                 <b>{p.local ? '本机分析' : '待发送资料'}</b>　起始卡片 {primaryCount} / {ids.length} 张 · 补充资料 {extraCount} 段
                 {sources.some(s => s.layer === '问题') && ' · 问题 1 条'}
-                {sources.some(s => s.fileScope === "excerpt") && " · 部分文件仅分析开头"}
+                {sources.some(s => (s.fileScope === 'excerpt' || s.fileScope === 'unmatched')) && " · 部分文件仅分析开头"}
+                {sources.some(s => s.fileScope === 'focused') && ' · 已按问题选取片段，未覆盖全文'}
                 {p.materials.some(m => !usableMaterial(m)) && " · 已跳过无可用正文的文件"}
                 {custom.length > 0 && ' · 专业模型 ' + custom.length + ' 个'}
               </div>
@@ -717,7 +722,7 @@ export function LatticeDialog({
                   </b>
                   {s.entry ? ' #' + s.entry : ''}
                   {usableMaterial(s) && s.sensitive && !p.local && <strong>　敏感片段 · 仅本次发送</strong>}
-                  {s.fileScope ? <strong>　{fileCoverage[s.fileScope]}</strong> : s.truncated ? '　已截取片段' : ''}
+                  {s.fileScope ? <strong>　{coverageLabel(s)}</strong> : s.truncated ? '　已截取片段' : ''}
                 </label>
                 <div id={'lg-material-' + s.id} className="lg-source">{s.text}</div>
               </article>

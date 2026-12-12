@@ -47,7 +47,12 @@ export function metricOverview(report: Report) {
         const location = { start: valueStart, text: source.text.slice(valueStart, end) };
         const id = JSON.stringify([ref, start]);
         const ctx = context(source.text, start, end);
-        const reason = ctx.reason || (source.truncated && end === source.text.length ? '片段末尾可能截断' : '');
+        const focused = source.fileScope === 'focused';
+        const lead = source.text.slice(Math.max(0, start - 45), end).split(/[。！？\n]/u).pop()!;
+        const revision = focused && /修订|原报价|更正|改为|调整后|更新后|作废/.test(lead + ctx.quote);
+        const cut = source.truncated && (end === source.text.length ||
+          (focused && /^(?:…$|\n【中间省略】)/u.test(source.text.slice(end))));
+        const reason = ctx.reason || (revision ? '涉及修订，请核对生效时间' : cut ? '片段末尾可能截断' : '');
         if (reason || !Number.isSafeInteger(Math.trunc(Number(m[2])))) {
           notes.set(ctx.clause === undefined ? id : JSON.stringify([ref, ctx.clause]), {
             ref, quote: ctx.quote, reason: reason || '数值超出精度',

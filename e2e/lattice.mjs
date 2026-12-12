@@ -209,6 +209,13 @@ try {
   assert(!(await firstFile.isChecked()));
   await firstFile.check();
   assert.match(await scope.innerText(), /仅分析开头/);
+  assert.match(await page.locator('.lg-prompt').innerText(), /更新资料.*长文件后文/);
+  fileScope = 'focused';
+  await page.getByRole('button', { name: '更新资料', exact: true }).click();
+  await page.getByText('正文开头和问题相关片段', { exact: false }).first().waitFor();
+  assert(!(await firstFile.isChecked()));
+  await firstFile.check();
+  assert.match(await scope.innerText(), /已按问题选取片段，未覆盖全文/);
   fileScope = undefined;
   await page.keyboard.press('Escape');
   await page.reload();
