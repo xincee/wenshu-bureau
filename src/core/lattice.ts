@@ -1,3 +1,4 @@
+import {validPosition,type SourcePosition} from './source-position';
 import {extendsRisk,riskFacts} from './risk-facts';
 import { reviewedSummary, usableJudgment } from './lattice-coverage';
 import { findingQuotes, reviewFinding, citationOverview, verifyCitations, type Citation } from './lattice-evidence';
@@ -65,6 +66,7 @@ export function coverageLabel(m: Material) {
   return fileCoverage[m.fileScope] + (m.focusAt ? ' · 相关片段从处理后正文第 ' + m.focusAt + ' 位起' : '');
 }
 export interface Material {
+  position?:SourcePosition;
   fileVersion?: {id:number; revision:number};
   focusAt?: number;
   compareAt?: number;
@@ -368,7 +370,8 @@ export function findingLinks(target: BoardItem, edges: BoardEdge[], model: strin
     if (usage.support || usage.counter) cards.add(edge.from);
     else unused.add(source.id);
   }
-  return { report, quotes: [...quotes.values()].flat(), target: target.id, model, links, cards, badges, invalid: invalid.size, support: support.size, counter: counter.size, unused: unused.size };
+  const decision=target.meta?.findingReviews?.entries.find(e=>e.index===report.rows.indexOf(rows[0]));
+  return { report,decision, quotes: [...quotes.values()].flat(), target: target.id, model, links, cards, badges, invalid: invalid.size, support: support.size, counter: counter.size, unused: unused.size };
 }
 
 export function addReport(board: Snap, report: Report, newId: () => string): Snap {
@@ -432,6 +435,7 @@ export function readSnapshot(raw: string): Report | null {
     if (raw.length > 400000) return null;
     const { schema, report: r } = JSON.parse(raw);
     const text = (s: unknown) => typeof s === 'string';
+    if (Array.isArray(r?.sources) && r.sources.some((s:Material)=>s.position!==undefined && !validPosition(s.position,s.text.length))) return null;
     if (r?.chunkNotice!==undefined && (typeof r.chunkNotice!=='string' || r.chunkNotice.length>160)) return null;
     const warnings = r?.consistencyWarnings;
     if (Array.isArray(r?.sources) && r.sources.some((s:Material)=>s.fileVersion!==undefined &&
@@ -480,18 +484,23 @@ export interface CheckTask {
 export function checkTasks(board: Snap, source: string, report: Report): CheckTask[] {
   const existing = new Map(board.items.map((it) => [it.id, it]));
   const tasks = new Map<string, CheckTask>();
-  for (const row of report.rows) {
+  const reviews=existing.get(source)?.meta?.findingReviews?.entries;
+  for (const [index,row] of report.rows.entries()) {
     const text = row.check.trim();
     const key = text.normalize('NFKC').replace(/\s+/gu, ' ').replace(/[。.!！]+$/u, '').trim();
     if (!key || /^(需人工复核|核查|暂无|无|无需核查|不适用|待定)$/.test(key)) continue;
     const id = 'check_' + sha256Hex(JSON.stringify([source, key])).slice(0, 24);
     const saved = existing.get(id);
+    const review=reviews?.find(r=>r.index===index);
+    // Existing tasks keep their original trace even if the suggestion is later rejected.
+    if (!saved && review?.action==='驳回') continue;
     const task: CheckTask = tasks.get(id) ?? {
       id, text, perspectives: [], findings: [],
       status: !saved ? '待创建' : saved.meta?.taskDone ? '已完成' : '待核查',
     };
     const name = report.models.find((m) => m.id === row.model)?.name ?? row.model;
-    if (!task.perspectives.includes(name)) task.perspectives.push(name);
+    const label=review?name+'（'+(review.action==='修改'?'人工修改，核查原建议':review.action)+'）':name;
+    if (!task.perspectives.includes(label)) task.perspectives.push(label);
     task.findings.push(row);
     tasks.set(id, task);
   }

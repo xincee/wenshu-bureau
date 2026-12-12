@@ -84,7 +84,8 @@ function MetricChart({group,points,report,jump,stale}:{
   </details>;
 }
 
-export function AnalysisMap({ report, jump, jumpQuote, stale }: {
+export function AnalysisMap({ report, jump, jumpQuote, stale,reviews }: {
+  reviews?:import('../core/projects').FindingReview[];
   stale?:boolean;
   report: Report;
   jumpQuote: (ref: string, quote: string, trigger: HTMLButtonElement) => void;
@@ -93,6 +94,12 @@ export function AnalysisMap({ report, jump, jumpQuote, stale }: {
   const [active, setActive] = useState(0);
   const { charts: metrics, notes } = React.useMemo(() => metricOverview(report), [report]);
   const rows = report.rows;
+  const decision=(i:number)=>reviews?.find(e=>e.index===i);
+  const title=(i:number)=>{
+    const entry=decision(i);
+    return !entry?rows[i].judgment:entry.action==='修改'?'人工修订 · '+entry.text:
+      (entry.action==='驳回'?'已驳回 · ':'已采纳 · ')+rows[i].judgment;
+  };
   const links = rows.map(row => [
     ...row.citations.map(c => ({ ...c, opposing: false })),
     ...(row.counterCitations ?? []).map(c => ({ ...c, opposing: true })),
@@ -114,7 +121,7 @@ export function AnalysisMap({ report, jump, jumpQuote, stale }: {
     <h4>重要信息 · {rows.length} 条</h4>
     <div className="am-list">
       {rows.map((r, i) => <button type="button" key={i} aria-pressed={active === i} onClick={() => setActive(i)}>
-        <b>{i + 1} · {name(i)}</b><span>{r.judgment}</span>
+        <b>{i + 1} · {name(i)}</b><span>{title(i)}</span>
       </button>)}
     </div>
     {metrics.map(([key,points])=><MetricChart key={report.key+':'+key} group={key} points={points}
@@ -129,7 +136,8 @@ export function AnalysisMap({ report, jump, jumpQuote, stale }: {
     <details open>
       <summary>内容连线 · 第 {active + 1} 条关联 {linked.length} 份资料</summary>
       <div className="am-tree">
-        <strong>{rows[active].judgment}</strong>
+        <strong>{title(active)}</strong>
+        {decision(active)?.action==='修改' && <p>以下连线对应 AI 原稿，人工修订需重新核对依据。</p>}
         {linked.map(s => <div key={s.id} className="am-node">
           <button type="button" className="lg-link" onClick={e => jump(s.id, e.currentTarget)}>查看原文 · {s.id}</button>
           {s.refs[active].map((c, i) => <p key={i}><b className={c.opposing ? 'warn-text' : ''}>{c.opposing ? '反向' : '支持'}引文　</b>{c.quote}
@@ -137,11 +145,11 @@ export function AnalysisMap({ report, jump, jumpQuote, stale }: {
           </p>)}
           {s.refs.map((refs, i) => i !== active && !!refs.length &&
             <button type="button" className="am-peer" key={i} onClick={() => setActive(i)}>
-              共用 {s.id} · 第 {i + 1} 条　{rows[i].judgment}
+              共用 {s.id} · 第 {i + 1} 条　{title(i)}
             </button>)}
         </div>)}
         {related.map((p, i) => <button key={i} type="button" className="am-peer" onClick={() => setActive(p.index)}>
-          同指标 · {p.metric} · {p.ref} · 第 {p.index + 1} 条　{rows[p.index].judgment}
+          同指标 · {p.metric} · {p.ref} · 第 {p.index + 1} 条　{title(p.index)}
         </button>)}
         {!linked.length && <p>暂无匹配原文，不能建立资料连线。</p>}
       </div>

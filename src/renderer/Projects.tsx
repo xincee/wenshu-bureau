@@ -2017,7 +2017,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         </>}
         {traced ? <>
           <span role="status" className="pb-trace-count" data-testid="finding-trace">
-            当前判断 · {traced.links.size ? `支持 ${traced.support} · 反向 ${traced.counter} · 未引用 ${traced.unused}` : '没有可追溯的来源线'}
+            {traced.decision?'原稿追溯 · '+traced.decision.action:'当前判断'} · {traced.links.size ? `支持 ${traced.support} · 反向 ${traced.counter} · 未引用 ${traced.unused}` : '没有可追溯的来源线'}
             {traced.invalid > 0 && ` · 需复核 ${traced.invalid}`}
           </span>
           {groupedQuotes ? <button className="btn btn-sm" type="button" aria-haspopup="dialog"
@@ -2922,6 +2922,7 @@ function BoardItemView({
               {!collapsed && <>
                 <div className="pb-insight-meta" data-review={!insight.review.accepted}>
                   {insight.question && !insight.review.accepted && <b>待复核</b>}
+                  {it.meta?.findingReviews && <b>已审核 {it.meta.findingReviews.entries.length}/{insight.report.rows.length} · 摘要为原稿</b>}
                   <span>{insight.report.sources.filter((source) => source.layer !== '问题').length} 份资料</span>
                   <span>{insight.review.coverage.supported} / {insight.review.coverage.requested} {insight.report.mode === 'ordinary' ? '条信息有引文' : '个视角有引文'}</span>
                 </div>
@@ -2986,7 +2987,9 @@ function BoardItemView({
                     ))}
                   </section>
                 )}
-                {cardRows.map((row) => (
+                {cardRows.map((row) => {
+                  const review=it.meta?.findingReviews?.entries.find(e=>e.index===insight.report.rows.indexOf(row));
+                  return (
                   <div className="pb-insight-row" key={row.model} data-tracing={traceModel === row.model}>
                     {!stale && !pendingResynth && <button type="button" className="pb-history pb-trace"
                       aria-pressed={traceModel === row.model} aria-label={'追溯连线 · ' + row.judgment}
@@ -2997,9 +3000,10 @@ function BoardItemView({
                     <b>{insight.report.models.find((model) => model.id === row.model)?.name}</b>
                     <span>{[...new Set(row.citations.map(c => c.ref))].join('、') || '缺支持引文'}</span>
                     {!!row.counterCitations?.length && <span className="warn-text">反向 {[...new Set(row.counterCitations.map(c => c.ref))].join('、')}</span>}
-                    <p>{row.judgment}</p>
+                    <p>{review?.action==='修改'?<>人工修订 · {review.text}<small>（连线对应原稿）</small></>:
+                      <>{review && (review.action==='驳回'?'已驳回 · ':'已采纳 · ')}{row.judgment}</>}</p>
                   </div>
-                ))}
+                );})}
               </>}
             </div>
           ) : (

@@ -1146,9 +1146,12 @@ try {
   await first104.locator('textarea').fill('人工核实后再决定');
   await first104.getByText('确认修改').click();
   assert.match(await first104.innerText(),/人工修订 · 人工核实后再决定/);
+  assert.match(await page.getByTestId('analysis-map').innerText(),/人工修订 · 人工核实后再决定/);
+  assert.match(await page.getByTestId('check-list').innerText(),/人工修改/);
   await review104.getByLabel('只看已采纳').check();
   assert.equal(await review104.getByTestId('finding-entry').count(),1);
   await page.keyboard.press('Escape');
+  assert.match(await insight.innerText(),/人工核实后再决定/);
   await page.getByTestId('lattice-history').click();
   await review104.locator('summary').click();
   assert.match(await first104.innerText(),/人工核实后再决定/);

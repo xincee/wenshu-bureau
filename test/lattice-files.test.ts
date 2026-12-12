@@ -309,3 +309,38 @@ it('本机分块中断后恢复，变更问题重新筛选，拒绝云端分块'
   await runLattice(store,content,id,run('核实采购'),cfg,send);
   expect(seen[n]).toBe(seen[0]);
 });
+
+it('页码跟随索引版本，重复引文可区分，分享过滤重建前的审核',async()=>{
+  const {store,content,root,rescan,file}=await demoLibrary();
+  fs.writeFileSync(path.join(root,'页码.txt'),'原文测试');
+  await rescan();
+  const id=createProject(store,'原文').id;
+  const f=file('页码.txt');
+  const {itemIds:ids}=addFilesToProject(store,id,[f.id]);
+  content.set(f.id,'交付日期以签收为准。\n同意延期。\n交付日期以签收为准。','ocr',[1,0,2],3);
+  const cfg={baseUrl:'http://localhost:8080',model:'demo',enabled:true,budgetChars:12000};
+  const input={ids,question:''};
+  const pre=previewLattice(store,content,id,input,cfg);
+  const s=pre.materials[0];
+  const {sourceLocation}=await import('../src/core/source-position');
+  const q='交付日期以签收为准';
+  expect(sourceLocation(s,s.text.indexOf(q),q)).toBe('第 1 页 · 页内第 1 行');
+  expect(sourceLocation(s,s.text.lastIndexOf(q),q)).toBe('第 3 页 · 页内第 2 行');
+  expect(s.position?.incomplete).toBe(true);
+  const run={...input,hash:pre.hash,mode:'ordinary' as const,include:[s.id],grant:false,confirmed:[]};
+  const {report}=await runLattice(store,content,id,run,cfg,async messages=>{
+    expect(JSON.stringify(messages)).not.toContain('"pages"');
+    return JSON.stringify({rows:[{category:'事实',ref:s.id,quote:q,judgment:q}]});
+  });
+  const {saveBoard,sha256Hex}=await import('../src/core/projects');
+  const {projectShare}=await import('../src/core/project-share');
+  const next=addReport(getBoard(store,id),report!,()=> 'page-edge');
+  const meta=next.items.at(-1)!.meta!;
+  meta.findingReviews={digest:sha256Hex(meta.latticeSnapshot!),entries:[{index:0,action:'采纳',text:''}]};
+  saveBoard(store,id,next);
+  const before=projectShare(store,id,true,content);
+  expect(before.parts).toHaveLength(1);
+  const after=projectShare(store,id,true,{textRevisions:()=>new Map([[f.id,s.fileVersion!.revision+1]])});
+  expect(after.parts).toHaveLength(0);
+  expect(after.hash).not.toBe(before.hash);
+});

@@ -21,6 +21,7 @@ export function auditFinding(row:Finding,sources:Material[],text=row.judgment) {
     const places=anchors(s.text,c.quote);
     if (!places.length) reasons.add('仅在整理空白后匹配');
     if (places.length>1) reasons.add('引文出现多次');
+    if (s.position?.incomplete) reasons.add('索引可能缺页或截断');
     if (s.truncated || s.fileScope==='focused' || s.fileScope==='excerpt' || s.fileScope==='unmatched') reasons.add('仅有部分资料');
     for (const n of figures(c.quote)) values.add(n);
   }

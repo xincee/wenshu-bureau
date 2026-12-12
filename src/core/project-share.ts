@@ -1,3 +1,4 @@
+import {knowledgeWarnings} from './lattice-service';
 import { createHash } from 'node:crypto';
 import { Document, HeadingLevel, ImageRun, Packer, Paragraph, TextRun } from 'docx';
 import { protect,readSnapshot } from './lattice';
@@ -39,7 +40,8 @@ export function selectedParts(preview: SharePreview, choice: ShareChoice) {
 
 // Construct a separate text-only input for both the document and its diagram. Do not pass source objects, paths,
 // original metadata, image buffers or note links to the Word serializer.
-export function projectShare(store: Store, id: number,acceptedOnly=false): SharePreview {
+export function projectShare(store: Store, id:number,acceptedOnly=false,
+    content?:Pick<import('./content').ContentIndex,'textRevisions'>|null): SharePreview {
   const project = getProject(store, id);
   if (!project) throw Error('项目不存在');
   const board=getBoard(store,id);
@@ -85,11 +87,14 @@ export function projectShare(store: Store, id: number,acceptedOnly=false): Share
     return part.id;
   };
   if (acceptedOnly) {
+    const kbWarnings=knowledgeWarnings(store,items);
+    const revisions=content?.textRevisions(files.filter(f=>f.textStatus==='ok').map(f=>f.id));
     for (const item of items) {
       const review=item.meta?.findingReviews;
-      if (!review || isDerivedCardStale(board,item)) continue;
+      if (!review || kbWarnings[item.id] || isDerivedCardStale(board,item)) continue;
       const report=readSnapshot(item.meta?.latticeSnapshot??'');
-      if (!report) continue;
+      if (!report || report.sources.some(s=>s.fileVersion &&
+        (!s.fileVersion.revision || revisions?.get(s.fileVersion.id)!==s.fileVersion.revision))) continue;
       for (const entry of [...review.entries].sort((a,b)=>a.index-b.index)) {
         const row=report.rows[entry.index];
         if (!row || entry.action==='驳回') continue;
@@ -97,7 +102,7 @@ export function projectShare(store: Store, id: number,acceptedOnly=false): Share
         if(value.trim()) add('已采纳判断 '+(parts.length+1)+(entry.action==='修改'?' · 人工修订':''),value);
       }
     }
-    return {title:'已采纳判断',hash,parts};
+    return {title:'已采纳判断',hash:createHash('sha256').update(JSON.stringify([hash,parts])).digest('hex'),parts};
   }
   if (project.description?.trim()) add('项目说明', project.description);
   if (note.trim()) add('项目笔记', note);

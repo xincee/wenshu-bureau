@@ -1,3 +1,4 @@
+import {sourceLocation} from '../core/source-position';
 import {confirmDialog} from './ui';
 import React,{useMemo,useState} from 'react';
 import {anchors,auditFinding,candidatePairs} from '../core/finding-audit';
@@ -43,8 +44,12 @@ export function TemplatePicker({projectId,apply}:{projectId:number;apply:(q:stri
 export function EvidencePanel({report,jump}:{report:Report;jump:(ref:string,trigger:HTMLButtonElement,loc:{text:string;start:number})=>void}) {
   const pairs=useMemo(()=>candidatePairs(report.sources),[report]);
   const checks=useMemo(()=>report.rows.map(r=>auditFinding(r,report.sources)),[report]);
-  const link=(ref:string,text:string,start:number,label:string)=><button className="lg-link" type="button" key={ref+':'+start}
-    onClick={e=>jump(ref,e.currentTarget,{text,start})}>{label} · {ref} 第 {Array.from(report.sources.find(s=>s.id===ref)?.text.slice(0,start)??'').length+1} 字</button>;
+  const link=(ref:string,text:string,start:number,label:string)=>{
+    const source=report.sources.find(s=>s.id===ref);
+    const where=source && sourceLocation(source,start,text);
+    return <button className="lg-link" type="button" key={ref+':'+start}
+    onClick={e=>jump(ref,e.currentTarget,{text,start})}>{label} · {ref} {where??'第 '+(Array.from(source?.text.slice(0,start)??'').length+1)+' 字'}</button>;
+  };
   return <details className="lg-plan lg-document" data-testid="evidence-audit">
     <summary>证据检查 · {checks.filter(c=>c.length).length} 条需留意 · {pairs.length} 对候选片段</summary>
     <p>位置以本次资料快照为准，每条引文最多显示 20 处。数值按原文和单位比对，未自动换算。引文匹配不代表判断成立。</p>

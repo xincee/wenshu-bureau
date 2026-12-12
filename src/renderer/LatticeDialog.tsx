@@ -1,3 +1,4 @@
+import {sourceLocation} from '../core/source-position';
 import {TemplatePicker,EvidencePanel} from './DocumentTools';
 import {FindingReviewPanel,type ReviewProps} from './FindingReviewPanel';
 import {BudgetLedger} from './BudgetLedger';
@@ -56,6 +57,10 @@ export function LatticeDialog({
 }) {
   const createdCount = tasks?.filter((t) => t.status !== '待创建').length ?? 0;
   const [chosen, setChosen] = useState<string[]>([]);
+  useEffect(()=>{
+    setChosen(old=>old.some(id=>!tasks?.some(t=>t.id===id && t.status==='待创建'))?
+      old.filter(id=>tasks?.some(t=>t.id===id && t.status==='待创建')):old);
+  },[tasks]);
   const [preserveLayout, setPreserveLayout] = useState(!!initiallyManual);
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<string[]>([]);
@@ -494,8 +499,9 @@ export function LatticeDialog({
           {history?.stale && history.impacts && <ImpactList reportKey={report.key} expanded={!history.ref} key={projectId} items={history.impacts} projectId={projectId} jump={jump} />}
           <div className="lg-summary">
             <h3 ref={title} tabIndex={-1}>{report.question}</h3>
+            {findingReview?.entries.some(e=>e.action!=='采纳') && <p className="lg-warning">已有人工作出修改或驳回。以下摘要保留分析时的判断，查看「逐条审核」了解修订。</p>}
             {review && (
-              <section data-testid="analysis-coverage" className="lg-verdict" data-review={!review.accepted}>
+              <section data-testid="analysis-coverage"  className="lg-verdict" data-review={!review.accepted}>
                 <h4>{review.accepted ? (ordinary ? '内容摘要' : '综合推断') : '待复核'}</h4>
                 <p className="lg-lead">{review.summary}</p>
                 {review.accepted
@@ -580,7 +586,7 @@ export function LatticeDialog({
           {history && findingReview && <FindingReviewPanel {...findingReview} report={report} stale={history.stale} jump={jumpQuote}/>}
           {report.chunkNotice && <p className="lg-plan">{report.chunkNotice}</p>}
           <EvidencePanel report={report} jump={jump}/>
-          <AnalysisMap report={report} stale={history?.stale} jump={jump} jumpQuote={jumpQuote} />
+          <AnalysisMap reviews={findingReview?.entries} report={report} stale={history?.stale} jump={jump} jumpQuote={jumpQuote} />
           {history && !!tasks?.length && (
             <section className="lg-tasks" data-testid="check-list">
               <h4>
@@ -723,6 +729,8 @@ export function LatticeDialog({
               {history?.stale && <p className="lg-warning" data-testid="snapshot-caution">历史片段 · 来源资料需复核，引用方向仅对应分析当时的内容。</p>}
               {direct && <b>{direct.direction}引文 · {s.id}</b>}
               {direct?.reason && <p className="lg-warning" tabIndex={-1} data-quote-warning>{direct.reason}，请手动核对“{direct.quote}”。</p>}
+              {hit && <b>{sourceLocation(s,hit.start,hit.text)}</b>}
+              {s.position?.incomplete && <p className="lg-warning">索引可能缺页或截断，请核对原文件中的例外和附注。</p>}
               {!hit && returnButton}
               <p>{hit ? <>
                 {s.text.slice(0, hit.start)}<mark tabIndex={-1} ref={metricMark} className="lg-metric-hit"

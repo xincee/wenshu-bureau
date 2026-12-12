@@ -1,3 +1,4 @@
+import {sourcePosition} from './source-position';
 import {candidatePairs} from './finding-audit';
 import {selectChunks} from './chunk-reading';
 import {crossChecks} from './conflict-evidence';
@@ -223,6 +224,13 @@ export function previewLattice(
         m.text = match.text;
         if (match.options.length > 1) fileOptions.push(...match.options.map(o => ({ ...o, card: it.id })));
       } else if (typeof ctx.fileBody === 'object' && ctx.fileBody.start <= 440) m.fileScope = 'unmatched';
+    }
+    if (typeof ctx.fileBody==='object' && m.fileVersion) {
+      const index=content?.get(m.fileVersion.id);
+      if(index && index.updatedAt===m.fileVersion.revision) {
+        const position=sourcePosition(m,protect(index.text,local).text,index.pageStarts,index.totalPages);
+        if(position) m.position=position;
+      }
     }
   }
   for (const choice of input.fileChoices ?? []) {

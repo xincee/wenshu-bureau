@@ -723,3 +723,22 @@ it('仅分享已采纳判断时隔离被驳回的内容、原稿和关系图，�
   store.run("UPDATE project_items SET text='修订' WHERE id='c28'");
   expect(projectShare(store,id,true).parts).toEqual([]);
 });
+
+it('审核与核查任务联动，驳回不删除已有任务和共享建议',async()=>{
+  const {store,id,run}=await setup();
+  const {report}=await runLattice(store,null,id,run,cfg,reply);
+  report!.rows.forEach((r,i)=>r.check=i===2?'单独核实':'同一事项');
+  const base=addReport(getBoard(store,id),report!,()=> 'edge111');
+  const parent=base.items.at(-1)!;
+  const {sha256Hex}=await import('../src/core/projects');
+  const rejected=(index:number)=>({index,action:'驳回' as const,text:'需重查'});
+  parent.meta!.findingReviews={digest:sha256Hex(parent.meta!.latticeSnapshot!),entries:[rejected(0),rejected(2)]};
+  const tasks=checkTasks(base,parent.id,report!);
+  expect(tasks).toHaveLength(1);
+  expect(tasks[0].findings).toEqual([report!.rows[1]]);
+  const saved=addCheckTasks(base,parent.id,[tasks[0].id],()=> 'new111');
+  parent.meta!.findingReviews.entries.push(rejected(1));
+  expect(checkTasks(base,parent.id,report!)).toHaveLength(0);
+  expect(checkTasks(saved,parent.id,report!)[0].status).toBe('待核查');
+  expect(projectChecks(saved.items,new Map())[0].trace).toBeDefined();
+});

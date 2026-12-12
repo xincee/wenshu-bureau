@@ -2132,13 +2132,13 @@ export class Api {
       .filter((f) => !current.has(f.id) && p.clueSettings.folders.some((folder) => isInside(folder, f.path))).map((f) => f.id);
   }
   previewProjectShare(id: number,acceptedOnly=false) {
-    return projectShare(this.store,id,acceptedOnly===true);
+    return projectShare(this.store,id,acceptedOnly===true,this.content);
   }
 
   private shareDiagram?: Awaited<ReturnType<typeof renderDiagram>>;
 
   async previewShareDiagram(id: number, choice: ShareChoice) {
-    const preview = projectShare(this.store,id,choice.acceptedOnly===true);
+    const preview = projectShare(this.store,id,choice.acceptedOnly===true,this.content);
     const draft = await renderDiagram(preview.hash, selectedParts(preview, choice));
     this.shareDiagram = draft;
     const token = draft.token;
@@ -2151,7 +2151,7 @@ export class Api {
   }
 
   async saveProjectShare(id: number, choice: ShareChoice) {
-    const preview = projectShare(this.store,id,choice.acceptedOnly===true);
+    const preview = projectShare(this.store,id,choice.acceptedOnly===true,this.content);
     const selected = selectedParts(preview, choice);
     const draft = choice.diagramToken ? this.shareDiagram : undefined;
     if (choice.diagramToken && (!draft || draft.token !== choice.diagramToken || draft.hash !== preview.hash ||
@@ -2165,7 +2165,7 @@ export class Api {
       filters: [{ name: 'Word 文档', extensions: ['docx'] }],
     });
     if (result.canceled || !result.filePath) return null;
-    if (projectShare(this.store,id,choice.acceptedOnly===true).hash !== preview.hash) throw Error('项目资料已变化，请重新预览');
+    if (projectShare(this.store,id,choice.acceptedOnly===true,this.content).hash !== preview.hash) throw Error('项目资料已变化，请重新预览');
     fs.writeFileSync(result.filePath, buf);
     return result.filePath;
   }
