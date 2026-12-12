@@ -5,8 +5,8 @@ import {api} from './api';
 
 import {planStatus,deadlineStatus,validDeadline,type DateChange} from '../core/date-change';
 
-type Props={onLimit?:(late:boolean|'unknown')=>void;projectId:number;scope:string} & ({change:MetricChange|BudgetPlan;date?:never}|{date:DateChange|string;change?:never});
-export function ProjectLimit({onLimit,projectId,scope,change,date}:Props) {
+type Props={aggregate?:boolean;onLimit?:(late:boolean|'unknown')=>void;projectId:number;scope:string} & ({change:MetricChange|BudgetPlan;date?:never}|{date:DateChange|string;change?:never});
+export function ProjectLimit({aggregate,onLimit,projectId,scope,change,date}:Props) {
   const request=date?api.projectDeadlineLimit:api.projectBudgetLimit;
   const title=date?'最晚日期':'预算上限';
   const [rule,setRule]=useState<{limit:string|null;editable:boolean}>();
@@ -31,6 +31,8 @@ export function ProjectLimit({onLimit,projectId,scope,change,date}:Props) {
   const {subject,unit}=budget ?? {subject:'',unit:''};
   const status=rule.limit && (change ? ('amount' in change ? planBudgetStatus(change,rule.limit) : budgetStatus(change,rule.limit)) :
     typeof date==='string' ? planStatus(date,rule.limit) : deadlineStatus(date,rule.limit));
+  const preview=aggregate && change && 'amount' in change && validLimit(draft.trim()) ?
+    planBudgetStatus(change,draft.trim()) : undefined;
   const close=()=>{
     setEditing(false);
     setError('');
@@ -50,7 +52,7 @@ export function ProjectLimit({onLimit,projectId,scope,change,date}:Props) {
     } catch { setError('保存失败，请确认项目仍可编辑。'); }
     finally { setBusy(false); }
   };
-  return <section className="lg-budget" data-testid={date?'deadline-limit':'budget-limit'}>
+  return <section onChange={aggregate?e=>e.stopPropagation():undefined} className="lg-budget" data-testid={date?'deadline-limit':'budget-limit'}>
     {status && <div role="status" data-over={status.over} className={status.over?'lg-warning':''}>
       <b>{status.label}{status.over && <> <span className="metric-amount">{status.excess}</span></>}</b>
       <div>{title} <span className="metric-amount">{rule.limit}{unit}</span></div>
@@ -67,7 +69,8 @@ export function ProjectLimit({onLimit,projectId,scope,change,date}:Props) {
         <input ref={input} autoFocus type={date?'date':'text'} inputMode={date?undefined:'decimal'} value={draft} disabled={busy}
           aria-invalid={!!error} onChange={e=>{setDraft(e.target.value);setError('');}}/>
       </label>
-      <small>{date?'保存在本项目，仅比较此来源的计划日期，不代表实际履约。':'保存在本项目，仅比较此来源的预算，不代表实际支出。'}</small>
+      {preview && <div role="status" className={preview.over?'lg-warning':''}>试算预览 · {preview.label} {preview.excess}</div>}
+      <small>{aggregate?'单独保存上限，仅比较本次已计入的预算。':date?'保存在本项目，仅比较此来源的计划日期，不代表实际履约。':'保存在本项目，仅比较此来源的预算，不代表实际支出。'}</small>
       {error && <p role="alert">{error}</p>}
       <div className="lg-review-links">
         <button type="button" disabled={busy} onClick={()=>save(draft.trim())}>{date?'保存日期':'保存上限'}</button>

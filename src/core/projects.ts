@@ -292,6 +292,7 @@ export function setArchived(store: Store, id: number, archived: boolean): Projec
 export function deleteProject(store: Store, id: number) {
   store.transaction(() => {
     store.db.run("DELETE FROM kv WHERE k GLOB ?", ['budget.limit.'+Number(id)+'.*']);
+    store.db.run('DELETE FROM kv WHERE k = ?', ['ledger.settings.'+Number(id)]);
     store.db.run('DELETE FROM kv WHERE k = ?', ['review.focus.'+Number(id)]);
     store.db.run("DELETE FROM kv WHERE k GLOB ?", ['schedule.choice.'+Number(id)+'.*']);
     store.db.run("DELETE FROM kv WHERE k GLOB ?", ['deadline.limit.'+Number(id)+'.*']);

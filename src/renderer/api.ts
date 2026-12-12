@@ -401,6 +401,8 @@ export const api = {
     call<{message:string;action?:'refresh'|'update'|'retry'}>('latticeFileRecovery',id,key,ref,revision,action),
   latticeFileDates:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/date-change').DateChange|null)[][]|null>('latticeFileDates',id,key,ref,revision),
   latticeFileValues:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/analysis-metrics').MetricChange|null)[][]|null>('latticeFileValues',id,key,ref,revision),
+  ledgerSettings:(id:number,write?:import('../core/ledger-settings').LedgerSettings)=>
+    call<ReturnType<typeof import('../core/ledger-settings').ledgerSettings>>('ledgerSettings',id,write),
   projectReviewFocus:(id:number,write?:import('../core/schedule-priority').ReviewFocus)=>
     call<ReturnType<typeof import('../core/review-focus').projectReviewFocus>>('projectReviewFocus',id,write),
   projectScheduleDecision:(id:number,scope:import('../core/schedule-decision').DecisionScope,write?:import('../core/schedule-decision').DecisionWrite)=>

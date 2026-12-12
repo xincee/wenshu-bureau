@@ -1,6 +1,7 @@
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
+import {ledgerSettings} from '../core/ledger-settings';
 import {projectReviewFocus} from '../core/review-focus';
 import {scheduleDecision,type DecisionScope,type DecisionWrite} from '../core/schedule-decision';
 import { budgetLimit,deadlineLimit } from '../core/budget-limit';
@@ -2322,6 +2323,9 @@ export class Api {
     return {group,source,indexed};
   }
 
+  ledgerSettings(id:number,write?:import('../core/ledger-settings').LedgerSettings) {
+    return ledgerSettings(this.store,id,write);
+  }
   projectReviewFocus(id:number,write?:import('../core/schedule-priority').ReviewFocus) {
     return projectReviewFocus(this.store,id,write);
   }

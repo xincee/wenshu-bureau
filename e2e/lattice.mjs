@@ -20,7 +20,7 @@ try {
       ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
     });
   await bundle(
-    `export {projectReviewFocus} from './src/core/review-focus';export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    `export {ledgerSettings} from './src/core/ledger-settings';export {projectReviewFocus} from './src/core/review-focus';export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
     'node',
     'service.cjs',
   );
@@ -118,6 +118,7 @@ try {
         const f = db.getFile(args[1]);
         return {state:'ok',info:core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)};
       }
+      case 'ledgerSettings': return core.ledgerSettings(db,...args);
       case 'projectReviewFocus': return core.projectReviewFocus(db,...args);
       case 'projectScheduleDecision': return core.scheduleDecision(db,args[0],args[1],()=>true,args[2]);
       case 'projectDeadlineLimit': return core.deadlineLimit(db,...args);
@@ -757,13 +758,28 @@ try {
     }
     const ledger98=page.getByTestId('budget-ledger');
     await ledger98.locator('summary').click();
+    await ledger98.getByLabel('甲采购计入方式').waitFor({timeout:3000});
+    if (!ordinaryMode) {
+      assert.equal(await ledger98.getByLabel('分类模板').inputValue(),'跨境电商');
+      assert.equal(await ledger98.getByLabel('甲采购费用分类').inputValue(),'核心物料');
+    }
     assert.match(await ledger98.innerText(),/待确认 1 项/);
     await ledger98.getByLabel('甲采购计入方式').selectOption('S2');
     assert.match(await ledger98.innerText(),/已计入 162500.25 元/);
     await ledger98.getByLabel('分类模板').selectOption('跨境电商');
-    await ledger98.getByLabel('自定义费用分类').fill('核心物料');
-    await ledger98.getByText('添加分类').click();
-    await ledger98.getByLabel('甲采购费用分类').selectOption('核心物料');
+    if (ordinaryMode) {
+      await ledger98.getByLabel('自定义费用分类').fill('核心物料');
+      await ledger98.getByText('添加分类').click();
+      await ledger98.getByLabel('甲采购费用分类').selectOption('核心物料');
+      await ledger98.getByText('保存试算设置').click();
+      await ledger98.getByText('已保存到本地项目').waitFor({timeout:3000});
+      const total=ledger98.getByTestId('budget-limit').first();
+      await total.getByText('设置预算上限').click({timeout:4000});
+      await total.getByLabel(/项目总额预算上限/).fill('160000');
+      assert.match(await total.innerText(),/试算预览.*2500.25元/);
+      await total.getByRole('button',{name:'保存上限'}).click();
+    }
+    await ledger98.getByText('2500.25元',{exact:true}).waitFor({timeout:4000});
     assert.match(await ledger98.innerText(),/核心物料 · 162500.25 元/);
     assert(await ledger98.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     if (process.env.LEDGER_CAPTURE) await ledger98.screenshot({path:process.env.LEDGER_CAPTURE});

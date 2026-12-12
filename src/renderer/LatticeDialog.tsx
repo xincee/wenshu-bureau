@@ -612,7 +612,7 @@ export function LatticeDialog({
             生成分析卡时，超过上限或期限的分歧会自动建立核实任务。已有任务将更新依据，整批操作可撤销。
           </p>}
           {discrepancies}
-          {!history?.stale && <BudgetLedger key={report.key} sources={report.sources} jump={jump}/>}
+          {!history?.stale && <BudgetLedger projectId={projectId} key={projectId+":"+report.key} sources={report.sources} jump={jump}/>}
           {timeline}
           {!ordinary && <>
           <p>{citationOverview(report.rows)}</p>

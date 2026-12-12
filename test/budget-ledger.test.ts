@@ -37,3 +37,35 @@ it('按项目隔离，跳过节选，跨类与不明事项待分类',()=>{
   expect(sumYuan(['9007199254740992.31','0.69'])).toBe('9007199254740993');
 });
 it('允许与内置属性同名的自定义分类',()=>{expect(categoryFor('物流',['constructor'])).toBe('待分类');});
+
+import {ledgerVersions} from '../src/core/ledger-version';
+import {ledgerSettings} from '../src/core/ledger-settings';
+import {Store} from '../src/core/store';
+import {createProject,deleteProject} from '../src/core/projects';
+import {WASM} from './helpers';
+
+it('来源重新排序不影响版本，文件修订和金额变更都会使计入选择失效',()=>{
+  const a=file(1,'采购预算20元。'),b=file(2,'采购预算30元。');
+  const version=(sources:Material[])=>ledgerVersions(sources,budgetLedger(sources,[]))[0];
+  const original=version([a,b]);
+  const reordered=version([{...b,id:'S1'},{...a,id:'S2'}]);
+  expect(original.version).toBe(reordered.version);
+  expect(original.refs[0].digest).toBe(reordered.refs[1].digest);
+  expect(version([a,{...b,fileVersion:{id:2,revision:2}}]).version).not.toBe(original.version);
+  expect(version([a,file(2,'采购预算31元。')]).version).not.toBe(original.version);
+});
+it('试算按项目隔离，局部保存保留其他明细，归档禁写，删除清理',async()=>{
+  const db=await Store.open(null,WASM);
+  const a=createProject(db,'甲').id,b=createProject(db,'乙').id;
+  const row={key:'a'.repeat(64),version:'b'.repeat(64),choice:'all',category:'物料'};
+  const patch={template:'跨境电商' as const,custom:['物料'],rows:[row]};
+  ledgerSettings(db,a,patch);
+  expect(ledgerSettings(db,b).settings.rows).toEqual([]);
+  ledgerSettings(db,a,{...patch,rows:[{...row,key:'c'.repeat(64)}]});
+  expect(ledgerSettings(db,a).settings.rows).toHaveLength(2);
+  expect(()=>ledgerSettings(db,a,{...patch,rows:[{...row,choice:'S2'}]})).toThrow();
+  db.run("UPDATE projects SET status='archived' WHERE id=?",[a]);
+  expect(()=>ledgerSettings(db,a,patch)).toThrow();
+  deleteProject(db,a);
+  expect(db.getKv('ledger.settings.'+a)).toBeUndefined();
+});
