@@ -11,7 +11,7 @@ import { reviewedSummary } from '../core/lattice-coverage';
 import {localFileLabels} from './fileChanges';
 import {useRiskDeadlines} from './useRiskDeadlines';
 import {followRisks} from '../core/risk-tasks';
-import {visualSources,visualSourceEdges,findingLinks,analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
+import {visualSources,visualSourceEdges,findingLinks,analysisLink,matchesReportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, fmtDate, fmtSize, isDerivedCardStale, thumbUrl,
@@ -2796,9 +2796,7 @@ function BoardItemView({
     if (!snapshot) return null;
     const report = readSnapshot(snapshot);
     // Keep manually edited text visible, even when the original snapshot remains.
-    // Earlier generated cards did not run withdrawal checks when rendering their text.
-    if (!report || (it.text !== reportText(report) &&
-        (!report.sources.some(s => s.compareAt) || it.text !== reportText({ ...report, sources: [] })))) return null;
+    if (!report || !matchesReportText(report,it.text)) return null;
     const review = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources);
     const charts = review.accepted ? quotedMetrics(report) : [];
 

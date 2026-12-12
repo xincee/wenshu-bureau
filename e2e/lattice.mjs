@@ -226,7 +226,8 @@ try {
             model: 'item-' + i, judgment: quote, evidence: '原文匹配', counter: '', check: '',
             citations: [{ ref: mockPair.id, quote }],
           }));
-          return { report: { mode: 'ordinary', rows, sources: [mockPair], key:'pair', sourceHash:'pair',
+          return { report: { mode: 'ordinary', rows, sources: [{...mockPair,fileVersion:{id:19,revision:2}},
+            {id:'S9',layer:'关联',fileScope:'indexed',fileVersion:{id:19,revision:1},sensitive:true,text:'此前发布的旧版文件'}], key:'pair', sourceHash:'pair',
             question:'版本', summary:'核对撤回对象', disagreement:'生效日待核对',
             models: rows.map(r => ({ id:r.model, name:'事实', version:1, method:'', limit:'' })) } };
         }
@@ -625,8 +626,14 @@ try {
   const verdict = page.getByTestId('analysis-coverage');
   await verdict.getByText('待复核', { exact: true }).waitFor();
   assert.match(await verdict.innerText(), /撤回对象待核对/);
+  assert.match(await verdict.innerText(),/同一文件 · 版本不同/);
+  const other131=verdict.getByRole('button',{name:'查看片段 S9'});
+  await other131.click();
+  assert.match(await page.locator('.lg-report > details[open] summary:focus').innerText(),/此前发布的旧版文件/);
+  await page.getByRole('button',{name:'返回引用处'}).click();
+  assert(await other131.evaluate(el=>el===document.activeElement));
   const scope130=verdict.getByTestId('report-scope');
-  assert.match(await scope130.innerText(),/仅覆盖部分资料 · 1 份/);
+  assert.match(await scope130.innerText(),/仅覆盖部分资料 · 1 个编号/);
   const source130=scope130.getByRole('button',{name:/核对资料范围 S1/});
   await source130.click();
   assert.match(await page.locator('.lg-report > details[open] summary:focus').innerText(),/双段对照/);
@@ -745,8 +752,9 @@ try {
     await page.getByRole('button',{name:ordinaryMode?/普通分析/:/思维格栅交叉分析/}).click();
     await page.getByRole('button',{name:ordinaryMode?'开始普通分析':'开始交叉分析'}).click({timeout:4000});
     await page.getByTestId('lattice-report').waitFor({timeout:4000});
+    assert.match(await page.getByTestId('citation-counts').innerText(),/文件 2 个 · 文件片段 2 个/);
     const scopeBoth=page.getByTestId('report-scope');
-    assert.match(await scopeBoth.innerText(),/仅覆盖部分资料 · 1 份/);
+    assert.match(await scopeBoth.innerText(),/仅覆盖部分资料 · 1 个编号/);
     assert.equal(await scopeBoth.getByRole('button',{name:/S1.*索引可能缺页或截断/}).count(),1);
     assert(await scopeBoth.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await priority.waitFor({timeout:4000});

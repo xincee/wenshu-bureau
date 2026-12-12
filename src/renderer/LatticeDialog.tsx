@@ -1,4 +1,4 @@
-import {scopeWarnings,materialScope} from '../core/material-scope';
+import {scopeWarnings,materialScope,fileCountLabel,fileGroups} from '../core/material-scope';
 import {reviewSourceKey} from '../core/pin-comparison';
 import {sourceLocation} from '../core/source-position';
 import {TemplatePicker,EvidencePanel} from './DocumentTools';
@@ -168,6 +168,9 @@ export function LatticeDialog({
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
   const limits=useMemo(()=>scopeWarnings(report?.sources??sources),[report,sources]);
   const skipped=p?.materials.filter(m=>!usableMaterial(m)).length??0;
+  const fileCounts=fileCountLabel(sources);
+  const repeatedFiles=useMemo(()=>fileGroups(report?.sources??sources).filter(g=>g.length>1),[report,sources]);
+  const citationLine=useMemo(()=>report && citationOverview(report.rows,report.sources),[report]);
   const primaryCount = sources.filter(s => s.layer === '选中').length;
   const extraCount = sources.filter(s => s.layer === '关联' || s.layer === '知识库').length;
   const passages = useMemo(() => indexPassages(sources), [sources]);
@@ -515,7 +518,7 @@ export function LatticeDialog({
                 {!!(limits.missing.length+limits.partial.length) && <div className="lg-scope-note" data-testid="report-scope">
                   <b>资料范围需复核</b>
                   {([{materials:limits.missing,label:'无可用正文'},{materials:limits.partial,label:'仅覆盖部分资料'}]).map(({materials,label})=>{
-                    return materials.length>0 && <div key={label}>{label} · {materials.length} 份
+                    return materials.length>0 && <div key={label}>{label} · {materials.length} 个编号
                       {materials.map(m=><button type="button" key={m.id} className="lg-link" onClick={e=>jump(m.id,e.currentTarget)}
                         aria-label={'核对资料范围 '+m.id+' '+materialScope(m).label}>{m.id}</button>)}
                     </div>;
@@ -597,7 +600,14 @@ export function LatticeDialog({
                     findingEls.current.get(i)?.scrollIntoView({block:'center'});
                   }}>{report.models.find(m => m.id === row.model)?.name} · {row.citations.length} 支持 · {row.counterCitations?.length ?? 0} 反向</button>)}
                 </div>}
-                <footer>{review.coverage.line}</footer>
+                <footer>{review.coverage.line}
+                  <div data-testid="citation-counts">{citationLine}</div>
+                  {repeatedFiles.map(group=><div key={group[0].id} className="lg-review-links">
+                    <span>同一文件{new Set(group.map(s=>s.fileVersion?.revision)).size>1?' · 版本不同':''}</span>
+                    {group.map(s=><button type="button" key={s.id} className="lg-link"
+                      onClick={e=>jump(s.id,e.currentTarget)}>查看片段 {s.id}</button>)}
+                  </div>)}
+                </footer>
               </section>
             )}
           </div>
@@ -656,7 +666,6 @@ export function LatticeDialog({
           {!history?.stale && <BudgetLedger projectId={projectId} key={projectId+":"+report.key} sources={report.sources} jump={jump}/>}
           {timeline}
           {!ordinary && <>
-          <p>{citationOverview(report.rows)}</p>
           <EvidenceGrid report={report} jump={jump} />
           <h4>逐项判断</h4>
           <p className="lg-caption">以下为模型推断。{report.indexed && '编号引用由本机还原。'}原文匹配只说明引文存在，请核对它是否支持判断。</p>
@@ -715,7 +724,7 @@ export function LatticeDialog({
                       {!r.counterCitations?.length && <p>无可核对的反向引文</p>}
                     </td>
                     <td data-label="下一步核查">
-                      {reviewFinding(r).map((note) => <p key={note} style={{ color: 'var(--warn)' }}>{note}</p>)}
+                      {reviewFinding(r,report.sources).map((note) => <p key={note} style={{ color: 'var(--warn)' }}>{note}</p>)}
                       {r.check}
                       {!history && retryInput.current && (review?.issues.some(issue => issue.indices.includes(i)) || summaryIssue?.indices.includes(i)) &&
                         <div><button className="btn btn-sm" type="button" disabled={busy}
@@ -953,6 +962,8 @@ export function LatticeDialog({
             <div className="lg-summary">
               <div data-testid="analysis-scope" aria-live="polite">
                 <b>{p.local ? '本机分析' : '待发送资料'}</b>　起始卡片 {primaryCount} / {ids.length} 张 · 补充资料 {extraCount} 段
+                {fileCounts && ' · '+fileCounts}
+                {!!repeatedFiles.length && ' · '+repeatedFiles.length+' 个文件有多个片段'}
                 {sources.some(s => s.layer === '问题') && ' · 问题 1 条'}
                 {sources.some(s => (s.fileScope === 'excerpt' || s.fileScope === 'unmatched')) && " · 部分文件仅分析开头"}
                 {sources.some(s => s.fileScope === 'focused') && ' · 已按问题选取片段，未覆盖全文'}
@@ -1123,7 +1134,7 @@ export function LatticeDialog({
         {[retry.row,retry.candidate].map((row,i) => row && <section key={i}>
           <h4>{i ? '新判断' : '原判断'} · {row.evidence}</h4>
           <strong>{row.judgment}</strong>
-          {reviewFinding(row).map(note => <p key={note} className="lg-warning">{note}</p>)}
+          {reviewFinding(row,report?.sources).map(note => <p key={note} className="lg-warning">{note}</p>)}
           {row.citations.map((c,k) => <p key={k}>支持 · {c.ref}　{c.quote}</p>)}
           {row.counterCitations?.map((c,k) => <p key={k}>反向 · {c.ref}　{c.quote}</p>)}
           <p>其他解释　{row.counter}</p><p>核查行动　{row.check}</p>

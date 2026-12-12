@@ -213,12 +213,17 @@ export function arrange(board: Snap): Snap {
   return { items: board.items.map((it) => ({ ...it, ...positions.get(it.id) })), edges: board.edges };
 }
 
-export function reportText(report: Report) {
+export function matchesReportText(report:Report,text:string){
+  return text===reportText(report) || text===reportText(report,true) ||
+    (report.sources.some(s=>s.compareAt) && text===reportText({...report,sources:[]},true));
+}
+
+export function reportText(report: Report,legacyCounts=false) {
   const reviewed = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources);
   return [
     report.question || '思维格栅',
     reviewed.coverage.line,
-    citationOverview(report.rows),
+    citationOverview(report.rows,legacyCounts?undefined:report.sources),
     (report.mode === 'ordinary' ? '内容摘要 ' : '综合判断（推论） ') + reviewed.summary,
     (report.mode === 'ordinary' ? '待确认 ' : '分歧与盲区 ') + reviewed.disagreement,
     ...report.rows.map((row) => {
@@ -229,7 +234,7 @@ export function reportText(report: Report) {
         row.citations.map((c) => '[' + c.ref + '] “' + c.quote + '”').join('\n') || '未找到可核实引文',
         ...(report.mode === 'ordinary' ? [] : ['其他解释或反例（推论） ' + row.counter]),
         ...(row.counterCitations ?? []).map((c) => '反向引文 [' + c.ref + '] “' + c.quote + '”'),
-        ...reviewFinding(row),
+        ...reviewFinding(row,legacyCounts?undefined:report.sources),
         '核查 ' + row.check,
       ].join('\n');
     }),

@@ -41,3 +41,23 @@ export function scopeWarnings(sources:Material[]){
   }
   return {partial,missing};
 }
+
+// Count saved file identities, never infer independence from path, wording or card ID.
+export function fileGroups(sources:Material[]){
+  const files=new Map<number,Material[]>();
+  const seen=new Set<string>();
+  for(const s of sources){
+    const id=s.fileVersion?.id;
+    if(!id || s.layer==='问题' || s.layer==='自定义模型' || seen.has(s.id)) continue;
+    seen.add(s.id);
+    if(!files.has(id)) files.set(id,[]);
+    files.get(id)!.push(s);
+  }
+  return [...files.values()];
+}
+
+export function fileCountLabel(sources:Material[]){
+  const groups=fileGroups(sources);
+  const refs=groups.reduce((n,g)=>n+g.length,0);
+  return refs?'文件 '+groups.length+' 个 · 文件片段 '+refs+' 个':'';
+}

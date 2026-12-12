@@ -264,3 +264,32 @@ it('两种报告共用范围统计，缺页和截断同一来源只计算一次�
   expect(verifyCitations('S2','采购预算120万元',[missing]).citations).toEqual([]);
   expect(auditFinding(finding('a','S2','采购预算120万元'),[missing],'采购预算120万元')).toEqual(['来源无可用正文','数值未核实 · 120万元']);
 });
+
+import {fileCountLabel} from '../src/core/material-scope';
+import {citationOverview,reviewFinding} from '../src/core/lattice-evidence';
+it('同一文件的多个编号和版本保留引文定位，文件去重且排除无效引用',()=>{
+  const sources:Material[]=[{...a,fileVersion:{id:12,revision:1}},{...b,fileVersion:{id:12,revision:2}},
+    {...a,id:'S3',fileVersion:{id:13,revision:1}},{...a,id:'S4',card:'note'}];
+  const row=finding('a','S1','采购预算150万元');
+  row.counterCitations=[{ref:'S2',quote:'采购预算120万元'}];
+  const extra=finding('b','S3','不存在的数字');
+  expect(fileCountLabel(sources)).toBe('文件 2 个 · 文件片段 3 个');
+  expect(citationOverview([row,extra],sources)).toContain('文件 1 个 · 文件片段 2 个 · 引文匹配 2 个资料编号 · 2 段不同引文');
+  expect(reviewFinding(row,sources).join()).toContain('正反引文来自同一文件（S1、S2）');
+  expect(citationOverview([row],sources)).toContain('S1、S2 来自同一文件');
+  extra.citations=[{ref:'S3',quote:'采购预算150万元'},{ref:'S4',quote:'采购预算150万元'}];
+  expect(citationOverview([row,extra],sources)).toContain('文件 2 个 · 文件片段 3 个 · 引文匹配 4 个资料编号 · 2 段不同引文');
+});
+
+import {matchesReportText,reportText} from '../src/core/lattice';
+it('历史统计文案仍能识别为分析卡，人工改写不被图表替代',()=>{
+  const report:Report={key:'legacy',question:'采购',summary:'采购待确认',sourceHash:'hash',disagreement:'',
+    sources:[{...a,fileVersion:{id:4,revision:1}}],rows:[finding('a','S1','采购预算150万元')],
+    models:[{id:'a',name:'核对',version:1,method:'',limit:''}]};
+  const previous=reportText(report,true);
+  expect(previous).not.toContain('文件片段');
+  expect(reportText(report)).toContain('文件 1 个 · 文件片段 1 个');
+  expect(matchesReportText(report,previous)).toBe(true);
+  expect(matchesReportText(report,reportText(report))).toBe(true);
+  expect(matchesReportText(report,previous+'人工备注')).toBe(false);
+});

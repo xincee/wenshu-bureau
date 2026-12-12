@@ -202,7 +202,7 @@ function TaskTrace({ trace, origin }: { origin?: string; trace: NonNullable<Retu
         <h4>{report.models.find(m => m.id === row.model)?.name}</h4>
         <p>{row.judgment}</p>
         {row.counter && row.counter !== '未提供解释' && <p>其他解释 · {row.counter}</p>}
-        {reviewFinding(row).map(note => <p className="check-caution" key={note}>{note}</p>)}
+        {reviewFinding(row,report.sources).map(note => <p className="check-caution" key={note}>{note}</p>)}
         {[row.citations, row.counterCitations ?? []].map((citations, side) => (
           <div key={side}>
             {citations.map((citation, index) => (

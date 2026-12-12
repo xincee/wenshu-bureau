@@ -1,4 +1,4 @@
-import {usableMaterial} from './material-scope';
+import {fileGroups,fileCountLabel,usableMaterial} from './material-scope';
 import type { Material, Finding, Report } from './lattice';
 
 export interface Citation {
@@ -65,7 +65,7 @@ export function verifyCitations(ref: unknown, quote: unknown, sources: Material[
   return { citations, invalid };
 }
 
-export function reviewFinding(row: Finding): string[] {
+export function reviewFinding(row: Finding,sources?:Material[]): string[] {
   const warnings: string[] = [];
   const opposing = row.counterCitations ?? [];
   if (!row.citations.length) warnings.push('缺少支持引文，判断待确认。');
@@ -73,6 +73,17 @@ export function reviewFinding(row: Finding): string[] {
     warnings.push(row.citations.length ? '正反引文并存，请核对时间和适用条件。' : '存在反向引文，请重新评估判断。');
     if (opposing.some((c) => row.citations.some((s) => s.ref === c.ref)))
       warnings.push('正反引文来自同一资料，需检查上下文。');
+  }
+  if(sources){
+    const support=new Set(row.citations.map(c=>c.ref));
+    const counter=new Set(opposing.map(c=>c.ref));
+    for(const group of fileGroups(sources.filter(s=>support.has(s.id)||counter.has(s.id)))){
+      if(group.length<2) continue;
+      const refs=group.map(s=>s.id);
+      if(refs.some(ref=>support.has(ref)) && refs.some(ref=>counter.has(ref)))
+        warnings.push('正反引文来自同一文件（'+refs.join('、')+'），请核对版本和适用条件。');
+      else warnings.push(refs.join('、')+' 来自同一文件，不能算作多份独立依据。');
+    }
   }
   const quotes = row.citations.map((c) => c.quote).join(' ');
   if (/资金(?:流向|流动)?异常|异常转账|款项被挪用/.test(row.judgment) &&
@@ -87,11 +98,12 @@ export function reviewFinding(row: Finding): string[] {
   return warnings;
 }
 
-export function citationOverview(rows: Finding[]) {
+export function citationOverview(rows: Finding[],sources?:Material[]) {
   const refs = new Map<string, Set<string>>();
   const excerpts = new Map<string, Set<string>>();
   for (const row of rows)
     for (const { ref, quote } of [...row.citations, ...(row.counterCitations ?? [])]) {
+      if(sources && !verifyCitations(ref,quote,sources).citations.length) continue;
       const key = citationKey(quote);
       const ids = excerpts.get(key) ?? new Set<string>();
       ids.add(ref);
@@ -103,10 +115,15 @@ export function citationOverview(rows: Finding[]) {
   const duplicates = [...new Set([...excerpts.values()].filter((ids) => ids.size > 1)
     .map((ids) => [...ids].sort().join('、')))];
   const shared = [...refs].filter(([, ids]) => ids.size > 1).map(([ref]) => ref);
+  const cited=sources?.filter(s=>refs.has(s.id))??[];
+  const files=fileCountLabel(cited);
+  const sharedFiles=fileGroups(cited).filter(g=>g.length>1);
   return (
+    (files?files+' · ':'')+
     '引文匹配 ' +
     refs.size +
     ' 个资料编号 · ' + excerpts.size + ' 段不同引文' +
+    (sharedFiles.length?' · '+sharedFiles.slice(0,3).map(g=>g.map(s=>s.id).join('、')+' 来自同一文件').join('；')+'，不重复计为独立证据':'')+
     (duplicates.length ? ' · ' + duplicates.slice(0, 3).join('；') +
       (duplicates.length > 3 ? '等' : '') + ' 存在相同引文，需核对原始出处' : '') +
     (shared.length ? ' · 多个视角共用 ' + shared.join('、') + '，不重复计为独立证据' : '')
