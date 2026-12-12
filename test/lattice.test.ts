@@ -392,3 +392,26 @@ it('indexes only included evidence and persists locally restored quotes in histo
     ...input, extract: true, hash: previewLattice(store, null, id, input, cfg).hash,
   }).passages).toBeNull();
 });
+
+it.each([false, true])('withholds unsupported certainty even with full coverage, indexed=%s', async (indexed) => {
+  const { store, id, run } = await setup();
+  const board = getBoard(store, id);
+  board.items.find((item) => item.id === 'c28')!.text = '尚无银行到账记录';
+  saveBoard(store, id, board);
+  const input = { ...run, indexed, confirmed: ['S1'], hash: previewLattice(store, null, id, run, cfg).hash };
+  const { report } = await runLattice(store, null, id, input, cfg, async () => JSON.stringify({
+    summary: '材料显示对方未完成支付。',
+    rows: ['dependency', 'alternatives', 'premortem'].map((model, i) => ({
+      model, judgment: ['无法证明对方已付款', '无法确认对方是否付款', '不能判断对方已完成支付'][i],
+      ref: indexed ? 'S1.1' : 'S1', quote: '尚无银行到账记录',
+    })),
+  }));
+  expect(report!.summary).toContain('逐项判断不一致');
+  const card = addReport(board, report!, () => 'link').items.at(-1)!;
+  expect(card.text).not.toContain('对方未完成支付');
+  expect(card.meta!.blindspot).toContain('仅表示无法确认');
+  const restored = readSnapshot(card.meta!.latticeSnapshot!)!;
+  expect(restored.rows).toHaveLength(3);
+  expect(restored.consistencyWarnings).toEqual([expect.stringContaining('否定结论')]);
+  expect(addReport(board, restored, () => 'again').items.at(-1)!.text).toEqual(card.text);
+});

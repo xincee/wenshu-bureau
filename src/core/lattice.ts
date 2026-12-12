@@ -99,6 +99,7 @@ export interface Report {
   sourceHash: string;
   summary: string;
   disagreement: string;
+  consistencyWarnings?: string[];
 }
 export function chooseLenses(text: string) {
   const extras = [
@@ -181,7 +182,7 @@ export function arrange(board: Snap): Snap {
 }
 
 export function reportText(report: Report) {
-  const reviewed = reviewedSummary(report.models, report.rows, report.summary, report.disagreement);
+  const reviewed = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings);
   return [
     report.question || '思维格栅',
     reviewed.coverage.line,
@@ -258,7 +259,7 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
       latticeSnapshot: encodeSnapshot(report),
       perspective: '思维格栅',
       points: [...new Set(report.rows.map((r) => r.judgment).filter(usableJudgment))],
-      blindspot: report.disagreement,
+      blindspot: reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings).disagreement,
       actionHint: report.rows.map((r) => r.check).join('；'),
       updatedAt: Date.now(),
     },
@@ -293,6 +294,9 @@ export function readSnapshot(raw: string): Report | null {
     if (raw.length > 400000) return null;
     const { schema, report: r } = JSON.parse(raw);
     const text = (s: unknown) => typeof s === 'string';
+    const warnings = r?.consistencyWarnings;
+    if (warnings !== undefined && (!Array.isArray(warnings) || warnings.length > 100 ||
+      !warnings.every((w: unknown) => typeof w === 'string' && w.length <= 200))) return null;
     if (schema !== 1 || !r || ![r.key, r.sourceHash, r.summary, r.question, r.disagreement].every(text)) return null;
     if (
       !Array.isArray(r.models) ||

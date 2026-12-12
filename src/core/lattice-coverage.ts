@@ -1,3 +1,4 @@
+import { summaryWarnings } from './lattice-consistency';
 import type { Finding, Lens } from './lattice';
 
 // Preserve internal punctuation, numerical signs and word boundaries.
@@ -54,12 +55,15 @@ export function analysisCoverage(models: Lens[], rows: Finding[]) {
   return { requested: models.length, answered, distinct, supported, notes, complete, line };
 }
 
-export function reviewedSummary(models: Lens[], rows: Finding[], summary: string, disagreement: string) {
+export function reviewedSummary(models: Lens[], rows: Finding[], summary: string, disagreement: string,
+  savedWarnings: string[] = []) {
   const coverage = analysisCoverage(models, rows);
-  if (coverage.complete) return { coverage, summary, disagreement };
+  const warnings = [...new Set([...savedWarnings, ...summaryWarnings(rows, summary)])];
+  const accepted = coverage.complete && !warnings.length;
+  const reason = coverage.complete ? '综合判断与逐项判断不一致' : '分析覆盖不完整';
   return {
-    coverage,
-    summary: '分析覆盖不完整，暂不采纳综合判断。请逐项核对下方结果。',
-    disagreement: coverage.notes.join('；') || '有效视角不足两个',
+    coverage, warnings, accepted,
+    summary: accepted ? summary : reason + '，暂不采纳综合判断。请逐项核对下方结果。',
+    disagreement: accepted ? disagreement : [...coverage.notes, ...warnings].join('；') || '有效视角不足两个',
   };
 }

@@ -75,6 +75,7 @@ try {
         return reply;
       });
       result.summary = report.summary;
+      result.warnings = report.consistencyWarnings;
       result.stage = 'review';
     } catch (error) {
       result.error = error.message;

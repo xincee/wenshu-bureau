@@ -97,7 +97,7 @@ export function LatticeDialog({
     if (!history) void handle(() => refresh(''));
   }, []);
   const p = preview;
-  const review = report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement);
+  const review = report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
   const passages = useMemo(() => indexPassages(sources), [sources]);
   const matches = useMemo(() => matchLenses(p?.models ?? [], sources), [p, sources]);
@@ -270,12 +270,12 @@ export function LatticeDialog({
               </div>
             )}
             {review && (
-              <section data-testid="analysis-coverage" className={review.coverage.complete ? '' : 'lg-warning'}>
+              <section data-testid="analysis-coverage" className={review.accepted ? '' : 'lg-warning'}>
                 <p><strong>{review.coverage.line}</strong></p>
-                <p>{review.coverage.complete ? '综合推断 · ' : ''}{review.summary}</p>
-                {review.coverage.complete
+                <p>{review.accepted ? '综合推断 · ' : ''}{review.summary}</p>
+                {review.accepted
                   ? <p>分歧与盲区 · {review.disagreement}</p>
-                  : review.coverage.notes.map((note) => <p key={note}>{note}</p>)}
+                  : [...review.coverage.notes, ...review.warnings].map((note) => <p key={note}>{note}</p>)}
               </section>
             )}
           </div>

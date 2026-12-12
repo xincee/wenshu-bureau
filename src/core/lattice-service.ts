@@ -400,7 +400,7 @@ export async function runLattice(
     return { draft };
   }
   const rows = verifyRows(raw?.rows, models, sources, passages);
-  const { coverage, summary, disagreement } = reviewedSummary(models, rows,
+  const { coverage, summary, disagreement, warnings } = reviewedSummary(models, rows,
     str(raw?.summary, 400) === '综合判断' ? '暂无综合判断' : str(raw?.summary, 400) || '暂无综合判断',
     str(raw?.disagreement, 400) || '仍需核对原始资料');
   if (coverage.distinct < 2)
@@ -421,6 +421,7 @@ export async function runLattice(
       question: sources.find((s) => s.layer === '问题')?.text || '思维格栅',
       summary,
       disagreement,
+      consistencyWarnings: warnings,
     },
   };
 }
