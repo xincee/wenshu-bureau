@@ -1,0 +1,138 @@
+// Run after npm run build. Only synthetic records in a temporary Electron profile.
+import { _electron as electron } from 'playwright-core';
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+const require = createRequire(import.meta.url);
+const root = mkdtempSync(path.join(tmpdir(), 'wenshu-desktop-'));
+const profile = path.join(root, 'data');
+mkdirSync(profile);
+const cases = [];
+let cancelled = false;
+const server = createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const data = JSON.parse(Buffer.concat(chunks).toString());
+  if (data.model === 'cancel-fixture') {
+    res.on('close', () => {
+      cancelled = true;
+    });
+    return;
+  }
+  cases.push(data);
+  const answer = {
+    summary: '检查计划日期',
+    disagreement: '尚无延期决定',
+    rows: [
+      { model: 'dependency', judgment: '报告出具晚于计划上线日', ref: 'S1', quote: '上线前需要报告' },
+      { model: 'alternatives', judgment: '可能采取其他上线安排', ref: 'S2', quote: '报告延期至12月22日' },
+      { model: 'premortem', judgment: '需提前核实风险', ref: 'S8', quote: '不存在的引文' },
+    ],
+  };
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: JSON.stringify(answer) } }] }));
+});
+let app;
+const errors = [];
+async function open() {
+  app = await electron.launch({
+    executablePath: require('electron'),
+    args: [path.resolve('.')],
+    env: { ...process.env, SUKU_E2E: '1', SUKU_NO_OCR: '1', SUKU_DATA_DIR: profile, LANG: 'zh_CN.UTF-8' },
+    timeout: 45000,
+  });
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(12000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.waitForFunction(() => !!window.suku);
+  const call = (method, ...args) => page.evaluate(([m, a]) => window.suku.call(m, ...a), [method, args]);
+  return { page, call };
+}
+async function enter(page) {
+  await page.getByTestId('nav-project').filter({ hasText: '模拟项目格栅' }).click();
+  await page.getByTestId('lattice-open').waitFor();
+}
+try {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { page, call } = await open();
+  const sample = path.join(root, 'library');
+  mkdirSync(sample);
+  await call('addRoot', sample, 'readonly', 'off');
+  const baseUrl = 'http://127.0.0.1:' + server.address().port + '/v1';
+  await call('aiSaveConfig', { enabled: true, baseUrl, model: 'fixture' });
+  const { id } = await call('createProject', '模拟项目格栅');
+  const items = ['12月18日上线前需要报告', '报告延期至12月22日', '合同报价 6500 元'].map((text, i) => ({
+    text,
+    id: 'c' + i,
+    x: 250 * i,
+    y: 20,
+    w: 200,
+    h: 160,
+    type: 'note',
+    z: i,
+  }));
+  await call('saveBoard', id, { items, edges: [] });
+  await call('aiSaveConfig', { baseUrl: 'https://example.invalid/v1' });
+  const cloud = await call('latticePreview', id, { ids: ['c2'], question: '' });
+  assert(cloud.materials[0].sensitive);
+  await assert.rejects(
+    call(
+      'latticeRun',
+      id,
+      { ids: ['c2'], question: '', hash: cloud.hash, include: ['S1'], confirmed: [], grant: true },
+      'reject-test',
+    ),
+    /单独确认/,
+  );
+  await call('aiSaveConfig', { baseUrl });
+
+  await page.reload();
+  await enter(page);
+  await page.getByTestId('lattice-open').click();
+  await page.locator('.lattice article').filter({ hasText: '6500' }).getByRole('checkbox').uncheck();
+  await page.getByTestId('lattice-run').click();
+  await page.getByTestId('lattice-report').waitFor();
+  if (process.env.LATTICE_DESKTOP_CAPTURE) await page.screenshot({ path: process.env.LATTICE_DESKTOP_CAPTURE });
+  assert.equal(cases.length, 1);
+  assert(!JSON.stringify(cases).includes('6500'));
+  assert.equal((await call('getBoard', id)).items.length, 3);
+  await page.getByTestId('lattice-apply').click();
+  for (let i = 0; i < 50 && (await call('getBoard', id)).items.length === 3; i++) await delay(100);
+  const after = await call('getBoard', id);
+  assert.equal(after.items.length, 4);
+  assert.equal(after.edges.length, 2);
+  await call('aiSaveConfig', { model: 'cancel-fixture' });
+  const preview = await call('latticePreview', id, { ids: ['c0'], question: '' });
+  const work = call(
+    'latticeRun',
+    id,
+    { ids: ['c0'], question: '', hash: preview.hash, include: ['S1'], confirmed: [], grant: false },
+    'cancel-test',
+  );
+  const denied = assert.rejects(work);
+  await delay(500);
+  await call('aiCancel', 'cancel-test');
+  await denied;
+  for (let i = 0; i < 30 && !cancelled; i++) await delay(50);
+  assert(cancelled, 'model request was not cancelled');
+  await call('aiSaveConfig', { enabled: false });
+  await app.close();
+  app = undefined;
+  const next = await open();
+  await enter(next.page);
+  await next.page.getByTestId('lattice-history').click();
+  await next.page.getByTestId('lattice-report').waitFor();
+  assert.equal(await next.page.locator('.lattice tbody tr').count(), 3);
+  assert.equal(await next.page.getByTestId('lattice-apply').count(), 0);
+  assert.equal(cases.length, 1);
+  assert.deepEqual(errors, []);
+  console.log('PASS: Electron IPC, excluded material, save, restart and offline history');
+} finally {
+  await app?.close();
+  server.close();
+  rmSync(root, { recursive: true, force: true });
+}

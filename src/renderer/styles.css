@@ -1051,3 +1051,11 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lattice th {background:var(--bg)}
 .lattice th:first-child {width:15%}
 .lattice .modal-foot {flex-wrap:wrap}
+
+.lattice .lg-link {cursor:pointer;color:var(--primary);background:var(--primary-soft);border:0;border-radius:5px;padding:2px 6px;font:inherit;font-weight:600}
+.lattice .lg-link:hover {text-decoration:underline}
+.lattice details:focus-within {border-color:var(--primary)}
+.lattice .lg-dates > div {display:grid;grid-template-columns:minmax(126px,auto) 32px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line)}
+.lattice .lg-dates > div span:first-of-type {color:var(--primary)}
+.lattice h4 {margin:18px 0 6px}
+.lattice .lg-scroll th,.lattice .lg-scroll td {font-size:14px}

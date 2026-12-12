@@ -2,7 +2,14 @@ import { expect, it, vi } from 'vitest';
 import { Store } from '../src/core/store';
 import { createProject, getBoard, saveBoard, isDerivedCardStale } from '../src/core/projects';
 import { readSnapshot, addReport, arrange, protect, type Run } from '../src/core/lattice';
-import { previewLattice, runLattice, latticeRequest, reviewLens, revokeLattice } from '../src/core/lattice-service';
+import {
+  resetLatticeGrants,
+  previewLattice,
+  runLattice,
+  latticeRequest,
+  reviewLens,
+  revokeLattice,
+} from '../src/core/lattice-service';
 import { WASM } from './helpers';
 
 const cfg = { baseUrl: 'https://example.invalid/v1', model: 'test', enabled: true, budgetChars: 12000 };
@@ -155,4 +162,15 @@ it('versions approved model updates and never exposes draft methods to ordinary 
       { version, method },
     ]);
   }
+});
+
+it('invalidates stored grants and outstanding previews on workspace or credential changes', async () => {
+  const { store, id, run } = await setup();
+  await runLattice(store, null, id, run, cfg, reply);
+  expect(previewLattice(store, null, id, run, cfg).authorized).toBe(true);
+  resetLatticeGrants(store);
+  expect(previewLattice(store, null, id, run, cfg).authorized).toBe(false);
+  const send = vi.fn(reply);
+  await expect(runLattice(store, null, id, run, cfg, send)).rejects.toThrow(/重新预览/);
+  expect(send).not.toHaveBeenCalled();
 });

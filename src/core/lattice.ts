@@ -1,5 +1,5 @@
 import { citationOverview, type Citation } from './lattice-evidence';
-import { frameOf, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
+import { MAX_ITEMS, frameOf, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
 
 export interface LensProof {
   project: number;
@@ -190,6 +190,7 @@ export function reportText(report: Report) {
   ].join('\n\n');
 }
 export function addReport(board: Snap, report: Report, newId: () => string): Snap {
+  if (board.items.length >= MAX_ITEMS) throw Error('已达到看板卡片上限，请先移除部分卡片');
   const key = 'grid_' + sha256Hex(report.key).slice(0, 22);
   if (board.items.some((i) => i.id === key)) throw Error('此分析已在看板中');
   const ids = report.sources.flatMap((s) => (s.card ? [s.card] : []));

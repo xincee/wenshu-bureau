@@ -1,5 +1,5 @@
 import { citationOverview, datedSources } from '../core/lattice-evidence';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
 import { chooseLenses, type Preview, type Report, type Run } from '../core/lattice';
@@ -25,6 +25,15 @@ export function LatticeDialog({
   const [question, setQuestion] = useState('');
   const [query, setQuery] = useState('');
   const [grant, setGrant] = useState(false);
+  const currentRun = useRef('');
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (currentRun.current) void api.aiCancel(currentRun.current).catch(() => {});
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<Report | undefined>(history?.report);
   const [error, setError] = useState('');
@@ -54,9 +63,22 @@ export function LatticeDialog({
   }, []);
   const p = preview;
   const sources = p?.materials.filter((m) => selected.includes(m.id)) ?? [];
-  const size = sources.reduce((n, s) => n + s.text.length, 0) + Math.max(0, sources.length - 1);
+  const size =
+    sources.reduce((n, s) => n + s.text.length, 0) +
+    Math.max(0, sources.length - 1) +
+    (p?.models
+      .filter((m) => custom.includes(m.id))
+      .reduce((n, m) => n + m.name.length + m.method.length + m.limit.length, 0) ?? 0);
   const models = chooseLenses(sources.map((s) => s.text).join(' '));
   const dates = datedSources(report?.sources ?? sources);
+  const sourceEls = useRef(new Map<string, HTMLDetailsElement>());
+  const jump = (id: string) => {
+    const details = sourceEls.current.get(id);
+    if (!details) return;
+    details.open = true;
+    details.querySelector('summary')?.focus({ preventScroll: true });
+    details.scrollIntoView({ block: 'center' });
+  };
   const timeline = dates.length > 0 && (
     <details className="lg-dates">
       <summary>本地日期对照 · {dates.length} 处</summary>
@@ -67,7 +89,8 @@ export function LatticeDialog({
             {d.year ? '' : '年份未明 · '}
             {d.date}
           </strong>
-          　{d.ref}　{d.context}
+          <span>{d.ref}</span>
+          <span>{d.context}</span>
         </div>
       ))}
     </details>
@@ -95,7 +118,11 @@ export function LatticeDialog({
         grant,
         extract,
       };
-      const result = await api.latticeRun(projectId, input);
+      currentRun.current = 'grid-' + crypto.randomUUID();
+      const result = await api.latticeRun(projectId, input, currentRun.current).finally(() => {
+        currentRun.current = '';
+      });
+      if (!mounted.current) return;
       if (result.draft) {
         await refresh(query);
         setLibrary(true);
@@ -114,7 +141,7 @@ export function LatticeDialog({
         JSON.stringify(current.models) !== JSON.stringify(p.models)
       )
         throw Error('来源或模型已改变，请重新分析');
-      onApply(report);
+      if (mounted.current) onApply(report);
     });
   return (
     <Modal
@@ -165,7 +192,7 @@ export function LatticeDialog({
           {error}
         </div>
       )}
-      {busy && <p role="status">正在处理，请稍候。关闭窗口不会撤回已发送的请求。</p>}
+      {busy && <p role="status">正在处理。关闭窗口将停止等待，已发送的资料无法撤回。</p>}
       {report ? (
         <section data-testid="lattice-report">
           {history && (
@@ -207,7 +234,15 @@ export function LatticeDialog({
                       </b>
                       {r.citations.map((c, i) => (
                         <p key={i}>
-                          {c.ref} “{c.quote}”
+                          <button
+                            className="lg-link"
+                            type="button"
+                            aria-label={'查看来源 ' + c.ref}
+                            onClick={() => jump(c.ref)}
+                          >
+                            {c.ref}
+                          </button>{' '}
+                          “{c.quote}”
                         </p>
                       ))}
                     </td>
@@ -220,7 +255,13 @@ export function LatticeDialog({
           </div>
           <h4>本次资料 · {report.sources.length}</h4>
           {report.sources.map((s) => (
-            <details key={s.id}>
+            <details
+              key={s.id}
+              ref={(el) => {
+                if (el) sourceEls.current.set(s.id, el);
+                else sourceEls.current.delete(s.id);
+              }}
+            >
               <summary>
                 {s.id} · {s.layer}　{s.text.slice(0, 48)}
               </summary>

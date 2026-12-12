@@ -112,6 +112,9 @@ try {
   assert.equal(await page.locator('.lg-dates div').count(), 2);
   assert.equal(await page.locator('.lattice td b').filter({ hasText: '原文匹配' }).count(), 2);
   if (process.env.LATTICE_CAPTURE) await page.screenshot({ path: process.env.LATTICE_CAPTURE });
+  await page.getByRole('button', { name: '查看来源 S2', exact: true }).click();
+  assert((await page.locator('.lattice details[open]').filter({ hasText: '报告延期四天' }).count()) >= 1);
+  assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
   await page.getByTestId('lattice-apply').click();
   const waitCount = async (n) => {
     for (let i = 0; i < 50; i++) {

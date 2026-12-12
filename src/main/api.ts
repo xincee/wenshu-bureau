@@ -1,4 +1,4 @@
-import {previewLattice,runLattice,reviewLens,revokeLattice} from '../core/lattice-service';
+import {previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
 import type {Selection as GridSelection, Run as GridRun} from '../core/lattice';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -420,7 +420,10 @@ export class Api {
   }
   saveConfig(patch: Partial<AppConfig>) {
     const before = this.store.getConfig().theme;
+    const previous = this.aiConfig();
     const c = this.store.setConfig(patch);
+    if (patch.ai && (previous.baseUrl !== c.ai?.baseUrl || previous.model !== c.ai?.model || !c.ai?.enabled))
+      resetLatticeGrants(this.store);
     if (c.theme && c.theme !== before) this.hooks.themeChanged?.(c.theme);
     this.hooks.configChanged?.(c);
     return c;
@@ -620,6 +623,7 @@ export class Api {
     this.maybeAutoBackup(true);
     await this.stopAll();
     this.store = await this.reopen(backupDbBytes(data));
+    resetLatticeGrants(this.store);
     if (this.content) {
       // File ids in the restored data may differ: the text index is rebuilt from scratch.
       this.content.clear();
@@ -1181,13 +1185,16 @@ export class Api {
     return new KeyStore(path.join(this.paths.userData, 'ai-key.bin'), this.hooks.crypt ?? none);
   }
   /** The one gate to the network: throws unless the owner switched AI on and filled in endpoint and model. */
-  private aiChat(projectId?: number): ChatFn {
+  private aiChat(projectId?: number, latticeSignal?: AbortSignal): ChatFn {
     const c = this.aiConfig();
     if (!aiReady(c)) throw new AiError('AI 未开启。请先在 设置 → AI 模型 里填写并打开', 'off');
     if (projectId !== undefined) this.requireCluePermission(projectId);
     const key = this.aiKeys().get();
     const timeoutMs = isLoopback(c.baseUrl) ? 240_000 : 120_000;
-    return (messages) => chat({ baseUrl: c.baseUrl, model: c.model, key, messages, timeoutMs });
+    return (messages) => chat({ baseUrl: c.baseUrl, model: c.model, key, messages, timeoutMs,
+      signal: latticeSignal,
+      fetchImpl: latticeSignal ? (url, init) => fetch(url, { ...init, redirect: 'error' }) : undefined,
+    });
   }
 
   private requireCluePermission(projectId: number) {
@@ -1376,15 +1383,20 @@ export class Api {
     // Half-filled settings can be saved while it is off; switching it on needs a usable endpoint and model.
     if (c.enabled && problem) throw new Error(problem);
     this.store.setConfig({ ai: c });
-    if (!c.enabled || before.baseUrl !== c.baseUrl || before.model !== c.model) this.clueJobs.cancelAll();
+    if (!c.enabled || before.baseUrl !== c.baseUrl || before.model !== c.model) {
+      resetLatticeGrants(this.store);
+      this.clueJobs.cancelAll();
+    }
     return this.aiStatus();
   }
   aiSetKey(key: string) {
     this.aiKeys().set(key);
+    resetLatticeGrants(this.store);
     return this.aiStatus();
   }
   aiClearKey() {
     this.aiKeys().clear();
+    resetLatticeGrants(this.store);
     return this.aiStatus();
   }
   /** 「测试连接」: one short fixed sentence to the endpoint as typed (works before switching AI on). No file content is sent. */
@@ -2145,14 +2157,29 @@ export class Api {
     this.store.save();
     return res;
   }
-  latticePreview(id:number, input:GridSelection) {
-    return previewLattice(this.store,this.content,id,input,this.aiConfig());
+  latticePreview(id: number, input: GridSelection) {
+    return previewLattice(this.store, this.content, id, input, this.aiConfig());
   }
-  latticeRun(id:number, run:GridRun) {
-    return runLattice(this.store,this.content,id,run,this.aiConfig(),this.aiChat(id),()=>this.aiConfig());
+  async latticeRun(id: number, run: GridRun, runId: string) {
+    projects.assertBoardWritable(this.store, id);
+    if (!runId || this.aiRuns.has(runId)) throw Error('请重新发起分析');
+    const ctrl = new AbortController();
+    const store = this.store;
+    this.aiRuns.set(runId, ctrl);
+    try {
+      const current = () => {
+        ctrl.signal.throwIfAborted();
+        if (this.store !== store) throw Error('工作区已切换');
+        this.requireCluePermission(id);
+        return this.aiConfig();
+      };
+      return await runLattice(store, this.content, id, run, current(), this.aiChat(id, ctrl.signal), current);
+    } finally {
+      if (this.aiRuns.get(runId) === ctrl) this.aiRuns.delete(runId);
+    }
   }
-  latticeRevoke(id:number) { revokeLattice(this.store,id); }
-  latticeReview(id:string,accept:boolean) { reviewLens(this.store,id,accept,this.content); }
+  latticeRevoke(id: number) { revokeLattice(this.store, id); }
+  latticeReview(id: string, accept: boolean) { reviewLens(this.store, id, accept, this.content); }
 
   async boardAnalyzeRelation(projectId: number, fromId: string, toId: string, opts: boardai.AnalyzeRelationOpts = {}) {
     const send = this.aiChat(projectId);

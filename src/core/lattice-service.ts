@@ -65,6 +65,11 @@ export function reviewLens(store: Store, id: string, accept: boolean, content: T
   c.drafts = c.drafts.filter((x) => x.id !== id);
   store.setKv(catalogKey, JSON.stringify(c));
 }
+// A restored workspace or a changed provider must not inherit earlier cloud consent.
+export function resetLatticeGrants(store: Store) {
+  store.run("DELETE FROM kv WHERE k GLOB 'lattice.cloud.*'");
+  store.setKv('lattice.permissionEpoch', String(Number(store.getKv('lattice.permissionEpoch') ?? 0) + 1));
+}
 export function revokeLattice(store: Store, id: number) {
   store.setKv(grantKey(id), '');
 }
@@ -157,7 +162,7 @@ export function previewLattice(
     authorized,
     model: c.model,
     budget: c.budgetChars,
-    hash: sig([id, c, materials, sourceHash, models, authorized]),
+    hash: sig([id, c, materials, sourceHash, models, authorized, store.getKv('lattice.permissionEpoch')]),
   };
 }
 
