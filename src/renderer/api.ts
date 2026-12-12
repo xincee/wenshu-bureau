@@ -292,6 +292,8 @@ export const api = {
   contentStatus: () => call<ContentStatus>('contentStatus'),
   pauseContent: (p: boolean) => call('pauseContent', p),
   getFileText: (id: number) => call<{ status: string | null; text: string; method: string }>('getFileText', id),
+  boardFileTextState: (projectId:number,fileId:number) =>
+    call<{state:'ok'|'offline'|'missing';info:import('../core/content').FileTextInfo}|null>('boardFileTextState',projectId,fileId),
   retryBoardText: (projectId:number, fileId:number) => call<boolean>('retryBoardText',projectId,fileId),
   redoContent: (id: number) => call('redoContent', id),
   previewText: (id: number) => call<{ text: string; truncated: boolean }>('previewText', id),

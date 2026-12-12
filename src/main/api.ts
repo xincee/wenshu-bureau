@@ -927,6 +927,7 @@ export class Api {
             this.store.run('UPDATE files SET text_status = ?, text_at = ? WHERE id = ?', [status, Date.now(), r.id]);
           }
           this.lastContent = { id: Number(r.id), name: String(r.name), at: Date.now() };
+          this.emit({ type:'file-text-updated', fileId:Number(r.id) });
           // Stay out of the way of the UI.
           await new Promise((res) => setTimeout(res, 15));
         }
@@ -1028,6 +1029,7 @@ export class Api {
     this.store.run('UPDATE files SET text_status = ?, text_at = ? WHERE id = ?', [status, Date.now(), id]);
     if (res.status === 'ok' && text.trim()) this.onContentIndexed(id, text, method);
     const f = this.store.get<{ name: string }>('SELECT name FROM files WHERE id = ?', [id]);
+    this.emit({ type:'file-text-updated', fileId:id });
     this.lastContent = { id, name: String(f?.name ?? ''), at: Date.now() };
     this.emit({ type: 'content-progress', ...this.contentStatus() });
     return true;
@@ -1039,13 +1041,22 @@ export class Api {
     return { status: f?.text_status ?? null, text: t?.text ?? '', method: t?.method ?? '' };
   }
 
+  boardFileTextState(projectId:number, fileId:number) {
+    const member = this.store.get(`SELECT 1 FROM project_items i JOIN projects p ON i.project_id=p.id
+      WHERE p.id=? AND p.board_skin='standard' AND i.type='file' AND i.file_id=? LIMIT 1`,[projectId,fileId]);
+    const f = member && this.store.getFile(fileId);
+    if (!f) return null;
+    const root = this.store.getRoot(f.rootId);
+    const state = !root?.online ? 'offline' : fs.existsSync(f.path) ? 'ok' : 'missing';
+    const indexed = f.textStatus === 'ok' && !!this.content?.withText([fileId]).has(fileId);
+    return {state,info:fileTextInfo(f.ext,f.textStatus,root?.contentMode ?? 'off',indexed,state,this.contentPaused)};
+  }
+
   retryBoardText(projectId:number, fileId:number) {
     const project = projects.getProject(this.store,projectId);
     if (!project || project.status !== 'active' || project.boardSkin !== 'standard' ||
         project.decisionClosedAt !== undefined || !this.content || !Number.isSafeInteger(fileId)) return false;
-    const board = this.getBoard(projectId);
-    if (!board.items.some(item => item.type === 'file' && item.fileId === fileId) ||
-        !board.textInfo[fileId]?.canRetry || this.contentRunning.has(fileId)) return false;
+    if (!this.boardFileTextState(projectId,fileId)?.info.canRetry || this.contentRunning.has(fileId)) return false;
     // Preserve any cached text until successful extraction replaces it.
     this.store.run('UPDATE files SET text_status = NULL WHERE id = ?', [fileId]);
     this.kickContent();

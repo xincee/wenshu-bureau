@@ -482,6 +482,12 @@ try {
   assert.match((await next.call('getFileText',fileIds[0])).text,/READINESS_PRIVATE_EXCERPT/);
   const check = await next.call('latticePreview',textProject.id,{ids:inserted.itemIds,question:''});
   assert.deepEqual(check.materials.filter(m=>m.layer === '选中').map(m=>m.fileScope),['indexed','unavailable']);
+  await next.page.evaluate(() => {
+    window.textEvents = [];
+    window.stopTextEvents = window.suku.on(event => {
+      if (event.type === 'file-text-updated') window.textEvents.push(event);
+    });
+  });
   writeFileSync(paths[1],'RECOVERED_LOCAL_TEXT');
   assert.equal(await retry(fileIds[1]),true);
   for (let i=0;i<100;i++) {
@@ -489,6 +495,16 @@ try {
     await delay(100);
   }
   assert.equal((await next.call('getFileText',fileIds[1])).text,'RECOVERED_LOCAL_TEXT');
+  await next.page.waitForFunction(id => window.textEvents.some(e=>e.fileId===id),fileIds[1],{timeout:5000});
+  const completion = await next.page.evaluate(id => {
+    window.stopTextEvents();
+    return window.textEvents.find(e=>e.fileId===id);
+  },fileIds[1]);
+  assert.deepEqual(completion,{type:'file-text-updated',fileId:fileIds[1]});
+  const single = await next.call('boardFileTextState',textProject.id,fileIds[1]);
+  assert(single.info.indexed);
+  assert(!JSON.stringify(single).includes('RECOVERED_LOCAL_TEXT'));
+  assert.equal(await next.call('boardFileTextState',other.id,fileIds[1]),null);
   const recovered = await next.call('latticePreview',textProject.id,{ids:inserted.itemIds,question:''});
   assert.deepEqual(recovered.materials.filter(m=>m.layer === '选中').map(m=>m.fileScope),['indexed','indexed']);
   assert.equal(cases.length,4);

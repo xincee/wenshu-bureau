@@ -90,7 +90,8 @@ try {
   let fileScope, mockPair;
   const drops = [];
   let batchContent, finishedIndex = false;
-  let offlineId;
+  let offlineId, boardReads = 0;
+  const statusReads = [];
   const savedViews = [];
   const errors = [];
   page.on('pageerror', (e) => {
@@ -111,7 +112,14 @@ try {
         assert.deepEqual(args,[id,83]);
         db.run("UPDATE files SET text_status=NULL WHERE id=83");
         return true;
+      case 'boardFileTextState': {
+        assert.equal(args[0],id);
+        statusReads.push(args[1]);
+        const f = db.getFile(args[1]);
+        return {state:'ok',info:core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)};
+      }
       case 'getBoard':
+        boardReads++;
         const board = core.getBoard(db,id);
         const textInfo = Object.fromEntries(board.files.map(f => [f.id,
           core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),f.id===offlineId?'offline':'ok',false)]));
@@ -199,7 +207,9 @@ try {
     }
   });
   await page.addInitScript(() => {
-    window.suku = { pathForFile:f => f.name, on: () => () => {}, call: (...args) => window.invoke(...args) };
+    const listeners = new Set();
+    window.emitText = fileId => Promise.all([...listeners].map(listener=>listener({type:'file-text-updated',fileId})));
+    window.suku = { pathForFile:f => f.name, on: cb => {listeners.add(cb); return () => listeners.delete(cb);}, call: (...args) => window.invoke(...args) };
   });
   await page.goto('file://' + path.join(dir, 'index.html'));
   const openAnalysis = page.getByTestId('lattice-open');
@@ -376,6 +386,22 @@ try {
   assert(await textFilter.isChecked());
   assert.equal(await retryText.count(),0);
   assert.deepEqual(await selectedIds(),selectedAtStart);
+  // Per-file completion while other jobs are still pending, without a full board refresh.
+  const beforeUpdates = boardReads;
+  await page.evaluate(()=>window.emitText(99999));
+  assert.deepEqual(statusReads,[]);
+  db.run("UPDATE files SET text_status='ok' WHERE id=83");
+  await page.evaluate(()=>window.emitText(83));
+  await statusDialog.getByText(/没有需要处理/).waitFor();
+  assert.match(await statusDialog.innerText(),/案例83.txt · 有正文索引/);
+  assert(await textFilter.evaluate(el=>el===document.activeElement && el.checked));
+  assert.match(await textState.innerText(),/选中 2$/);
+  assert.deepEqual(await selectedIds(),selectedAtStart);
+  db.run("UPDATE files SET text_status='error' WHERE id=83");
+  await page.evaluate(()=>window.emitText(83));
+  await retryText.waitFor();
+  assert.deepEqual(statusReads,[83,83]);
+  assert.equal(boardReads,beforeUpdates);
   const oldSaveCount = savedViews.length;
   await statusDialog.getByRole('button',{name:'定位卡片'}).press('Enter');
   assert.match(await page.locator('[data-text-located]').innerText(),/案例83/);

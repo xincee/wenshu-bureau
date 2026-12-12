@@ -1336,6 +1336,45 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     const state = item.fileId === null ? undefined : fileState[item.fileId];
     return {item,info,file:item.fileId === null ? undefined : files.get(item.fileId),state,needsAttention:!info?.indexed || state === 'offline' || state === 'missing'};
   }),[items,selectedFiles,textInfo,fileState,files]);
+  const textFilterRef = useRef<HTMLInputElement>(null);
+  const lastTextControl = useRef<HTMLElement | null>(null);
+  React.useLayoutEffect(() => {
+    const control = lastTextControl.current;
+    if (textTrigger && control && !control.isConnected && document.activeElement === document.body) {
+      textFilterRef.current?.focus({preventScroll:true});
+    }
+    if (!textTrigger || !control?.isConnected) lastTextControl.current = null;
+  },[reviewFiles,textTrigger]);
+  const textFilesRef = useRef(files);
+  textFilesRef.current = files;
+  const textScopeRef = useRef(reviewFiles);
+  textScopeRef.current = reviewFiles;
+  useEffect(() => {
+    if (clue) return;
+    let active = true;
+    const pending = new Map<number,symbol>();
+    const off = window.suku.on(async event => {
+      if (event.type !== 'file-text-updated' || !textFilesRef.current.has(event.fileId)) return;
+      const id:number = event.fileId;
+      const request = Symbol();
+      pending.set(id,request);
+      try {
+        const result = await api.boardFileTextState(projectId,id);
+        const file = textFilesRef.current.get(id);
+        if (!active || !file || !result || pending.get(id) !== request) return;
+        setTextInfo(prev => ({...prev,[id]:result.info}));
+        setFileState(prev => ({...prev,[id]:result.state}));
+        if (textScopeRef.current.some(row => row.item.fileId === id)) {
+          setTextNotice(file.name + ' · ' + result.info.label);
+        }
+      } catch {
+        if (active && pending.get(id) === request) setTextNotice('未能更新正文状态，请手动刷新');
+      } finally {
+        if (pending.get(id) === request) pending.delete(id);
+      }
+    });
+    return () => { active = false; off(); };
+  },[projectId,clue]);
   const indexedCount = reviewFiles.filter(f => f.info?.indexed).length;
   const problems = reviewFiles.filter(f => f.needsAttention);
   const openText = (trigger:HTMLButtonElement) => {
@@ -1362,7 +1401,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       setTextInfo(next.textInfo ?? {});
       setFileState(next.fileState);
       setTextNotice(retryId === undefined ? '已刷新正文状态' : queued
-        ? '已提交本地提取，稍后刷新查看结果' : '文件或索引状态已变化，未重新排队');
+        ? '已提交本地提取' : '文件或索引状态已变化，未重新排队');
     } catch {
       setTextNotice(queued ? '已提交提取，刷新失败，请稍后刷新' : '操作失败，请刷新状态后重试');
     } finally {
@@ -2369,11 +2408,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         <div role="status">{textNotice && textNotice + ' · '}{indexedCount} / {reviewFiles.length} 个文件有正文索引</div>
         <p>分析范围以预览中的片段为准。刷新只检查本地状态。</p>
         <label className="pb-text-filter">
-          <input type="checkbox" checked={onlyProblems} onChange={e => setOnlyProblems(e.target.checked)} />
+          <input ref={textFilterRef} type="checkbox" checked={onlyProblems} onChange={e => setOnlyProblems(e.target.checked)} />
           只看需处理的文件（{problems.length}）
         </label>
         {onlyProblems && !problems.length && <p role="status">当前范围没有需要处理的文件。</p>}
-        {(onlyProblems ? problems : reviewFiles).map(({item,info,file,state}) => <section key={item.id}>
+        {(onlyProblems ? problems : reviewFiles).map(({item,info,file,state}) => <section key={item.id} onFocusCapture={e => {lastTextControl.current = e.target;}}>
           <div>
             <strong>{(item.fileId !== null && files.get(item.fileId)?.name) || item.fileName}</strong>
             <b data-indexed={!!info?.indexed}>{info?.label ?? '未取得索引状态'}</b>
