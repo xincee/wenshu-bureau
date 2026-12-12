@@ -31,7 +31,7 @@ export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onCl
     if (filter === '需复查' && !t.warning) return false;
     if (filter === '待核查' && t.done) return false;
     if (filter === '已完成' && !t.done) return false;
-    return [t.text, t.original, t.perspective, t.record?.claim, t.record?.basis, t.record?.outcome].some((s) => s?.toLowerCase().includes(key));
+    return [t.text,t.evidence?.title, t.original, t.perspective, t.record?.claim, t.record?.basis, t.record?.outcome].some((s) => s?.toLowerCase().includes(key));
   });
 
   const returnTo = React.useRef<string | undefined>(undefined);
@@ -74,6 +74,11 @@ export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onCl
             <div>
               <small>{t.perspective}</small>
               <strong>{t.text || '未命名任务'}</strong>
+              {t.evidence && <details className="risk-evidence" data-testid="risk-evidence">
+                <summary>{t.evidence.title} · {t.risk?.over?'有来源超出设定范围':'分歧仍待核实'}</summary>
+                <p>分析时的原文 · 请核对有效版本</p>
+                {t.evidence.rows.map(row=><blockquote key={row.ref}>{row.ref} · {row.quote}</blockquote>)}
+              </details>}
               {t.original && t.original !== t.text && <p>原始建议 · {t.original}</p>}
               <div className="check-state">
                 <span>任务 · {t.done ? '已完成' : '待核查'}</span>

@@ -8,6 +8,7 @@ import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
 import { reviewedSummary } from '../core/lattice-coverage';
 import {localFileLabels} from './fileChanges';
+import {followRisks} from '../core/risk-tasks';
 import {visualSources,visualSourceEdges,findingLinks,analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1312,6 +1313,12 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const toggleTask = (id: string) => {
     if (readOnly || archived) return;
     const current = boardRef.current;
+    const task=current.items.find(item=>item.id===id);
+    const issue=task?.meta?.risk?.issue;
+    if (issue && task?.meta?.taskDone && current.items.some(item=>item.meta?.risk?.issue===issue && !item.meta.taskDone)) {
+      toast('该事项已有进行中的核实任务，请在核查总览查看');
+      return;
+    }
     commit({ ...current, items: current.items.map((item) => item.id === id && item.meta?.taskSource
       ? { ...item, meta: { ...item.meta, taskDone: !item.meta.taskDone } } : item) });
   };
@@ -2646,15 +2653,18 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           (batchTrigger.current?.isConnected ? batchTrigger.current : analysisTrigger.current)?.focus({preventScroll:true});
         }}
         onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);setSel(new Set([id])); centerOn(it);}}}
-        onApply={(report, automatic)=>{
+        onApply={(report, automatic, risks)=>{
           const next = addReport(boardRef.current, report, () => newId('ge'));
-          commit(next, boardRef.current, automatic, automatic ? 'on' : 'off');
+          const reportId=next.items[next.items.length-1].id;
+          const result=followRisks(next,reportId,risks,()=>newId('ge'));
+          commit(result.board, boardRef.current, automatic, automatic ? 'on' : 'off');
           setGridIds(null);
           setSelEdge(null);
-          const card = boardRef.current.items[boardRef.current.items.length - 1];
+          const card=boardRef.current.items.find(i=>i.id===reportId)!;
           setSel(new Set([card.id]));
           centerOn(card);
-          toast('已生成分析卡，整批操作可撤销','ok');
+          const notices=[result.created && '新增 '+result.created+' 项核实任务',result.changed && result.changed+' 项风险变化'].filter(Boolean);
+          toast(['已生成分析卡',...notices,'整批操作可撤销'].join('，'),'ok');
         }}/>}
       {harvestModal && (
         <BoardHarvestModal

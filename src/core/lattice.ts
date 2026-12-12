@@ -1,3 +1,4 @@
+import {riskFacts} from './risk-facts';
 import { reviewedSummary, usableJudgment } from './lattice-coverage';
 import { findingQuotes, reviewFinding, citationOverview, verifyCitations, type Citation } from './lattice-evidence';
 import { MAX_ITEMS, frameOf, placeCards, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
@@ -248,7 +249,7 @@ export function reportText(report: Report) {
   ].join('\n\n');
 }
 // Prefer a gap next to the evidence. Frames count as occupied even when empty.
-function reportPosition(items: BoardItem[], ids: string[], w: number, h: number) {
+export function reportPosition(items: BoardItem[], ids: string[], w: number, h: number) {
   const sources = new Set(ids);
   const anchors = items.filter((it) => sources.has(it.id));
   const gap = 48;
@@ -520,6 +521,7 @@ type CheckTrace = { task: CheckTask; report: Report; origins: string[] };
 export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boolean>) {
   const byId = new Map(items.map((it) => [it.id, it]));
   const originals = new Map<string, Map<string, CheckTrace>>();
+  const risks=new Map<string,ReturnType<typeof riskFacts>>();
   return items.flatMap((item) => {
     const source = item.meta?.taskSource;
     if (!source || item.type !== 'note') return [];
@@ -529,6 +531,7 @@ export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boo
       const report = readSnapshot(snapshot);
       const matches = new Map<string, CheckTrace>();
       if (report && reportCardId(report) === source) {
+        if (items.some(i=>i.meta?.taskSource===source && i.meta.risk)) risks.set(source,riskFacts(report));
         const digest = sha256Hex(snapshot);
         for (const task of checkTasks({ items: [], edges: [] }, source, report)) {
           const origins = task.findings.map((row, i) => sha256Hex(JSON.stringify([digest, task.id, row.model, i])));
@@ -545,11 +548,13 @@ export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boo
       (record.claim.trim() === finding.judgment.trim() ? '视角原句' : '人工改写') + ' · ' +
       (trace?.report.models.find(m => m.id === finding.model)?.name ?? finding.model);
     const original = trace?.task.text;
-    const warning = !parent ? '原分析卡已移除' : candidate && !trace ? '原视角快照无法匹配' : !original ? '无法匹配原始建议' :
+    const risk=item.meta?.risk;
+    const evidence=risk && risks.get(source)?.find(f=>f.issue===risk.issue && f.facts===risk.facts);
+    const warning = !parent ? '原分析卡已移除' : candidate && !trace ? '原视角快照无法匹配' : !original && !evidence ? '无法匹配原始建议' :
       stale.get(source) ? '来源资料已变化' : '';
     return [{
       id: item.id, text: item.text, done: !!item.meta?.taskDone, perspective: trace?.task.perspectives.join('、') ?? item.meta?.perspective,
-      source: parent?.id, original, warning, trace, record, originLabel,
+      source: parent?.id, original, warning, trace, record, originLabel, evidence, risk,
     }];
   });
 }

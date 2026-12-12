@@ -1516,3 +1516,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-review-order .lg-link:hover {border-color:var(--primary)}
 .lg-review-order small {display:block;color:var(--text-2);font-size:13px;font-weight:400;line-height:1.5}
 .lg-order-number {font-weight:700;color:var(--primary);min-width:1.5em;text-align:center;background:var(--primary-soft);border-radius:5px}
+.risk-evidence {margin-block:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.risk-evidence summary {cursor:pointer;color:var(--primary);font-weight:600}
+.risk-evidence blockquote {margin:6px 0;border-left:3px solid var(--primary);padding:4px 8px;background:var(--primary-soft);font-variant-numeric:tabular-nums}

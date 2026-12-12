@@ -1,3 +1,4 @@
+import {checkRisks,type RiskCheck} from '../core/risk-facts';
 import {budgetConflicts} from '../core/budget-conflicts';
 import {ConflictReview} from './ConflictReview';
 import {scheduleConflicts} from '../core/schedule-conflicts';
@@ -43,7 +44,7 @@ export function LatticeDialog({
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
-  onApply: (r: Report, automatic: boolean) => void;
+  onApply: (r: Report, automatic: boolean, risks:RiskCheck[]) => void;
   tasks?: CheckTask[];
   onCreateTasks?: (ids: string[]) => void;
 }) {
@@ -392,6 +393,8 @@ export function LatticeDialog({
   const apply = () =>
     handle(async () => {
       if (!report || !p) return;
+      const risks=await checkRisks(report,(kind,scope)=>kind==='budget' ?
+        api.projectBudgetLimit(projectId,scope) : api.projectDeadlineLimit(projectId,scope));
       const current = await api.latticePreview(projectId, { ids, question: query, fileChoices });
       if (
         (retryInput.current && current.hash !== retryInput.current.input.hash) ||
@@ -402,7 +405,7 @@ export function LatticeDialog({
         JSON.stringify(current.models) !== JSON.stringify(p.models)
       )
         throw Error('来源或模型已改变，请重新分析');
-      if (mounted.current) onApply(report, !preserveLayout);
+      if (mounted.current) onApply(report, !preserveLayout,risks);
     });
   return (
     <Modal
@@ -597,6 +600,9 @@ export function LatticeDialog({
               )}
             </section>
           )}
+          {!history && (conflicts.length>0 || budgets.length>0) && <p className="lg-warning">
+            生成分析卡时，超过上限或期限的分歧会自动建立核实任务。已有任务将更新依据，整批操作可撤销。
+          </p>}
           {discrepancies}
           {timeline}
           {!ordinary && <>

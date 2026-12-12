@@ -1,0 +1,59 @@
+import {expect,it} from 'vitest';
+import {addReport,projectChecks,type Material,type Report} from '../src/core/lattice';
+import {sanitizeItemMeta,type Board} from '../src/core/projects';
+import {followRisks} from '../src/core/risk-tasks';
+import {checkRisks} from '../src/core/risk-facts';
+
+type Snap=Pick<Board,'items'|'edges'>;
+const empty:Snap={items:[],edges:[]};
+let serial=0;
+const next=()=> 'e'+(++serial);
+function report(amount='16万元',date='2027-01-03',other='14万元'):Report {
+  const sources:Material[]=[other,amount].map((value,i)=>({id:'S'+(i+1),card:'c'+i,fileScope:'indexed',
+    layer:'选中',sensitive:true,fileVersion:{id:i+1,revision:serial+1},
+    text:'[文件卡] 合同.txt\n正文摘要：项目编号：P-42，甲预算'+value+'。乙交付日'+(i?date:'2026-12-31')+'。'}));
+  return {key:next(),sources,models:[],rows:[],sourceHash:'a',summary:'风险',question:'核实',disagreement:''};
+}
+async function apply(board:Snap,r:Report,budget:string|null='15',date:string|null='2027-01-01') {
+  const checks=await checkRisks(r,async kind=>({limit:kind==='budget'?budget:date}));
+  const saved=addReport(board,r,next);
+  return followRisks(saved,saved.items.at(-1)!.id,checks,next);
+}
+it('仅对有超限证据的分歧生成核实任务，任务不复制敏感原文',async()=>{
+  const plain=await apply(empty,report(),null,null);
+  expect(plain.created).toBe(0);
+  const first=await apply(empty,report());
+  expect(first.created).toBe(2);
+  const tasks=projectChecks(first.board.items,new Map());
+  expect(tasks.map(t=>t.evidence?.rows.length)).toEqual([2,2]);
+  expect(tasks.every(t=>!t.warning && !t.done)).toBe(true);
+  expect(JSON.stringify(first.board.items.slice(1))).not.toContain('16万元');
+  const meta=first.board.items[1].meta!;
+  expect(sanitizeItemMeta(meta)?.risk).toEqual(meta.risk);
+  expect(sanitizeItemMeta({...meta,risk:{...meta.risk,issue:'bad'}})?.risk).toBeUndefined();
+});
+it('跨报告更新依据，换序、同日格式和未越线来源变动不重复提醒',async()=>{
+  const first=await apply(empty,report());
+  const task=first.board.items[1];
+  task.text='人工补充';
+  const revision=report('16.00万元','2027年1月3日','13万元');
+  revision.sources.reverse();
+  const update=await apply(first.board,revision);
+  expect([update.created,update.changed]).toEqual([0,0]);
+  expect(update.board.items[1].text).toBe('人工补充');
+  expect(update.board.items[1].meta?.taskSource).not.toBe(task.meta?.taskSource);
+  expect(update.board.edges.filter(e=>e.label==='更新依据')).toHaveLength(2);
+  const more=await apply(update.board,report('18万元'));
+  expect([more.created,more.changed]).toEqual([0,1]);
+});
+it('已完成事项遇到实质变更另起跟进，保留原结论，单改规则不触发',async()=>{
+  const first=await apply(empty,report());
+  first.board.items[1].meta!.taskDone=true;
+  const old=JSON.stringify(first.board.items[1]);
+  expect((await apply(first.board,report(),'12')).created).toBe(0);
+  const again=await apply(first.board,report('17万元'));
+  expect(again.created).toBe(1);
+  expect(JSON.stringify(again.board.items[1])).toBe(old);
+  expect(again.board.edges.some(e=>e.label==='再次跟进')).toBe(true);
+  expect((await apply(again.board,report('17万元'))).created).toBe(0);
+});

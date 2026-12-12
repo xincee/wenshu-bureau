@@ -52,6 +52,7 @@ export interface BoardItemMeta {
   latticeSnapshot?: string;
   taskSource?: string;
   taskDone?: boolean;
+  risk?: {issue:string;facts:string;breach:string;over:boolean};
   /** Private user assessment. Never append to card text, AI context or sharing inputs. */
   checkRecord?: CheckRecord;
   role?: ClueRole;
@@ -317,6 +318,9 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   if (typeof r.taskSource === 'string' && ID_RE.test(r.taskSource) && !r.derivedKind) {
     out.taskSource = r.taskSource;
     out.taskDone = r.taskDone === true;
+    const risk=r.risk as BoardItemMeta['risk'];
+    if (risk && typeof risk.over==='boolean' && [risk.issue,risk.facts,risk.breach].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)))
+      out.risk={issue:risk.issue,facts:risk.facts,breach:risk.breach,over:risk.over};
     const record = r.checkRecord as Partial<CheckRecord> | undefined;
     if (record && member(CHECK_OUTCOMES, record.outcome) &&
       typeof record.claim === 'string' && record.claim.trim() && record.claim.length <= 400 &&

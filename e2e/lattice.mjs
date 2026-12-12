@@ -784,7 +784,22 @@ try {
       await rules.last().getByText('移除日期').click();
       await rules.last().getByText('设置最晚日期').waitFor({timeout:4000});
     }
-    await page.keyboard.press('Escape');
+    if (ordinaryMode) {
+      await page.getByTestId('lattice-apply').click();
+      await page.getByTestId('open-checks').click({timeout:5000});
+      const autoChecks=page.getByTestId('risk-evidence');
+      assert.equal(await autoChecks.count(),2);
+      for(const detail of await autoChecks.all()) {
+        await detail.locator('summary').click();
+        assert.equal(await detail.locator('blockquote').count(),2);
+      }
+      if(process.env.RISK_CAPTURE) await page.locator('.toast').last().waitFor({state:'hidden'});
+      if(process.env.RISK_CAPTURE) await page.getByTestId('check-overview').screenshot({path:process.env.RISK_CAPTURE});
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+z');
+      assert.equal(await page.getByTestId('open-checks').count(),0);
+      await page.keyboard.press('Escape');
+    } else await page.keyboard.press('Escape');
   }
   scheduleFixture=undefined;
   await page.setViewportSize({width:1320,height:860});
