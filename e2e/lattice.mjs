@@ -443,7 +443,44 @@ try {
   assert.equal(await insight.locator('.pb-insight-row').count(), 3);
   assert.match(await insight.innerText(), /待复核/);
   assert.match(await insight.locator('.pb-insight-row').first().innerText(), /S1/);
+  const traceButtons = insight.getByRole('button', {name:/追溯连线/});
+  const traceStatus = page.getByTestId('finding-trace');
+  const originalEdges = core.getBoard(db, id).edges;
+  const originalPositions = positions();
+  await filterRelations.click();
+  assert.equal(await sourceLines.count(), 0);
+  await traceButtons.first().press('Enter');
+  assert.match(await traceStatus.innerText(), /支持 1 · 反向 1 · 未引用 0/);
+  assert.deepEqual(await sourceLines.getByTestId('edge-label-text').allTextContents(), ['支持','反向']);
+  assert.match(await page.locator('[data-item="n0"]').getByTestId('trace-source').innerText(), /S1 · 支持引文/);
+  assert.match(await page.locator('[data-item="n1"]').getByTestId('trace-source').innerText(), /S2 · 反向引文/);
+  assert.equal(await traceButtons.first().getAttribute('aria-pressed'), 'true');
+  await page.getByTestId('board-fit').click();
+  assert(await sourceLines.getByTestId('edge-label-text').evaluateAll(labels => {
+    const cards = Array.from(document.querySelectorAll('.pb-item'), el => el.getBoundingClientRect());
+    return labels.every(el => {
+      const rect = el.getBoundingClientRect();
+      return cards.every(c => rect.left >= c.right || rect.right <= c.left || rect.top >= c.bottom || rect.bottom <= c.top);
+    });
+  }));
+  if (process.env.TRACE_LINK_CAPTURE) {
+    await page.screenshot({path:process.env.TRACE_LINK_CAPTURE});
+  }
+  await traceButtons.nth(1).press('Space');
+  assert.match(await traceStatus.innerText(), /支持 1 · 反向 0 · 未引用 1/);
+  assert.equal(await page.locator('[data-item="n0"].dimmed').count(), 1);
+  assert.deepEqual(await sourceLines.getByTestId('edge-label-text').allTextContents(), ['未引','支持']);
+  assert.match(await page.locator('[data-item="n1"]').getByTestId('trace-source').innerText(), /S2 · 支持引文/);
+  await page.keyboard.press('Escape');
+  assert.equal(await traceStatus.count(), 0);
+  assert.equal(await filterRelations.getAttribute('aria-pressed'), 'true');
+  assert.equal(await sourceLines.count(), 0);
+  await filterAll.click();
+  assert.deepEqual(await sourceLines.getByTestId('edge-label-text').allTextContents(), ['来源','来源']);
+  assert.deepEqual(core.getBoard(db, id).edges, originalEdges);
+  assert.deepEqual(positions(), originalPositions);
   const cardBody = page.locator('[data-lattice] .pb-derived-body');
+  await cardBody.evaluate(el => { el.scrollTop = 0; });
   const initialZoom = await page.getByTestId('board-zoom').innerText();
   await cardBody.hover();
   await page.mouse.wheel(0, 210);
@@ -690,6 +727,12 @@ try {
   assert(await groupMenu.evaluate(el => document.activeElement === el));
   assert.deepEqual(await miniBars.locator('i').evaluateAll(bars => bars.map(bar => parseFloat(bar.style.width))), [100,50]);
   await groupMenu.selectOption('预算 · 万元');
+  await insight.getByRole('button', {name:/追溯连线 · 乙预算/}).click();
+  assert.match(await traceStatus.innerText(), /支持 1 · 反向 0 · 未引用 1/);
+  assert.equal(await page.locator('[data-edge-kind="relation"]').count(), 0);
+  await page.getByTestId('board-toolbar').getByRole('button', {name:'退出追溯'}).click();
+  assert.equal(await page.locator('[data-edge-kind="relation"]').count(), 1);
+  await cardBody.evaluate(el => { el.scrollTop = 0; });
   assert.deepEqual(await miniBars.locator('i').evaluateAll(bars => bars.map(bar => parseFloat(bar.style.width))), [75,100]);
   const ordinaryToggle = metricCard.getByTestId('card-toggle-collapse');
   await ordinaryToggle.click();
@@ -752,6 +795,7 @@ try {
   await page.reload();
   await metricCard.getByTestId('card-recompute-stale').waitFor();
   assert.equal(await mini.count(), 0);
+  assert.equal(await traceButtons.count(), 0);
   const milestones = ['计划2026年12月30日交付', '2027-01-03交付延期', '2027-01-04会议已取消', '1月5日已完成验收'];
   core.saveBoard(db, id, { items:[{...items[0], text: milestones.join('。') + '。2月3日内部备注。'}], edges:[] });
   const dateInput = { ids:['n0'], question:'' };

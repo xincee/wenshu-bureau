@@ -1338,3 +1338,14 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-window {display:block; font-size:11px; color:var(--text-2); margin:2px 0 4px}
 .pb-timeline[data-expanded="true"] > button {padding-block:1px; min-height:24px}
 .pb-timeline[data-expanded="true"] > button[data-undated="true"] {margin-top:0}
+
+.pb-insight-row {display:flow-root}
+.pb-insight-row .pb-trace {float:right; font-size:12px; margin-left:4px}
+.pb-insight-row[data-tracing="true"] {background:var(--primary-soft); border-left:3px solid var(--primary); padding-inline:6px}
+.pb-trace-count {font-size:13px; font-weight:600; color:var(--text); overflow-wrap:anywhere}
+.pb-edge[data-direction="支持引文"] {--edge-synthesis:var(--primary)}
+.pb-edge[data-direction="反向引文"] {--edge-synthesis:var(--warn)}
+.pb-edge[data-direction="反向引文"] .pb-edge-line {stroke-dasharray:7 4}
+.pb-edge[data-direction] .pb-edge-line {stroke-width:3}
+.pb-trace-badge {position:absolute; bottom:calc(100% + 4px); left:4px; font-size:12px; font-weight:600; border-radius:6px; border:1px solid var(--line); background:var(--panel); color:var(--text); white-space:nowrap; pointer-events:none; padding:2px 7px; z-index:4}
+.pb-edge[data-direction] .pb-edge-label {padding-inline:5px}

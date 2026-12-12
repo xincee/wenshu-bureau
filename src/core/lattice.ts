@@ -290,16 +290,47 @@ export function sourceUsage(report: Report, source: Material) {
   return { label, support, counter, invalid };
 }
 
-export function analysisLink(edge: BoardEdge, target?: BoardItem) {
-  if (!target || edge.kind !== 'synthesis' || edge.to !== target.id ||
+function linkSource(edge: BoardEdge, target: BoardItem, report: Report) {
+  if (edge.kind !== 'synthesis' || edge.to !== target.id ||
       edge.meta?.cardId !== target.id || edge.meta?.groupId !== target.id) return;
+  const matches = report.sources.filter(s => s.card === edge.from && s.layer !== '问题');
+  if (matches.length !== 1 || report.sources.filter(s => s.id === matches[0].id).length !== 1) return;
+  return matches[0];
+}
+
+export function analysisLink(edge: BoardEdge, target?: BoardItem) {
+  if (!target) return;
   const report = readSnapshot(target.meta?.latticeSnapshot ?? '');
   if (!report || reportCardId(report) !== target.id) return;
-  const matches = report.sources.filter(s => s.card === edge.from && s.layer !== '问题');
-  if (matches.length !== 1) return;
-  const source = matches[0];
-  if (report.sources.filter(s => s.id === source.id).length !== 1) return;
-  return { report, source, ...sourceUsage(report, source) };
+  const source = linkSource(edge, target, report);
+  if (source) return { report, source, ...sourceUsage(report, source) };
+}
+
+// Temporary view of one judgment. Never create edges from citation text.
+export function findingLinks(target: BoardItem, edges: BoardEdge[], model: string) {
+  const report = readSnapshot(target.meta?.latticeSnapshot ?? '');
+  if (!report || reportCardId(report) !== target.id) return;
+  const rows = report.rows.filter(row => row.model === model);
+  if (rows.length !== 1) return;
+  const scoped = { ...report, rows };
+  const links = new Map<string, ReturnType<typeof sourceUsage> & { ref: string }>();
+  const cards = new Set([target.id]);
+  const badges = new Map<string, string>();
+  const support = new Set<string>(), counter = new Set<string>(), unused = new Set<string>(), invalid = new Set<string>();
+  for (const edge of edges) {
+    if (edge.meta?.status === 'rejected') continue;
+    const source = linkSource(edge, target, report);
+    if (!source) continue;
+    const usage = sourceUsage(scoped, source);
+    links.set(edge.id, { ref: source.id, ...usage });
+    badges.set(edge.from, source.id + ' · ' + usage.label);
+    if (usage.invalid) { invalid.add(source.id); continue; }
+    if (usage.support) support.add(source.id);
+    if (usage.counter) counter.add(source.id);
+    if (usage.support || usage.counter) cards.add(edge.from);
+    else unused.add(source.id);
+  }
+  return { target: target.id, model, links, cards, badges, invalid: invalid.size, support: support.size, counter: counter.size, unused: unused.size };
 }
 
 export function addReport(board: Snap, report: Report, newId: () => string): Snap {

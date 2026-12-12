@@ -520,3 +520,31 @@ it('distinguishes source membership from citation direction and rejects mismatch
   expect(analysisLink(edge)).toBeUndefined();
   expect(analysisLink(edge, { ...card, meta: { ...card.meta, latticeSnapshot:'{}' } })).toBeUndefined();
 });
+
+it('traces a single finding through existing verified edges without counting duplicate links', async () => {
+  const { findingLinks } = await import('../src/core/lattice');
+  const { store, id, run } = await setup();
+  const { report } = await runLattice(store, null, id, run, cfg, reply);
+  const r = report!;
+  const [first, second, third] = r.rows;
+  const quote = { ref:r.sources[0].id, quote:'检测报告推迟' };
+  first.citations = [quote, quote];
+  first.counterCitations = [quote];
+  second.citations = [];
+  second.counterCitations = [];
+  third.citations = [{ ...quote, quote:'并不存在的引文' }];
+  const next = addReport(getBoard(store, id), r, () => 'verified-edge');
+  const target = next.items.at(-1)!;
+  const edge = next.edges.at(-1)!;
+  const edges = [...next.edges, { ...edge, id:'copy' }, { ...edge, id:'wrong', from:'c2' }];
+  const trace = findingLinks(target, edges, first.model)!;
+  expect(trace).toMatchObject({ support:1, counter:1, unused:0 });
+  expect(trace.links.get(edge.id)?.label).toBe('正反均有');
+  expect(trace.links.has('wrong')).toBe(false);
+  expect(findingLinks(target, edges, second.model)?.unused).toBe(1);
+  expect(findingLinks(target, edges, third.model)?.links.get(edge.id)?.invalid).toBe(1);
+  expect(findingLinks(target, [], first.model)?.links.size).toBe(0);
+  expect(findingLinks(target, edges, 'unknown')).toBeUndefined();
+  expect(findingLinks({ ...target, id:'other' }, edges, first.model)).toBeUndefined();
+  expect(edge.label).toBe('来源');
+});

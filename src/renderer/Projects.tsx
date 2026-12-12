@@ -5,7 +5,7 @@ import { FileLabel } from './FileLabel';
 import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
 import { reviewedSummary } from '../core/lattice-coverage';
-import {analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
+import {findingLinks,analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, fmtDate, fmtSize, isDerivedCardStale, thumbUrl,
@@ -266,6 +266,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [tool, setTool] = useState<Tool>('select');
   const [edgeMode, setEdgeMode] = useState<EdgeKind>('normal');
   const [edgeFilter, setEdgeFilter] = useState<'all' | 'relation' | 'synthesis'>('all');
+  const [trace, setTrace] = useState<{ id: string; model: string; snapshot: string }>();
   const [focusChain, setFocusChain] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [box, setBox] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
@@ -1130,6 +1131,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('.modal-mask, .palette-mask')) return;
+      if (trace && e.key === 'Escape' && !drag.current) {
+        setTrace(undefined);
+        e.preventDefault();
+        return;
+      }
       const k = e.key.toLowerCase();
       if (e.key === ' ') {
         if (t.closest('button, summary, [role="button"]')) return;
@@ -1266,7 +1272,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const toggleFiles = () => { setDrawer(!drawer); setKbDrawer(false); setDiscoverOpen(false); };
   const analysisTrigger = useRef<HTMLButtonElement>(null);
   const linkTarget = edge ? byId.get(edge.to) : undefined;
-  const usage = useMemo(() => edge ? analysisLink(edge, linkTarget) : undefined, [edge, linkTarget]);
+
   const locateInput = (from: string, to: string) => {
     const item = byId.get(from);
     if (!item) return toast('原卡已移除，仍可查看历史片段','info');
@@ -1290,7 +1296,20 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     return map;
   }, [items, fileSnapshotList, kbSnapshotList, kbWarnings]);
 
+  const traced = useMemo(() => {
+    if (!trace || pendingResynthId === trace.id || staleById.get(trace.id)) return;
+    const target = items.find(it => it.id === trace.id);
+    if (!target || target.meta?.collapsed || target.meta?.latticeSnapshot !== trace.snapshot || editing === target.id) return;
+    return findingLinks(target, board.edges, trace.model);
+  }, [trace, staleById, items, board.edges, editing, pendingResynthId]);
+  useEffect(() => { if (trace && !traced) setTrace(undefined); }, [trace, traced]);
+  const usage = useMemo(() => {
+    const original = edge && analysisLink(edge, linkTarget);
+    const scoped = edge && traced?.links.get(edge.id);
+    return original && scoped ? { ...original, ...scoped } : original;
+  }, [edge, linkTarget, traced]);
   const focusActiveIds = useMemo(() => {
+    if (traced) return traced.cards;
     if (!focusChain || (!sel.size && !selEdge)) return null;
     const active = new Set<string>(sel);
     if (selEdge) {
@@ -1330,7 +1349,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       }
     }
     return active;
-  }, [focusChain, sel, selEdge, board.edges, items]);
+  }, [focusChain, sel, selEdge, board.edges, items, traced]);
 
   const isItemDimmed = (it: BoardItem) => {
     if (!focusActiveIds) return false;
@@ -1343,8 +1362,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
 
   const availableEdges = useMemo(() => board.edges.filter(e =>
     e.meta?.status !== 'rejected' || (clue && showRejected)), [board.edges, clue, showRejected]);
-  const visibleEdges = useMemo(() => edgeFilter === 'all' ? availableEdges :
-    availableEdges.filter(e => e.kind === edgeFilter), [availableEdges, edgeFilter]);
+  const visibleEdges = useMemo(() => traced ? availableEdges.filter(e => traced.links.has(e.id)) :
+    edgeFilter === 'all' ? availableEdges :
+    availableEdges.filter(e => e.kind === edgeFilter), [availableEdges, edgeFilter, traced]);
   const previousEdges = useRef(board.edges);
   React.useLayoutEffect(() => {
     const before = previousEdges.current;
@@ -1726,7 +1746,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           {!readOnly && <button className="btn btn-sm" data-testid="clue-split-all" disabled={!items.some((i) => i.meta?.clueExtract)}
             onClick={() => splitClueNotes(items.flatMap((i) => i.meta?.clueExtract?.clues ?? []))}>{biText('拆出便签', 'Split into notes')}</button>}
         </>}
-        {availableEdges.length > 0 && <>
+        {traced ? <>
+          <span role="status" className="pb-trace-count" data-testid="finding-trace">
+            当前判断 · {traced.links.size ? `支持 ${traced.support} · 反向 ${traced.counter} · 未引用 ${traced.unused}` : '没有可追溯的来源线'}
+            {traced.invalid > 0 && ` · 需复核 ${traced.invalid}`}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => setTrace(undefined)}>退出追溯</button>
+        </> : availableEdges.length > 0 && <>
         <span className="pb-sep" />
         {clue ? <select className="input input-xs clue-filter" aria-label={biText('筛选连线', 'Filter threads')}
           value={edgeFilter} onChange={(e) => setEdgeFilter(e.currentTarget.value as typeof edgeFilter)}>
@@ -1934,9 +1960,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               if (!a || !b) return null;
               const kind: EdgeKind = e.kind ?? 'normal';
               const on = e.id === selEdge;
-              const label = e.label === '依据' && kind === 'synthesis' && b.meta?.latticeSnapshot &&
+              const direction = traced?.links.get(e.id);
+              const label = direction ? direction.invalid ? '复核' : direction.support && direction.counter ? '正反'
+                : direction.support ? '支持' : direction.counter ? '反向' : '未引' : e.label === '依据' && kind === 'synthesis' && b.meta?.latticeSnapshot &&
                 e.meta?.cardId === b.id && e.meta.groupId === b.id ? '来源' : e.label;
-              const dimmed = !!focusActiveIds && !(focusActiveIds.has(e.from) && focusActiveIds.has(e.to)) && !on;
+              const dimmed = !!focusActiveIds && !(focusActiveIds.has(e.from) && focusActiveIds.has(e.to)) && (!!traced || !on);
               const showInlineAnalyze = kind === 'relation' && !e.meta?.cardId && a.type !== 'frame' && b.type !== 'frame' &&
                 (!clue || !!clueConfig?.available && !e.meta?.quotes?.length);
               if (clue) return <ClueEdge key={e.id} edge={label === e.label ? e : { ...e, label }} from={a} to={b} selected={on} dimmed={dimmed} analyze={showInlineAnalyze} />;
@@ -1958,6 +1986,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
                   className={`pb-edge kind-${kind} ${on ? 'on' : ''} ${dimmed ? 'dimmed' : ''}`}
                   data-testid="board-edge"
                   data-edge-kind={kind}
+                  data-direction={direction?.label}
                   onMouseDown={(ev) => { ev.stopPropagation(); setSelEdge(e.id); setSel(new Set()); }}
                   onDoubleClick={readOnly ? undefined : async () => { const l = await promptDialog('连线上的文字', '例如：依据、改版、发给客户', e.label); if (l !== null) commit({ ...boardRef.current, edges: boardRef.current.edges.map((x) => (x.id === e.id ? { ...x, label: l } : x)) }); }}
                 >
@@ -1972,7 +2001,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
                       <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} className="pb-edge-line" markerEnd={e.arrow !== 'none' ? mk : undefined} markerStart={e.arrow === 'both' ? mk : undefined} />
                     </>
                   )}
-                  {(e.label || showInlineAnalyze) && (
+                  {(label || showInlineAnalyze) && (
                     <foreignObject x={mx - 90} y={my - 14} width="180" height="28" style={{ overflow: 'visible' }}>
                       <div className={`pb-edge-label ${kind !== 'normal' ? `is-${kind}` : ''}`} data-testid="edge-label-text">
                         {label && <span>{label}</span>}
@@ -2065,6 +2094,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               single={!readOnly && single?.id === it.id}
               editing={!readOnly && editing === it.id}
               dimmed={isItemDimmed(it)}
+              traceBadge={traced?.badges.get(it.id)}
+              traceModel={traced?.target === it.id ? traced.model : undefined}
+              onTrace={model => {
+                const snapshot = it.meta?.latticeSnapshot;
+                if (!snapshot) return;
+                setTrace(traced?.target === it.id && traced.model === model ? undefined : { id: it.id, model, snapshot });
+              }}
               stale={it.meta?.taskSource ? (staleById.get(it.meta.taskSource) ?? true) : (staleById.get(it.id) ?? false)}
               onToggleTask={() => toggleTask(it.id)}
               pendingResynth={pendingResynthId === it.id}
@@ -2303,7 +2339,7 @@ function CardSummary({ text, lead }: { text: string; lead: boolean }) {
 function BoardItemView({
   it, file, fstate, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
   clue, clueNumberValue, clueOptionNumber, clueArchived, clueClosed, frozen, premiseWarning, clueEvidence, onOpenSource, onClueInspect,
-  onToggleTask, onHistory, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
+  onToggleTask, onHistory, traceBadge, traceModel, onTrace, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
   it: BoardItem; file?: FileRow; fstate?: string; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
@@ -2311,6 +2347,7 @@ function BoardItemView({
   premiseWarning: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
+  traceBadge?: string; traceModel?: string; onTrace: (model: string) => void;
   onToggleTask: () => void; onHistory: (metric?: string, date?: string) => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
   onMenu: (e: React.MouseEvent) => void;
 }) {
@@ -2511,9 +2548,16 @@ function BoardItemView({
                   </section>
                 )}
                 {cardRows.map((row) => (
-                  <div className="pb-insight-row" key={row.model}>
+                  <div className="pb-insight-row" key={row.model} data-tracing={traceModel === row.model}>
+                    {!stale && !pendingResynth && <button type="button" className="pb-history pb-trace"
+                      aria-pressed={traceModel === row.model} aria-label={'追溯连线 · ' + row.judgment}
+                      onMouseDown={stop} onDoubleClick={stop}
+                      onClick={e => { e.stopPropagation(); onTrace(row.model); }}>
+                      {traceModel === row.model ? '退出追溯' : '追溯连线'}
+                    </button>}
                     <b>{insight.report.models.find((model) => model.id === row.model)?.name}</b>
-                    <span>{[...new Set(row.citations.map((citation) => citation.ref))].join('、') || '缺支持引文'}</span>
+                    <span>{[...new Set(row.citations.map(c => c.ref))].join('、') || '缺支持引文'}</span>
+                    {!!row.counterCitations?.length && <span className="warn-text">反向 {[...new Set(row.counterCitations.map(c => c.ref))].join('、')}</span>}
                     <p>{row.judgment}</p>
                   </div>
                 ))}
@@ -2675,6 +2719,7 @@ function BoardItemView({
       onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
       onContextMenu={(e) => { e.stopPropagation(); onMenu(e); }}
     >
+      {traceBadge && <span className="pb-trace-badge" data-testid="trace-source">{traceBadge}</span>}
       {clue && it.type === 'frame'
         ? <div className="clue-frame-face"><span aria-hidden="true" className="clue-pin" />{body}
           {premiseWarning && <span className="clue-case-warning">{biText('前提变了', 'Assumption changed', locale)}</span>}
