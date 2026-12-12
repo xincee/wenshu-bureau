@@ -70,7 +70,10 @@ export interface Material {
   entryRevision?: string;
   truncated?: boolean;
 }
+export interface FileChoice { card: string; position: number }
 export interface Preview {
+  // Preview-only. Never copy alternative excerpts into a report or model request.
+  fileOptions?: (FileChoice & { snippet: string })[];
   hash: string;
   materials: Material[];
   models: Lens[];
@@ -86,6 +89,7 @@ export interface Preview {
   sourceHash: string;
 }
 export interface Selection {
+  fileChoices?: FileChoice[];
   ids: string[];
   question: string;
   modelIds?: string[];

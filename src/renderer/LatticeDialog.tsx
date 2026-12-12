@@ -9,7 +9,7 @@ import { reviewFinding, citationOverview, timelineGroups, datedSources } from '.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
-import { coverageLabel, usableMaterial, sourceUsage, chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
+import { coverageLabel, usableMaterial, sourceUsage, chooseLenses, type FileChoice, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
 
 // S1, S2… can be reassigned when a question changes.
 function materialKey(m: Preview['materials'][number]) {
@@ -75,8 +75,10 @@ export function LatticeDialog({
       setBusy(false);
     }
   };
-  const refresh = async (q: string) => {
-    const next = await api.latticePreview(projectId, { ids, question: q });
+  const fileChoices = (preview?.materials ?? []).flatMap(m =>
+    m.card && m.focusAt ? [{ card: m.card, position: m.focusAt }] : []);
+  const refresh = async (q: string, choices?: FileChoice[]) => {
+    const next = await api.latticePreview(projectId, { ids, question: q, fileChoices: choices });
     setPreview(next);
     setQuery(q.trim());
     setGrant(false);
@@ -204,6 +206,7 @@ export function LatticeDialog({
         mode: ordinary ? 'ordinary' : 'grid',
         ids,
         question: query,
+        fileChoices,
         hash: p.hash,
         include: selected,
         indexed: indexed && !!passages && !extract,
@@ -227,7 +230,7 @@ export function LatticeDialog({
   const apply = () =>
     handle(async () => {
       if (!report || !p) return;
-      const current = await api.latticePreview(projectId, { ids, question: query });
+      const current = await api.latticePreview(projectId, { ids, question: query, fileChoices });
       if (
         current.sourceHash !== p.sourceHash ||
         JSON.stringify(current.materials) !== JSON.stringify(p.materials) ||
@@ -700,7 +703,9 @@ export function LatticeDialog({
             )}
             {timeline}
             <h4>{p.local ? '本机分析资料' : '待发送资料'} · 已选 {sources.length} 段</h4>
-            {p.materials.map((s) => (
+            {p.materials.map((s) => {
+              const options = p.fileOptions?.filter(o => o.card === s.card) ?? [];
+              return (
               <article key={s.id} ref={(el) => {
                 if (el) sourceEls.current.set(s.id, el);
                 else sourceEls.current.delete(s.id);
@@ -724,9 +729,29 @@ export function LatticeDialog({
                   {usableMaterial(s) && s.sensitive && !p.local && <strong>　敏感片段 · 仅本次发送</strong>}
                   {s.fileScope ? <strong>　{coverageLabel(s)}</strong> : s.truncated ? '　已截取片段' : ''}
                 </label>
+                {options.length > 1 && (
+                  <div className="lg-file-choice">
+                    <label htmlFor={'lg-file-' + s.id}>选择后文片段 · 按原文顺序</label>
+                    <select id={'lg-file-' + s.id} disabled={changed} value={s.focusAt}
+                      aria-describedby={'lg-file-help-' + s.id}
+                      onChange={e => {
+                        const position = Number(e.currentTarget.value);
+                        const next = fileChoices.map(c => c.card === s.card ? { ...c, position } : c);
+                        void handle(() => refresh(query, next));
+                      }}>
+                      {options.map((o, i) => (
+                        <option key={o.position} value={o.position}>{i + 1} / {options.length}　{o.snippet}</option>
+                      ))}
+                    </select>
+                    <small id={'lg-file-help-' + s.id}>
+                      {p.local ? '仅分析下方预览。' : '切换后需重新勾选敏感资料。仅发送勾选的预览内容。'}原文顺序不代表生效顺序。
+                    </small>
+                  </div>
+                )}
                 <div id={'lg-material-' + s.id} className="lg-source">{s.text}</div>
               </article>
-            ))}
+              );
+            })}
           </fieldset>
         )
       )}

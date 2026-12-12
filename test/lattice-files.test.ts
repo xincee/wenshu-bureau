@@ -127,3 +127,53 @@ it('finds phrases across sliding windows in unbroken text and rechecks approval 
   content.set(f.id, '甲'.repeat(59000) + '验收期限取消' + '乙'.repeat(900), 'text');
   expect(() => reviewLens(store, draft!.id, true, content)).toThrow(/来源已变化/);
 });
+
+it('keeps alternative revisions out of the model request and saved source snapshot', async () => {
+  const { store, content, root, rescan, file } = await demoLibrary();
+  const name = '版本.txt';
+  const versions = ['草案暂定报价110元', '正式修订报价90元', '撤回通知取消该报价'];
+  const gap = '例行工作记录。'.repeat(270);
+  fs.writeFileSync(path.join(root, name), ['原报价120元', ...versions].join('。' + gap) + '。');
+  await rescan();
+  const id = createProject(store, '多次变更').id;
+  const { itemIds: ids } = addFilesToProject(store, id, [file(name).id]);
+  const cfg = { baseUrl: 'https://example.invalid/v1', model: 'test', enabled: true, budgetChars: 12000 };
+  const input = { ids, question: '报价有哪些变化？' };
+  const pre = previewLattice(store, content, id, input, cfg);
+  expect(versions.filter(v => pre.materials[1].text.includes(v))).toHaveLength(1);
+  expect(pre.fileOptions).toHaveLength(3);
+  expect(() => previewLattice(store, content, id, { ...input, fileChoices: [{ card: ids[0], position: 1 }] }, cfg))
+    .toThrow(/候选片段已变化/);
+  for (const [i, option] of pre.fileOptions!.entries()) {
+    expect(option.snippet).toContain(versions[i]);
+    const fileChoices = [{ card: ids[0], position: option.position }];
+    const next = previewLattice(store, content, id, { ...input, fileChoices }, cfg);
+    const run = { ...input, mode: 'ordinary' as const, fileChoices, include: ['S1', 'S2'], confirmed: ['S1', 'S2'],
+      grant: true, hash: next.hash };
+    if (i === 0) expect(() => latticeRequest(next, { ...run, hash: pre.hash })).toThrow(/重新预览/);
+    expect(() => latticeRequest(next, { ...run, confirmed: ['S1'] })).toThrow(/单独确认/);
+    const { report } = await runLattice(store, content, id, run, cfg, async messages => {
+      const sent = JSON.parse(String(messages[1].content));
+      expect(sent.materials).toEqual([{ id: 'S2', text: next.materials[1].text }]);
+      expect(sent.materials[0].text).toContain(versions[i]);
+      return JSON.stringify({ rows: [{ category: '事实', judgment: versions[i], ref: 'S2', quote: versions[i] }] });
+    });
+    const board = addReport(getBoard(store, id), report!, () => 'link');
+    expect(board.edges).toHaveLength(1);
+    const saved = analysisLink(board.edges[0], board.items.at(-1))!;
+    expect(saved.source.focusAt).toBe(option.position);
+    expect(saved.support).toBe(1);
+    if (i < 2) expect(metricOverview(saved.report).notes[0].reason).toContain('修订');
+    if (i === 1) {
+      const updated = previewLattice(store, content, id, { ...input, fileChoices }, cfg);
+      const { draft } = await runLattice(store, content, id, { ...run, hash: updated.hash, mode: 'grid', extract: true }, cfg,
+        async () => JSON.stringify({ name: '版本核对', method: '检查变更', limit: '需要确认', quote: versions[i], ref: 'S2' }));
+      expect(draft?.proofs?.[0].focusAt).toBe(option.position);
+      reviewLens(store, draft!.id, true, content);
+    }
+    for (const other of versions.filter(v => v !== versions[i])) {
+      expect(JSON.stringify(saved.report)).not.toContain(other);
+      expect(JSON.stringify(latticeRequest(next, run).messages)).not.toContain(other);
+    }
+  }
+});

@@ -108,6 +108,13 @@ try {
         previewIds = args[1].ids;
         const preview = core.previewLattice(db, null, id, args[1], config);
         if (fileScope) Object.assign(preview.materials[0], { fileScope, sensitive: true, text: '[文件卡] 示例.txt' });
+        if (fileScope === 'focused') {
+          const m = preview.materials[0];
+          preview.fileOptions = ['正式修订报价90元', '撤回通知取消该报价'].map((snippet, i) =>
+            ({ card: m.card, position: 1000 + i * 900, snippet }));
+          m.focusAt = args[1].fileChoices?.find(c => c.card === m.card)?.position ?? 1000;
+          m.text += '\n' + preview.fileOptions.find(o => o.position === m.focusAt).snippet;
+        }
         return preview;
       case 'latticeRun':
         if (args[1].mode === 'ordinary') return core.runLattice(db, null, id, args[1], config, async messages => {
@@ -216,6 +223,15 @@ try {
   assert(!(await firstFile.isChecked()));
   await firstFile.check();
   assert.match(await scope.innerText(), /已按问题选取片段，未覆盖全文/);
+  const switcher = page.getByRole('combobox', { name: /选择后文片段/ });
+  await switcher.selectOption('1900');
+  await page.locator('.lg-source').filter({ hasText: '撤回通知取消该报价' }).waitFor();
+  assert(!(await firstFile.isChecked()));
+  assert.equal(await switcher.inputValue(), '1900');
+  assert.equal(await page.locator('.lg-source').filter({ hasText: '正式修订报价90元' }).count(), 0);
+  await page.setViewportSize({ width:420, height:760 });
+  assert(await switcher.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+  await page.setViewportSize({ width:1320, height:860 });
   fileScope = undefined;
   await page.keyboard.press('Escape');
   await page.reload();

@@ -49,7 +49,7 @@ export function metricOverview(report: Report) {
         const ctx = context(source.text, start, end);
         const focused = source.fileScope === 'focused';
         const lead = source.text.slice(Math.max(0, start - 45), end).split(/[。！？\n]/u).pop()!;
-        const revision = focused && /修订|原报价|更正|改为|调整后|更新后|作废/.test(lead + ctx.quote);
+        const revision = focused && /修订|原报价|更正|改为|调整后|更新后|作废|草案|撤回|拟定|暂定/.test(lead + ctx.quote);
         const cut = source.truncated && (end === source.text.length ||
           (focused && /^(?:…$|\n【中间省略】)/u.test(source.text.slice(end))));
         const reason = ctx.reason || (revision ? '涉及修订，请核对生效时间' : cut ? '片段末尾可能截断' : '');
