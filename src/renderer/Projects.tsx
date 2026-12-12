@@ -2341,19 +2341,28 @@ function BoardItemView({
 
     const question = report.question && !['普通分析', '思维格栅'].includes(report.question) ? report.question : '';
     const heading = question || (review.accepted ? review.summary : review.issues.length + ' 项待复核');
-    const events = review.accepted && !charts.length ? citedDates(report) : [];
-    return { report, review, charts, events, heading, question };
+    const events = review.accepted ? citedDates(report) : [];
+    const views = charts.map(([name]) => name);
+    if (events.length >= 2) views.push('引文时间轴');
+    return { report, review, charts, events, views, heading, question };
   }, [snapshot, it.text]);
-  const [metricGroup, setMetricGroup] = useState('');
-  const [group, points] = insight?.charts.find(([name]) => name === metricGroup) ?? insight?.charts[0] ?? [];
-  const showChart = !!points && !stale && !pendingResynth;
-  const max = points ? Math.max(...points.slice(0, 4).map(p => p.value)) : 0;
+  const [view, setView] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const group = insight?.views.includes(view) ? view : insight?.views[0];
+  const points = insight?.charts.find(([name]) => name === group)?.[1];
+  const timeline = group === '引文时间轴';
+  const showVisual = !!group && !stale && !pendingResynth;
+  const count = points?.length ?? insight?.events.length ?? 0;
+  const limit = showAll ? count : 4;
+  // Keep the latest fully dated events in view. Dates without a year never displace them.
+  const from = timeline && !showAll ? Math.max(0, (insight?.events.filter(e => e.year).length ?? 0) - 4) : 0;
+  const max = points ? Math.max(...points.map(p => p.value)) : 0;
   const cardRows = useMemo(() => {
     const rows = insight?.report.rows ?? [];
-    if (!showChart || !points || !insight || insight.charts.length < 2) return rows;
-    const related = new Set(points.flatMap(p => p.indices));
+    if (!showVisual || !insight || insight.views.length < 2) return rows;
+    const related = new Set(points ? points.flatMap(p => p.indices) : insight.events.flatMap(e => e.indices));
     return [...rows.filter((_, i) => related.has(i)), ...rows.filter((_, i) => !related.has(i))];
-  }, [insight, points, showChart]);
+  }, [insight, points, showVisual]);
   const derivedKind = it.meta?.derivedKind;
   const collapsed = !!it.meta?.collapsed;
   const locked = !!it.meta?.locked;
@@ -2456,32 +2465,37 @@ function BoardItemView({
                   ? <CardSummary key={insight.report.key} text={insight.review.summary} lead={false} /> : null) : (
                   <ul>{insight.review.issues.map(({ note }, i) => <li key={i}>{note.replace(/^待复核 · /u, '')}</li>)}</ul>
                 )}
-                {showChart && points && (
-                  <section className="pb-mini-chart" data-testid="card-metrics" aria-label={'原文数值对照 ' + group}>
+                {showVisual && (
+                  <section data-expanded={showAll && count > 4} className={timeline ? 'pb-timeline' : 'pb-mini-chart'}
+                    data-testid={timeline ? 'card-timeline' : 'card-metrics'}
+                    aria-label={timeline ? '引文时间轴' : '原文数值对照 ' + group}>
                     <div>
-                      {insight.charts.length > 1 ?
-                        <select aria-label="切换对照指标" value={group} title={group}
+                      {insight.views.length > 1 ?
+                        <select aria-label={insight.events.length >= 2 ? '切换卡片视图' : '切换对照指标'} value={group} title={group}
                           onMouseDown={stop} onDoubleClick={stop} onClick={stop}
-                          onChange={e => setMetricGroup(e.currentTarget.value)}>
-                          {insight.charts.map(([name], index) =>
-                            <option key={name} value={name}>{index + 1} / {insight.charts.length}　{name}</option>)}
+                          onChange={e => { setView(e.currentTarget.value); setShowAll(false); }}>
+                          {insight.views.map((name, index) =>
+                            <option key={name} value={name}>{index + 1} / {insight.views.length}　{name}</option>)}
                         </select> : <b>{group}</b>}
-                      <span aria-live="polite">{points.length > 4 ? '前 4 / ' + points.length + ' 项' : '原文对照 · ' + points.length + ' 项'}</span>
+                      {count > 4 ?
+                        <button type="button" className="pb-history" aria-expanded={showAll}
+                          onMouseDown={stop} onDoubleClick={stop} onClick={e => { e.stopPropagation(); setShowAll(!showAll); }}>
+                          {showAll ? '收起至 4 ' : '展开全部 ' + count + ' '}{timeline ? '条' : '项'}
+                        </button> :
+                        <span aria-live="polite">{timeline ? count + ' 条' : '原文对照 · ' + count + ' 项'}</span>}
                     </div>
-                    {points.slice(0, 4).map((point, i) => (
+                    {count > 4 && !showAll && <small className="pb-window" aria-live="polite">
+                      显示第 {from + 1}–{from + 4} {timeline ? '条' : '项'}
+                      {timeline && insight.events.slice(from + 4).some(e => !e.year) && ' · 展开可看年份未明的记录'}
+                    </small>}
+                    {points ? points.slice(0, limit).map((point, i) => (
                       <button type="button" key={i} onMouseDown={stop} onDoubleClick={stop}
                         title={'查看原文数值 · ' + point.quote}
                         onClick={e => { e.stopPropagation(); onHistory(point.ref + ':' + point.location.start); }}>
                         <span>{point.ref}</span><span>{point.quote}</span>
                         <span aria-hidden="true"><i style={{ width: (max ? point.value / max * 100 : 0) + '%' }} /></span>
                       </button>
-                    ))}
-                  </section>
-                )}
-                {!stale && !pendingResynth && insight.events.length >= 2 && (
-                  <section className="pb-timeline" data-testid="card-timeline" aria-label="引文时间轴">
-                    <div><b>引文时间轴</b><span>{insight.events.length > 4 ? '前 4 / ' : ''}{insight.events.length} 条</span></div>
-                    {insight.events.slice(0, 4).map(event => (
+                    )) : insight.events.slice(from, from + limit).map(event => (
                       <button type="button" data-undated={!event.year} key={event.ref + ':' + event.start} onMouseDown={stop} onDoubleClick={stop}
                         title={event.context} onClick={e => {
                           e.stopPropagation();

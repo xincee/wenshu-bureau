@@ -164,21 +164,24 @@ export function datedSources(sources: Material[]) {
 // A card displays only uniquely located, verified dates in quoted text. The full
 // report retains every date in the authorized material for further inspection.
 export function citedDates(report: Pick<Report, 'rows' | 'sources'>) {
-  const spans = new Map<string, { start: number; end: number }[]>();
-  for (const row of report.rows) {
+  const spans = new Map<string, { start: number; end: number; index: number }[]>();
+  for (const [index, row] of report.rows.entries()) {
     for (const { ref, quote } of [...row.citations, ...(row.counterCitations ?? [])]) {
       const source = report.sources.find(s => s.id === ref && s.layer !== '问题');
       if (!source || !quote) continue;
       const start = source.text.indexOf(quote);
       if (start < 0 || start !== source.text.lastIndexOf(quote) || !verifyCitations(ref, quote, [source]).citations.length) continue;
       const list = spans.get(ref) ?? [];
-      list.push({ start, end: start + quote.length });
+      list.push({ start, end: start + quote.length, index });
       spans.set(ref, list);
     }
   }
-  const events = datedSources(report.sources).filter(e => spans.get(e.ref)?.some(span =>
-    e.start >= span.start && e.start + e.date.length <= span.end));
-  return timelineGroups(events).flatMap(group => group.days.flatMap(day => day.events));
+  return timelineGroups(datedSources(report.sources)).flatMap(group => group.days.flatMap(day =>
+    day.events.flatMap(event => {
+      const rows = spans.get(event.ref)?.filter(span =>
+        event.start >= span.start && event.start + event.date.length <= span.end);
+      return rows?.length ? [{ ...event, indices: [...new Set(rows.map(span => span.index))] }] : [];
+    })));
 }
 
 type DatedEvent = ReturnType<typeof datedSources>[number];
