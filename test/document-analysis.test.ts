@@ -187,3 +187,14 @@ it('复查按来源去重，区分人工引用与原稿关联，保留未能定�
   expect(groups.map(g=>[g.ids.size,g.recorded,g.done,g.ready,g.missing,g.unlinked])).toEqual([[2,1,1,0,1,1],[2,1,1,0,0,2],[1,1,1,0,0,1]]);
   expect(JSON.stringify(groups)).not.toMatch(/PRIVATE|采购|万元/);
 });
+
+import {reviewTarget} from '../src/core/pin-comparison';
+it('复查预览拒绝同名替代和卡片改绑，支持原文件和普通卡片',()=>{
+  const file:BoardItem={id:'a',type:'file',fileId:12,fileName:'采购',filePath:'',kbId:null,text:'',x:0,y:0,w:80,h:80,z:1,color:''};
+  expect(reviewTarget('file:12','a',[file]).item).toBe(file);
+  expect(reviewTarget('file:12','a',[{...file,id:'b'}]).error).toContain('移除');
+  expect(reviewTarget('file:12','a',[{...file,fileId:11}]).error).toContain('更换');
+  expect(reviewTarget('card:a','a',[file]).error).toContain('更换');
+  expect(reviewTarget('card:a','a',[{...file,type:'note',fileId:null}]).item?.id).toBe('a');
+  expect(reviewTarget('entry:1',undefined,[]).error).toContain('卡片');
+});

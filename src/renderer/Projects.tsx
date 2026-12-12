@@ -334,6 +334,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [showChecks, setShowChecks] = useState(false);
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
   const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;citation?:FindingQuote;fromList?:boolean;trigger?:HTMLButtonElement;ref?:string;metric?:string;date?:string}|null>(null);
+  const [reviewKey,setReviewKey]=useState<string>();
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const [newFiles,setNewFiles] = useState<{ids:string[]; skipped:number}>();
   const [batchMode,setBatchMode] = useState<'ordinary'|'grid'>();
@@ -2615,7 +2616,22 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
-      {showChecks && <CheckOverview notices={notices} items={items} stale={staleById}
+      {showChecks && <CheckOverview suspended={!!reviewKey && !!gridIds && !readOnly && !archived}
+        unavailable={item=>{
+          if(saving!=='saved') return saving==='error'?'看板保存失败，请先重试保存。':'正在保存看板，请稍候。';
+          if(item.type==='file' && (!item.fileId || !files.has(item.fileId) || fileState[item.fileId]!=='ok'))
+            return '文件已移除或离线，请先恢复文件。';
+          if(item.type==='knowledge'){
+            const entry=item.kbId && kbCards.get(item.kbId);
+            if(!entry || entry.stale || entry.missing || entry.draft) return '知识卡片不可用，请先核对知识库。';
+          }
+          if(staleById.get(item.id)) return '来源卡片本身需要复查，请先更新。';
+          return '';
+        }}
+        recheck={readOnly || archived ? undefined : (card,key)=>{
+          setBatchMode(undefined);batchTrigger.current=null;
+          setReviewKey(key);setGridIds([card]);
+        }} notices={notices} items={items} stale={staleById}
         onRecord={readOnly || archived ? undefined : (id, record) => {
           const current = boardRef.current;
           commit({ ...current, items: current.items.map(item => item.id === id && item.meta?.taskSource
@@ -2664,18 +2680,20 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         }}
         onClose={()=>{setHistoryGrid(null); historyGrid.trigger?.focus({preventScroll:true});}} onApply={()=>{}}
         onLocate={id => locateInput(id, historyGrid.source)}/>}
-      {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} fileForCard={card => byId.get(card)} ids={gridIds} batchMode={batchMode} preserveLayout={layoutMode === 'off'}
+      {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} fileForCard={card => byId.get(card)} ids={gridIds} reviewKey={reviewKey} batchMode={batchMode} preserveLayout={layoutMode === 'off'}
         onClose={()=>{
           setGridIds(null);
+          if(reviewKey){setReviewKey(undefined);return;}
           (batchTrigger.current?.isConnected ? batchTrigger.current : analysisTrigger.current)?.focus({preventScroll:true});
         }}
-        onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);setSel(new Set([id])); centerOn(it);}}}
+        onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);if(reviewKey){setReviewKey(undefined);setShowChecks(false);}setSel(new Set([id])); centerOn(it);}}}
         onApply={(report, automatic, risks)=>{
           const next = addReport(boardRef.current, report, () => newId('ge'));
           const reportId=next.items[next.items.length-1].id;
           const result=followRisks(next,reportId,risks,()=>newId('ge'));
           commit(result.board, boardRef.current, automatic, automatic ? 'on' : 'off');
           setGridIds(null);
+          if(reviewKey){setReviewKey(undefined);setShowChecks(false);}
           setSelEdge(null);
           const card=boardRef.current.items.find(i=>i.id===reportId)!;
           setSel(new Set([card.id]));

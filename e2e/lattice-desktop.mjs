@@ -394,6 +394,18 @@ try {
   assert(!(await groups124.innerText()).includes('延期'));
   await groups124.getByRole('button',{name:/缺少同源快照/}).click();
   assert.equal(await overview.locator('article').count(),1);
+  const preview125=groups124.getByTestId('review-preview');
+  await preview125.click();
+  await next.page.getByTestId('review-scope').waitFor();
+  const cards125=next.page.locator('.lattice article');
+  assert.equal(await cards125.filter({hasText:'起始卡片'}).count(),1);
+  assert.match(await cards125.filter({hasText:'起始卡片'}).innerText(),/报告延期至12月22日/);
+  assert.equal(await cards125.filter({hasNotText:'起始卡片'}).locator('input:checked').count(),0);
+  assert.equal(cases.length,1);
+  await next.page.getByRole('button',{name:'返回核查总览'}).click();
+  await preview125.waitFor();
+  assert.match(await groups124.innerText(),/当前显示 1 项/);
+  assert(await preview125.evaluate(el=>el===document.activeElement));
   await groups124.getByRole('button',{name:'全部来源'}).click();
   const compare121=overview.getByTestId('pin-comparison');
   await compare121.locator('summary').click();

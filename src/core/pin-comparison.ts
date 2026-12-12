@@ -165,3 +165,14 @@ export function pinReview(hits:ReturnType<typeof comparePin>,filter:PinFilter='�
   if(!originalOrder) visible.sort((a,b)=>b.priority-a.priority||a.number-b.number);
   return {counts,visible,overlap:rows.some(r=>r.tags.length>1)};
 }
+
+// Never substitute a similarly titled card for the recorded source.
+export function reviewTarget(key:string,card:string|undefined,items:BoardItem[]){
+  if(key==='unknown') return {error:'原引用无法定位，请先核对历史记录。'};
+  if(!card) return {error:'这份资料没有对应的看板卡片，请先将资料加入看板。'};
+  const item=items.find(i=>i.id===card);
+  if(!item) return {error:'原卡片已移除，请先恢复来源。'};
+  if(item.type==='frame' || (item.type==='file' ? !item.fileId || key!=='file:'+item.fileId : key!=='card:'+item.id))
+    return {error:'卡片对应的资料已更换，请重新核对来源。'};
+  return {item};
+}

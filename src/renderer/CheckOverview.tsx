@@ -1,4 +1,4 @@
-import {reviewBySource,reviewSourceKey} from '../core/pin-comparison';
+import {reviewBySource,reviewSourceKey,reviewTarget} from '../core/pin-comparison';
 import {PinComparison} from './PinComparison';
 import React, { useMemo, useState } from 'react';
 import {evidenceDependencies,premiseMatches} from '../core/evidence-dependencies';
@@ -10,7 +10,10 @@ import { pinSource, projectChecks, type Report } from '../core/lattice';
 import { CHECK_OUTCOMES, type CheckPin, type CheckRecord, type BoardItem } from '../core/projects';
 import { confirmDialog, Modal } from './ui';
 
-export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLocate, onClose }: {
+export function CheckOverview({ items, stale, notices, suspended, recheck, unavailable, onToggle, onRecord, onLocate, onClose }: {
+  suspended?:boolean;
+  recheck?:(card:string,key:string)=>void;
+  unavailable?:(item:BoardItem)=>string;
   notices:import('./useRiskDeadlines').Notices;
   items: BoardItem[];
   stale: ReadonlyMap<string, boolean>;
@@ -28,6 +31,14 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
   const [sourceKey,setSourceKey]=useState('');
   const groups=useMemo(()=>filter==='需复查'?reviewBySource(tasks,items,stale):[],[filter,tasks,items,stale]);
   const active=groups.find(g=>g.key===sourceKey);
+  const target=active && reviewTarget(active.key,active.card,items);
+  const reason=target?.error || (target?.item && unavailable?.(target.item));
+  const previewButton=React.useRef<HTMLButtonElement>(null);
+  const wasSuspended=React.useRef(false);
+  React.useLayoutEffect(()=>{
+    if(wasSuspended.current && !suspended) previewButton.current?.focus();
+    wasSuspended.current=!!suspended;
+  },[suspended]);
   const done = tasks.filter((t) => t.done).length;
   const review = tasks.filter((t) => t.warning).length;
   const recorded = tasks.filter(t => t.record).length;
@@ -54,6 +65,7 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
     returnTo.current = undefined;
   }, [editing]);
   const current = tasks.find(task => task.id === editing);
+  if(suspended) return null;
   if (current && onRecord) return <RecordEditor key={current.id} task={current} onClose={() => setEditing(undefined)}
     onSave={record => { onRecord(current.id, record); setEditing(undefined); }} />;
 
@@ -89,7 +101,10 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
             </button>)}
           </div>
           {active && <p role="status">{active.label} · 当前显示 {visible.length} 项　
-            {active.card && items.some(it=>it.id===active.card) && <button className="btn btn-sm" onClick={()=>onLocate(active.card!)}>定位来源卡片</button>}
+            {active.missing>0 && recheck && (reason?<span>{reason} </span>:target?.item &&
+              <button type="button" className="btn btn-sm btn-primary" ref={previewButton} data-testid="review-preview"
+                onClick={()=>recheck(target.item.id,active.key)}>预览重新分析</button>)}
+            {target?.item && active.card && <button className="btn btn-sm" onClick={()=>onLocate(active.card!)}>定位来源卡片</button>}
             <button className="btn btn-sm" onClick={()=>setSourceKey('')}>全部来源</button></p>}
         </section>}
         {!visible.length && <p role="status">没有符合条件的核查任务　<button className="btn btn-sm"

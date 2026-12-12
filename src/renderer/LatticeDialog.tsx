@@ -1,3 +1,4 @@
+import {reviewSourceKey} from '../core/pin-comparison';
 import {sourceLocation} from '../core/source-position';
 import {TemplatePicker,EvidencePanel} from './DocumentTools';
 import {FindingReviewPanel,type ReviewProps} from './FindingReviewPanel';
@@ -31,6 +32,7 @@ function materialKey(m: Preview['materials'][number]) {
 export function LatticeDialog({
   projectId,
   fileForCard,
+  reviewKey,
   batchMode,
   preserveLayout: initiallyManual,
   history,
@@ -44,6 +46,7 @@ export function LatticeDialog({
 }: {
   projectId: number;
   fileForCard?: Parameters<typeof localFileLabels>[1];
+  reviewKey?:string;
   batchMode?: 'ordinary' | 'grid';
   preserveLayout?: boolean;
   history?: { impacts?:ReturnType<typeof import('../core/lattice-impact').sourceImpacts>; report: Report; citation?: import('../core/lattice-evidence').FindingQuote; fromList?: boolean; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
@@ -142,7 +145,8 @@ export function LatticeDialog({
     setQuery(q.trim());
     setGrant(false);
     setChoices((prior) => new Map([...prior].filter(([, enabled]) => !enabled)));
-    setSelected(next.materials.filter((m) => (!batchMode || m.layer === '选中' || m.layer === '问题') &&
+    setSelected(next.materials.filter((m) => (!reviewKey || m.layer==='问题' ||
+      (m.layer==='选中' && reviewSourceKey(m)===reviewKey && !m.sensitive)) && (!batchMode || m.layer === '选中' || m.layer === '问题') &&
       usableMaterial(m) && (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
     setSourceReturn(undefined);
     setIssueReturn(undefined);
@@ -299,6 +303,8 @@ export function LatticeDialog({
     query && !sources.some(s => s.layer === '问题') ? '问题' : undefined;
   const missing = p?.materials.find(m => m.layer === needed && usableMaterial(m));
   const blocker = !p ? undefined :
+    reviewKey && !p.materials.some(m=>m.layer==='选中' && m.card===ids[0] && reviewSourceKey(m)===reviewKey)
+      ? { label:'原资料已变化或不可用，请返回核查总览' } :
     pendingFiles.length ? { label:'正文状态有变化，更新资料', go:updatePreview } :
     !p.ready ? { label: '请在设置中配置 AI' } :
     changed ? { label: '问题已修改，前往更新', go: () => updateButton.current?.focus() } :
@@ -438,7 +444,7 @@ export function LatticeDialog({
               {blocker.go ? <button className="lg-link" onClick={blocker.go}>{blocker.label} →</button> : blocker.label}
             </div>}
             <button className="btn" onClick={onClose}>
-              {busy ? '关闭窗口' : report ? '关闭报告' : '取消'}
+              {busy ? '关闭窗口' : reviewKey ? '返回核查总览' : report ? '关闭报告' : '取消'}
             </button>
             {report ? (
               <>
@@ -757,6 +763,11 @@ export function LatticeDialog({
       ) : (
         p && (
           <fieldset disabled={busy}>
+            {reviewKey && <div className="lg-summary" data-testid="review-scope">
+              <strong>重新分析 · 核查来源</strong>
+              <p>仅预选当前来源的普通片段。敏感片段和关联资料需另行勾选。开始分析前不会调用模型。</p>
+              <p>将结果加入看板后，可在核查总览对照快照。历史判断保留。</p>
+            </div>}
             {batchMode && <div className="lg-summary" role="status" data-testid="batch-scope">
               <strong>本批新增 {ids.length} 个文件</strong>
               {p.materials.some(m => m.layer === '选中' && !usableMaterial(m)) &&
