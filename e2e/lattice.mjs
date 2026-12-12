@@ -263,7 +263,15 @@ try {
   await firstFile.check();
   await page.getByRole('button', { name: /普通分析/ }).click();
   await page.getByRole('button', { name: '开始普通分析' }).click();
+  const verdict = page.getByTestId('analysis-coverage');
+  await verdict.getByText('待复核', { exact: true }).waitFor();
+  assert.match(await verdict.innerText(), /撤回对象待核对/);
   for (const [i, quote] of ['正式修订报价90元', '撤回通知取消该报价'].entries()) {
+    const trace = verdict.getByRole('button', { name: i ? '查看撤回记录' : '查看报价记录' });
+    await trace.click();
+    assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), quote);
+    await page.getByRole('button', { name:'返回引用处' }).click();
+    assert(await trace.evaluate(el => document.activeElement === el));
     await page.locator('.am-list button').nth(i).click();
     await page.getByRole('button', { name:'定位引文', exact:true }).click();
     assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), quote);

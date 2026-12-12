@@ -214,7 +214,7 @@ export function arrange(board: Snap): Snap {
 }
 
 export function reportText(report: Report) {
-  const reviewed = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode);
+  const reviewed = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources);
   return [
     report.question || '思维格栅',
     reviewed.coverage.line,
@@ -328,7 +328,7 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
       latticeSnapshot: encodeSnapshot(report),
       perspective: report.mode === 'ordinary' ? '普通分析' : '思维格栅',
       points: [...new Set(report.rows.map((r) => r.judgment).filter(usableJudgment))],
-      blindspot: reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode).disagreement,
+      blindspot: reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources).disagreement,
       actionHint: report.rows.map((r) => r.check).join('；'),
       updatedAt: Date.now(),
     },

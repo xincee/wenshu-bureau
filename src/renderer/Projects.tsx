@@ -2309,8 +2309,10 @@ function BoardItemView({
     if (!snapshot) return null;
     const report = readSnapshot(snapshot);
     // Keep manually edited text visible, even when the original snapshot remains.
-    if (!report || it.text !== reportText(report)) return null;
-    const review = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode);
+    // Earlier generated cards did not run withdrawal checks when rendering their text.
+    if (!report || (it.text !== reportText(report) &&
+        (!report.sources.some(s => s.compareAt) || it.text !== reportText({ ...report, sources: [] })))) return null;
+    const review = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources);
     return { report, review };
   }, [snapshot, it.text]);
   const derivedKind = it.meta?.derivedKind;

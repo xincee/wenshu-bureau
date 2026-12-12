@@ -223,6 +223,7 @@ it('compares two non-overlapping windows in one file and withholds one-sided sum
       })) });
     });
     expect(report!.consistencyWarnings?.join()).not.toContain('两处对照');
+    expect(report!.consistencyWarnings?.join()).toContain('撤回对象');
     const saved = addReport(getBoard(store, id), report!, () => 'link');
     expect(saved.edges).toHaveLength(1);
     const link = analysisLink(saved.edges[0], saved.items.at(-1))!;

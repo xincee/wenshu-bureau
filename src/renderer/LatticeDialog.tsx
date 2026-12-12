@@ -92,7 +92,7 @@ export function LatticeDialog({
     if (!history) void handle(() => refresh(''));
   }, []);
   const p = preview;
-  const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode), [report]);
+  const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources), [report]);
   const usage = useMemo(() => report?.sources.map(source =>
     source.layer === '问题' ? '' : sourceUsage(report, source).label), [report]);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
@@ -321,10 +321,18 @@ export function LatticeDialog({
                 <p className="lg-lead">{review.summary}</p>
                 {review.accepted
                   ? <div className="lg-dissent"><strong>{ordinary ? '待确认' : '分歧与盲区'}</strong><p>{review.disagreement}</p></div>
-                  : <ul>{review.issues.map(({ note, indices }, index) => (
+                  : <ul>{review.issues.map(({ note, indices }, index) => {
+                    const withdrawal = review.withdrawals.find(w => w.note === note);
+                    return (
                     <li key={index}>
                       {note}
                       <div className="lg-review-links">
+                        {withdrawal?.spans.map((span, i) => (
+                          <button type="button" key={'withdrawal-' + i} className="lg-link"
+                            onClick={e => jump(withdrawal.ref, e.currentTarget, span)}>
+                            {i ? '查看撤回记录' : '查看报价记录'}
+                          </button>
+                        ))}
                         {!ordinary && indices.map((i) => {
                           const row = report.rows[i];
                           const name = report.models.find((model) => model.id === row.model)?.name;
@@ -340,7 +348,7 @@ export function LatticeDialog({
                         })}
                       </div>
                     </li>
-                  ))}</ul>}
+                  ); })}</ul>}
                 <footer>{review.coverage.line}</footer>
               </section>
             )}

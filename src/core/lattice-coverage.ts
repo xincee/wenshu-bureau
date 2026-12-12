@@ -1,5 +1,6 @@
+import { withdrawalIssues } from './lattice-withdrawal';
 import { consistencyIssues } from './lattice-consistency';
-import type { Finding, Lens } from './lattice';
+import type { Finding, Lens, Material } from './lattice';
 
 // Preserve internal punctuation, numerical signs and word boundaries.
 function judgmentKey(text: string) {
@@ -61,18 +62,19 @@ export function analysisCoverage(models: Lens[], rows: Finding[]) {
 }
 
 export function reviewedSummary(models: Lens[], rows: Finding[], summary: string, disagreement: string,
-  savedWarnings: string[] = [], mode?: string) {
+  savedWarnings: string[] = [], mode?: string, sources: Material[] = []) {
   const coverage = analysisCoverage(models, rows);
   if (mode === 'ordinary') {
     coverage.complete = coverage.supported > 0 && !coverage.notes.length;
     coverage.line = '重要信息 ' + rows.length + ' 条 · 有匹配引文 ' + coverage.supported + ' 条';
   }
-  const conflicts = consistencyIssues(rows, summary, savedWarnings);
+  const withdrawals = withdrawalIssues(sources);
+  const conflicts = consistencyIssues(rows, summary, [...savedWarnings, ...withdrawals.map(w => w.note)]);
   const warnings = conflicts.map((item) => item.note);
   const accepted = coverage.complete && !warnings.length;
-  const reason = mode === 'ordinary' ? '摘要或引文需核对' : coverage.complete ? '综合判断与逐项判断不一致' : '分析覆盖不完整';
+  const reason = withdrawals.length ? '撤回对象需核对' : mode === 'ordinary' ? '摘要或引文需核对' : coverage.complete ? '综合判断与逐项判断不一致' : '分析覆盖不完整';
   return {
-    coverage, warnings, accepted, issues: [...coverage.issues, ...conflicts],
+    coverage, warnings, withdrawals, accepted, issues: [...coverage.issues, ...conflicts],
     summary: accepted ? summary : reason + '，暂不采纳综合判断。请逐项核对下方结果。',
     disagreement: accepted ? disagreement : [...coverage.notes, ...warnings].join('；') || '有效视角不足两个',
   };

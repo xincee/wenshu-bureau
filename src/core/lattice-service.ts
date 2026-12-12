@@ -478,7 +478,7 @@ export async function runLattice(
   const { coverage, summary, disagreement, warnings } = reviewedSummary(models, rows,
     str(raw?.summary, 400) === '综合判断' ? '暂无综合判断' : str(raw?.summary, 400) || '暂无综合判断',
     str(raw?.disagreement, 400) || '仍需核对原始资料',
-    checks, run.mode);
+    checks, run.mode, sources);
   if (!ordinary && coverage.distinct < 2)
     throw Error('不同的有效判断不足两个，未生成交叉结论。' + coverage.notes.join('；'));
   if (!pre.local && run.grant) store.setKv(grantKey(id), sig([c.baseUrl, c.model, getProject(store, id)!.createdAt]));
