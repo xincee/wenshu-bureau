@@ -684,8 +684,20 @@ it('按来源版本定位历史判断，区分失联、反向证据与旧报告'
   expect(sourceImpacts(report,board)).toEqual([]);
   board.items.find(i=>i.id==='c28')!.text='日期待定';
   expect(sourceImpacts(report,board)).toEqual([{ref:'S1',reason:'来源卡或文件已变化',
-    rows:[{index:0,judgment:'交付延期',direction:'反向引文',tags:['交期与期限','反向证据']}]}]);
+    comparison:expect.any(Object),rows:[{index:0,quotes:['检测报告推迟'],judgment:'交付延期',direction:'反向引文',tags:['交期与期限','反向证据']}]}]);
   expect(sourceImpacts({...report,sourceVersions:undefined},board)[0].reason).toBe('缺少单项版本');
   expect(sourceImpacts(report,{...board,items:[]})[0].reason).toBe('来源卡已移除');
   expect(readSnapshot(JSON.stringify({schema:1,report:{...report,sourceVersions:[]}}))).toBeNull();
+});
+
+it('按便签正文比对引文，不推断重复、节选或脱敏内容',async()=>{
+  const {noteQuoteStatus} = await import('../src/core/lattice-impact');
+  const quote='交付日期为周五';
+  const old='[便签]\n'+quote;
+  expect(noteQuoteStatus(old,quote+'，待确认',quote)).toBe('原位置仍有引文');
+  expect(noteQuoteStatus(old,'现有'+quote,quote)).toBe('引文位置已变');
+  expect(noteQuoteStatus(old,quote+quote,quote)).toBe('当前有多处相同引文');
+  expect(noteQuoteStatus(old+quote,quote,quote)).toMatch(/历史位置/);
+  expect(noteQuoteStatus(old,'周六交货',quote)).toBe('当前未找到原句');
+  expect(noteQuoteStatus('[便签]\n联系[邮箱]','联系张三','联系[邮箱]')).toBe('原文需人工核对');
 });

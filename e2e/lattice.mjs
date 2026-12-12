@@ -1302,7 +1302,7 @@ try {
   await page.getByTestId('board-undo').click();
   assert.equal(await filterAll.getAttribute('aria-pressed'), 'true');
   const beforeUpdate = core.getBoard(db, id);
-  core.saveBoard(db, id, { items: beforeUpdate.items.map(it => it.id === 'n0' ? { ...it, text: '报价待更新' } : it), edges: beforeUpdate.edges });
+  core.saveBoard(db, id, { items: beforeUpdate.items.map(it => it.id === 'n0' ? { ...it, text: '更新后甲报价120元，甲库存80件，甲库存80件。' } : it), edges: beforeUpdate.edges });
   await page.reload();
   await metricCard.getByTestId('card-recompute-stale').waitFor();
   assert.equal(await mini.count(), 0);
@@ -1310,7 +1310,10 @@ try {
   const impactCalls = calls;
   const impact = page.getByTestId('source-impact');
   await page.getByTestId('lattice-history').click();
-  await impact.locator('summary').click({timeout:4000});
+  await impact.locator('summary:focus').waitFor({timeout:4000});
+  assert.equal(await impact.locator('.lg-quote-status').count(),0);
+  await impact.getByRole('button',{name:/允许本次在本机比对 S1/}).click();
+  assert.deepEqual(await impact.locator('.lg-quote-status').allTextContents(),['引文位置已变','当前未找到原句','当前有多处相同引文','当前未找到原句']);
   assert.match(await impact.innerText(),/4 条相关判断 · 3 条重点关注/);
   assert.match(await impact.innerText(),/甲预算15万元/);
   assert.doesNotMatch(await impact.innerText(),/乙预算20万元|丙报价90元/);
@@ -1322,7 +1325,7 @@ try {
   await page.keyboard.press('Escape');
   await page.reload();
   await page.getByTestId('lattice-history').click();
-  await impact.locator('summary').click();
+  assert.equal(await impact.locator('.lg-quote-status').count(),0);
   assert(!await impact.getByLabel('预算与费用').isChecked());
   await impact.getByLabel('预算与费用').check();
   await page.keyboard.press('Escape');

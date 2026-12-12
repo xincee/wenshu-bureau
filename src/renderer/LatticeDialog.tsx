@@ -170,7 +170,8 @@ export function LatticeDialog({
     if (!report) return;
     const body = title.current?.closest('.modal-body');
     if (body) body.scrollTop = 0;
-    title.current?.focus({ preventScroll: true });
+    const review = history?.stale && !history.ref && body?.querySelector<HTMLElement>('.lg-impact > summary');
+    (review || title.current)?.focus({ preventScroll: true });
     if (history?.date && body) {
       const target = Array.from(body.querySelectorAll<HTMLButtonElement>('[data-date-key]'))
         .find(el => el.dataset.dateKey === history.date);
@@ -465,7 +466,7 @@ export function LatticeDialog({
               {history.warnings?.map((message, i) => <span key={i}><br />{message}</span>)}
             </p>
           )}
-          {history?.stale && history.impacts && <ImpactList key={projectId} items={history.impacts} projectId={projectId} jump={jump} />}
+          {history?.stale && history.impacts && <ImpactList expanded={!history.ref} key={projectId} items={history.impacts} projectId={projectId} jump={jump} />}
           <div className="lg-summary">
             <h3 ref={title} tabIndex={-1}>{report.question}</h3>
             {review && (

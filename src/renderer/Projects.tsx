@@ -2858,7 +2858,7 @@ function BoardItemView({
           <span className="spacer" />
           {snapshot && <button type="button" className="pb-history" onMouseDown={stop} onDoubleClick={stop}
             onClick={e => { e.stopPropagation(); onHistory(); }} data-testid="lattice-history">
-            {insight?.report.mode === 'ordinary' ? '查看分析记录' : '查看历史矩阵'}
+            {stale ? '复核来源' : insight?.report.mode === 'ordinary' ? '查看分析记录' : '查看历史矩阵'}
           </button>}
           <button
             className="pb-derived-toggle"
