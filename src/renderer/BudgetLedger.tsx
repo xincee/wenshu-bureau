@@ -1,3 +1,4 @@
+import {LineRulesEditor} from './LineRulesEditor';
 import type {Omission} from '../core/budget-conflicts';
 import {ledgerVersions} from '../core/ledger-version';
 import {sha256Hex} from '../core/projects';
@@ -87,6 +88,7 @@ export function BudgetLedger({projectId,sources,jump}:{projectId:number;sources:
       <input aria-label="自定义费用分类" placeholder="自定义费用分类" maxLength={24} value={name} onChange={e=>setName(e.target.value)}/>
       <button type="button" className="lg-link" disabled={!valid || custom.length>=64} onClick={()=>{if(editable)setMessage('有未保存的修改');setCustom([...custom,name.trim()]);setName('');}}>添加分类</button>
     </div>
+    <LineRulesEditor projectId={projectId} ledger={ledger}/>
     {ledger.map(({project,lines,breakdown,total,pending})=><section className="lg-conflict-group" key={project}>
       <strong role="status">{project} · 已计入 {total} 元{pending>0 && ' · 待确认 '+pending+' 项'}</strong>
       {pending>0 && <p>仍有未确认的明细，上限仅对比已计入部分。</p>}

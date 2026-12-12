@@ -1,0 +1,21 @@
+import {expect,it} from 'vitest';
+import {Store} from '../src/core/store';
+import {WASM} from './helpers';
+import {createProject,deleteProject} from '../src/core/projects';
+import {lineRules,lineStatus} from '../src/core/line-rules';
+it('明细例外覆盖项目与全局规则，拒绝过期预览和归档写入',async()=>{
+  const db=await Store.open(null,WASM);
+  const a=createProject(db,'甲').id,b=createProject(db,'乙').id;
+  const key='a'.repeat(64);
+  const write={revision:lineRules(db,a).revision,rules:{global:'10',project:'20',items:{[key]:'0'}}};
+  const result=lineRules(db,a,write);
+  expect(lineStatus(result.rules,key,'0.01').label).toContain('超出 0.01元');
+  expect(lineStatus(result.rules,'b','15').over).toBe(false);
+  expect(lineStatus(lineRules(db,b).rules,key,'15').over).toBe(true);
+  expect(()=>lineRules(db,b,write)).toThrow();
+  expect(()=>lineRules(db,a,{...result,rules:{...result.rules,global:'-1'}})).toThrow();
+  db.run("UPDATE projects SET status='archived' WHERE id=?",[a]);
+  expect(()=>lineRules(db,a,result)).toThrow();
+  deleteProject(db,a);
+  expect(db.getKv('ledger.rules.'+a)).toBeUndefined();
+});

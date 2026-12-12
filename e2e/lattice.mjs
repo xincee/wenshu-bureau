@@ -20,7 +20,7 @@ try {
       ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
     });
   await bundle(
-    `export {ledgerSettings} from './src/core/ledger-settings';export {projectReviewFocus} from './src/core/review-focus';export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    `export {lineRules} from './src/core/line-rules';export {ledgerSettings} from './src/core/ledger-settings';export {projectReviewFocus} from './src/core/review-focus';export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
     'node',
     'service.cjs',
   );
@@ -118,6 +118,7 @@ try {
         const f = db.getFile(args[1]);
         return {state:'ok',info:core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)};
       }
+      case 'lineRules': return core.lineRules(db,...args);
       case 'ledgerSettings': return core.ledgerSettings(db,...args);
       case 'projectReviewFocus': return core.projectReviewFocus(db,...args);
       case 'projectScheduleDecision': return core.scheduleDecision(db,args[0],args[1],()=>true,args[2]);
@@ -757,7 +758,7 @@ try {
       assert.equal(await budgetShortcut.count(),0);
     }
     const ledger98=page.getByTestId('budget-ledger');
-    await ledger98.locator('summary').click();
+    await ledger98.locator(':scope > summary').click();
     await ledger98.getByLabel('甲采购计入方式').waitFor({timeout:3000});
     if (!ordinaryMode) {
       assert.equal(await ledger98.getByLabel('分类模板').inputValue(),'跨境电商');
@@ -774,6 +775,20 @@ try {
     await ledger98.getByLabel('打样计入方式').selectOption('');
     await ledger98.getByLabel('甲采购计入方式').selectOption('S2');
     assert.match(await ledger98.innerText(),/已计入 162500.25 元/);
+    const rule103=ledger98.getByTestId('line-rules');
+    await rule103.locator('summary').click({timeout:4000});
+    if (ordinaryMode) {
+      await rule103.getByLabel('项目规则').fill('160000');
+      await rule103.getByText('预览规则影响').click();
+      assert.match(await rule103.innerText(),/调整后.*超出 2500.25元/);
+      await rule103.getByLabel(/甲采购 单项例外/).fill('170000');
+      assert.equal(await rule103.getByText('确认保存明细上限').count(),0);
+      await rule103.getByText('预览规则影响').click();
+      await rule103.getByText('确认保存明细上限').click();
+      await rule103.getByText('已保存明细上限').waitFor({timeout:4000});
+    }
+    assert.match(await rule103.innerText(),/单项例外 170000 元 · 上限内/);
+    await rule103.locator('summary').click();
     await ledger98.getByLabel('分类模板').selectOption('跨境电商');
     if (ordinaryMode) {
       await ledger98.getByLabel('自定义费用分类').fill('核心物料');
@@ -794,7 +809,7 @@ try {
     await ledger98.getByRole('button',{name:/明细来源 S1 甲采购预算/}).click();
     assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲采购预算15万元');
     await page.getByRole('button',{name:'返回引用处'}).click();
-    await ledger98.locator('summary').click();
+    await ledger98.locator(':scope > summary').click();
     const budgetOrigin=budgets90.getByRole('button',{name:/预算来源 S2/});
     await budgetOrigin.click();
     assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲采购预算162500.25元');

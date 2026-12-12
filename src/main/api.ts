@@ -1,6 +1,7 @@
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
+import {lineRules} from '../core/line-rules';
 import {ledgerSettings} from '../core/ledger-settings';
 import {projectReviewFocus} from '../core/review-focus';
 import {scheduleDecision,type DecisionScope,type DecisionWrite} from '../core/schedule-decision';
@@ -2323,6 +2324,9 @@ export class Api {
     return {group,source,indexed};
   }
 
+  lineRules(id:number,write?:import('../core/line-rules').RuleUpdate) {
+    return lineRules(this.store,id,write);
+  }
   ledgerSettings(id:number,write?:import('../core/ledger-settings').LedgerSettings) {
     return ledgerSettings(this.store,id,write);
   }
