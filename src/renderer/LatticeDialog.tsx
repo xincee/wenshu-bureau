@@ -1,3 +1,4 @@
+import { indexPassages } from '../core/lattice-passages';
 import { reviewedSummary } from '../core/lattice-coverage';
 import { matchLenses, selectLenses } from '../core/lattice-match';
 import { EvidenceGrid } from './EvidenceGrid';
@@ -54,6 +55,7 @@ export function LatticeDialog({
   const [preserveLayout, setPreserveLayout] = useState(!!initiallyManual);
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<string[]>([]);
+  const [indexed, setIndexed] = useState(false);
   const [choices, setChoices] = useState(new Map<string, boolean>());
   const [question, setQuestion] = useState('');
   const [query, setQuery] = useState('');
@@ -97,6 +99,7 @@ export function LatticeDialog({
   const p = preview;
   const review = report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
+  const passages = useMemo(() => indexPassages(sources), [sources]);
   const matches = useMemo(() => matchLenses(p?.models ?? [], sources), [p, sources]);
   const materialSize = sources.map((s) => s.text).join('\n').length;
   const selection = selectLenses(p?.models ?? [], matches, !!p?.local, (p?.budget ?? 0) - materialSize, choices);
@@ -164,6 +167,7 @@ export function LatticeDialog({
         question: query,
         hash: p.hash,
         include: selected,
+        indexed: indexed && !!passages && !extract,
         modelIds: extract ? [] : custom,
         confirmed: [...sources.filter((s) => s.sensitive).map((s) => s.id), ...(renew ? [renew] : custom)],
         renew,
@@ -255,6 +259,7 @@ export function LatticeDialog({
           )}
           <div className="lg-summary">
             <strong>{report.question}</strong>
+            {report.indexed === true && <p>编号引用 · 引文由本次资料还原，仍需核对引用方向和判断。</p>}
             {!history && (
               <div>
                 <label>
@@ -541,6 +546,12 @@ export function LatticeDialog({
                 {p.omitted > 0 ? '未纳入 ' + p.omitted + ' 张卡片（无效或超出关联上限）' : ''}
               </div>
             </div>
+            <label>
+              <input type="checkbox" data-testid="indexed-citations" disabled={!passages}
+                checked={indexed && !!passages} onChange={(e) => setIndexed(e.target.checked)} />
+              编号引用（试用） · {passages ? '由模型选择原句编号，本地还原引文，共 ' + passages.length + ' 句' :
+                '当前片段不适合分句，将使用逐字引用'}
+            </label>
             {matches.length > 0 && (
               <section className="lg-matches" data-testid="lens-matches">
                 <h4>专业模型推荐</h4>

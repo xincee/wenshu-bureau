@@ -31,8 +31,9 @@ function invoke(command, args, input) {
 }
 try {
   const exe = path.join(dir, 'local');
+  const indexed = process.argv.includes('--indexed');
   const replay = process.argv.includes('--replay')
-    ? JSON.parse(readFileSync('test/fixtures/lattice-local.json', 'utf8')) : null;
+    ? JSON.parse(readFileSync(indexed ? 'test/fixtures/lattice-indexed.json' : 'test/fixtures/lattice-local.json', 'utf8')) : null;
   if (!replay && process.platform !== 'darwin') throw Error('本评估需要 macOS 本机 Foundation Models');
   if (!replay) invoke('swiftc', ['-parse-as-library', 'scripts/lattice-local.swift', '-o', exe]);
   const bundle = path.join(dir, 'core.cjs');
@@ -56,15 +57,16 @@ try {
       core.saveBoard(store, id, { items, edges: [] });
       const selection = { ids: items.map((it) => it.id), question: sample.question };
       const pre = core.previewLattice(store, null, id, selection, cfg);
-      const run = { ...selection, hash: pre.hash, include: pre.materials.map((m) => m.id), grant: false, confirmed: [] };
-      const { models, sources } = core.latticeRequest(pre, run);
+      const run = { indexed, ...selection, hash: pre.hash, include: pre.materials.map((m) => m.id), grant: false, confirmed: [] };
+      const { models, sources, passages } = core.latticeRequest(pre, run);
+      result.indexed = !!passages;
       result.stage = 'inference';
       const { report } = await core.runLattice(store, null, id, run, cfg, async (messages) => {
         const reply = replay ? JSON.stringify(replay[sample.id]) : invoke(exe, [], JSON.stringify(messages));
         result.stage = 'structure';
         const raw = core.parseJsonReply(reply);
         result.raw = raw;
-        const rows = core.verifyRows(raw?.rows, models, sources);
+        const rows = core.verifyRows(raw?.rows, models, sources, passages);
         result.coverage = core.analysisCoverage(models, rows);
         result.evidence = rows.map((r) => r.evidence);
         result.support = rows.map((r) => r.citations.map((c) => c.ref));

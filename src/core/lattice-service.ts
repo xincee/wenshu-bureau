@@ -1,3 +1,4 @@
+import { indexPassages, resolvePassage, type Passage } from './lattice-passages';
 import { reviewedSummary, usableJudgment } from './lattice-coverage';
 import { lensCost } from './lattice-match';
 import { entriesForReview, getEntry, type KbEntry } from './knowledge';
@@ -256,25 +257,26 @@ export function latticeRequest(pre: Preview, run: Run) {
   if (!pre.local && custom.some((m) => !run.confirmed.includes(m.id))) throw Error('请单独确认自定义模型');
   const rules = active.map(({ id, name, method, limit }) => ({ id, name, method, limit }));
   const question = sources.find((s) => s.layer === '问题')?.text;
-  const data = sources.filter((s) => s.layer !== '问题').map((s) => ({ id: s.id, text: s.text }));
+  const passages = run.indexed && !run.extract ? indexPassages(sources) : null;
+  const data = passages?.map(({ id, quote }) => ({ id, text: quote })) ?? sources.filter((s) => s.layer !== '问题').map((s) => ({ id: s.id, text: s.text }));
   if (text.length + (target?.name.length ?? 0) + custom.reduce((n, m) => n + lensCost(m), 0) > pre.budget)
     throw Error('资料超过 AI 字数预算，请减少勾选或调整设置');
   const task = run.extract
     ? '从材料提炼一个可复用的思维模型。给出定义和操作方法、适用限制、逐字引文及来源编号。无依据返回 {}。比较其他资料，列出能补充或反驳该方法的不同来源原文。没有则 checks 为空数组。格式 {"name":"","method":"","limit":"","ref":"S1","quote":"","checks":[{"ref":"S2","quote":"","stance":"补充或反例"}]}'
     : '针对 question，按指定视角各写一条不同判断。先区分已知事实与推测。计划不代表执行，缺少证据不能证明相反结论，同日不证明因果。' +
       '逐条比较资料，记录冲突时保留双方说法，不能擅自判定哪份有效。' +
-      '每行 ref 只能是 materials 中一个 id，禁止列举多个编号。quote 只复制该条 text 内的一段连续原文，不能合并多份资料。' +
-      '如有反证，counterRef 填一个反向资料编号，counterQuote 填该条逐字原文。没有引用时对应字段填空字符串。' +
+      (passages
+        ? '每个视角独立选择依据，允许不同视角引用同一编号。对每一行先选 ref 再写 judgment。ref 必须是最相关的一条 materials.id，完整保留点号和序号，不得拼接。即使结论不确定，也应引用能体现证据局限的那条资料。counter 必须用文字解释替代可能，counterRef 仅在另一条记录明确反驳时填对应编号，否则留空。禁止编造依据。'
+        : '每行 ref 只能是 materials 中一个 id，禁止列举多个编号。quote 只复制该条 text 内的一段连续原文，不能合并多份资料。' +
+      '如有反证，counterRef 填一个反向资料编号，counterQuote 填该条逐字原文。没有引用时对应字段填空字符串。') +
       '每行 judgment 写具体判断，counter 写反证或替代解释，check 写核查行动。顶层 summary 写综合判断，disagreement 写分歧或盲区。保持 model 字段不变。按此结构返回：' +
       JSON.stringify({
         rows: active.map((m) => ({
           model: m.id,
-          judgment: '',
-          ref: '',
-          quote: '',
+          ...(passages ? { ref: '', judgment: '' } : { judgment: '', ref: '', quote: '' }),
           counter: '',
           counterRef: '',
-          counterQuote: '',
+          ...(passages ? {} : { counterQuote: '' }),
           check: '',
         })),
         summary: '',
@@ -287,10 +289,10 @@ export function latticeRequest(pre: Preview, run: Run) {
     },
     { role: 'user' as const, content: JSON.stringify({ question, materials: data, models: rules, ...(target ? { targetName: target.name } : {}) }) },
   ];
-  return { sources, models: active, messages, target };
+  return { sources, models: active, messages, target, passages };
 }
 
-export function verifyRows(raw: unknown, models: Lens[], sources: Material[]): Finding[] {
+export function verifyRows(raw: unknown, models: Lens[], sources: Material[], passages: Passage[] | null = null): Finding[] {
   if (!Array.isArray(raw)) throw Error('未收到分析矩阵，请重试');
   return models.map((m) => {
     const matches = raw.filter((x) => x?.model === m.id);
@@ -298,12 +300,18 @@ export function verifyRows(raw: unknown, models: Lens[], sources: Material[]): F
     const usable = usableJudgment(judgment);
     const row = usable ? matches[0] : undefined;
     // A local model may echo the input field "text" instead of "quote". Never repair a bad quote.
-    const alternate = row?.quote === undefined && typeof row?.text === 'string' && /^S[0-9]+$/.test(row?.ref);
-    const { citations, invalid } = verifyCitations(row?.ref, alternate ? row.text : row?.quote, sources);
-    const opposing = verifyCitations(row?.counterRef, row?.counterQuote, sources);
+    const alternate = !passages && row?.quote === undefined && typeof row?.text === 'string' && /^S[0-9]+$/.test(row?.ref);
+    const { citations, invalid } = passages
+      ? resolvePassage(row?.ref, row?.quote ?? row?.text, passages, sources)
+      : verifyCitations(row?.ref, alternate ? row.text : row?.quote, sources);
+    const opposing = passages
+      ? resolvePassage(row?.counterRef, row?.counterQuote, passages, sources)
+      : verifyCitations(row?.counterRef, row?.counterQuote, sources);
     const counterCitations = opposing.citations.filter((c) =>
       !citations.some((s) => citationKey(s.quote) === citationKey(c.quote)),
     );
+    const badCounter = passages && (row?.counterRef || row?.counterQuote) &&
+      (opposing.invalid || !counterCitations.length);
     return {
       model: m.id,
       judgment: matches.length > 1 ? '模型重复返回该视角' : usable ? judgment : '模型未返回判断',
@@ -311,7 +319,7 @@ export function verifyRows(raw: unknown, models: Lens[], sources: Material[]): F
       counterCitations,
       counter: str(row?.counter) || '未提供解释',
       check: str(row?.check) || '需人工复核',
-      evidence: !citations.length ? '证据不足' : invalid || alternate ? '部分匹配' : '原文匹配',
+      evidence: !citations.length ? '证据不足' : invalid || alternate || badCounter ? '部分匹配' : '原文匹配',
     };
   });
 }
@@ -326,7 +334,7 @@ export async function runLattice(
 ): Promise<{ report?: Report; draft?: Lens }> {
   const preview = () => previewLattice(store, content, id, run, current());
   const pre = preview();
-  const { sources, models, messages, target } = latticeRequest(pre, run);
+  const { sources, models, messages, target, passages } = latticeRequest(pre, run);
   const raw = parseJsonReply(await send(messages));
   if (preview().hash !== pre.hash) throw Error('分析期间资料或授权发生变化，请重新预览');
   const source = sources.find((s) => s.id === raw?.ref && s.layer !== '问题');
@@ -391,7 +399,7 @@ export async function runLattice(
     store.setKv(catalogKey, JSON.stringify(lib));
     return { draft };
   }
-  const rows = verifyRows(raw?.rows, models, sources);
+  const rows = verifyRows(raw?.rows, models, sources, passages);
   const { coverage, summary, disagreement } = reviewedSummary(models, rows,
     str(raw?.summary, 400) === '综合判断' ? '暂无综合判断' : str(raw?.summary, 400) || '暂无综合判断',
     str(raw?.disagreement, 400) || '仍需核对原始资料');
@@ -404,6 +412,7 @@ export async function runLattice(
   );
   return {
     report: {
+      indexed: !!passages,
       sources,
       sourceHash,
       models,

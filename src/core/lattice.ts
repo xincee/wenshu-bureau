@@ -77,6 +77,7 @@ export interface Run extends Selection {
   confirmed: string[];
   grant: boolean;
   extract?: boolean;
+  indexed?: boolean;
   renew?: string;
 }
 export interface Finding {
@@ -89,6 +90,7 @@ export interface Finding {
   evidence: '原文匹配' | '部分匹配' | '证据不足';
 }
 export interface Report {
+  indexed?: boolean;
   rows: Finding[];
   sources: Material[];
   models: Lens[];

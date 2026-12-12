@@ -374,3 +374,21 @@ it('keeps the selected question separate from evidence without renumbering or le
   expect(omitted.question).toBeUndefined();
   expect(JSON.stringify(omitted)).not.toContain('6500');
 });
+it('indexes only included evidence and persists locally restored quotes in history', async () => {
+  const { store, id, run } = await setup();
+  const input = { ...run, indexed: true };
+  const request = latticeRequest(previewLattice(store, null, id, input, cfg), input);
+  expect(request.passages?.map((p) => p.id)).toEqual(['S1.1']);
+  expect(JSON.stringify(request.messages)).not.toContain('6500');
+  const { report } = await runLattice(store, null, id, input, cfg, async () => JSON.stringify({
+    rows: request.models.map((m) => ({ model: m.id, judgment: m.method, ref: 'S1.1' })),
+  }));
+  const snapshot = addReport(getBoard(store, id), report!, () => 'link').items.at(-1)!.meta!.latticeSnapshot!;
+  const restored = readSnapshot(snapshot)!;
+  expect(restored.indexed).toBe(true);
+  expect(restored.rows[0].citations).toEqual([{ ref: 'S1', quote: '检测报告推迟至12月22日' }]);
+  expect(snapshot).not.toContain('6500');
+  expect(latticeRequest(previewLattice(store, null, id, input, cfg), {
+    ...input, extract: true, hash: previewLattice(store, null, id, input, cfg).hash,
+  }).passages).toBeNull();
+});

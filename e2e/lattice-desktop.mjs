@@ -37,6 +37,9 @@ const server = createServer(async (req, res) => {
       { model: 'premortem', check: '确认客户可接受的排期', judgment: '需提前核实风险', ref: 'S2', quote: '上线前需要报告' },
     ],
   };
+  if (cases.length === 4) {
+    answer.rows[0] = { model: 'dependency', judgment: '签收记录需要核对', ref: 'S1.1' };
+  }
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: JSON.stringify(answer) } }] }));
 });
@@ -246,6 +249,9 @@ try {
   await ui.keyboard.press('Escape');
   await ui.getByTestId('lattice-open').click();
   await ui.waitForFunction(() => document.querySelector('[data-testid="lens-matches"] input')?.checked);
+  const indexed = ui.getByTestId('indexed-citations');
+  assert(!(await indexed.isChecked()));
+  await indexed.check();
   await ui.getByTestId('lattice-run').click();
   await ui.getByTestId('lattice-report').waitFor();
   await ui.locator('.lg-scroll tbody th').filter({ hasText: '交付核实法' }).waitFor();
@@ -253,6 +259,8 @@ try {
   assert.match(coverage, /未返回有效判断 · 交付核实法/);
   assert.match(coverage, /暂不采纳综合判断/);
   assert.equal(cases.length, 4);
+  assert(JSON.stringify(cases[3]).includes('S1.1'));
+  assert.match(await ui.locator('.lg-scroll tbody tr').first().innerText(), /核对报告签收记录，修订版/);
   assert(JSON.stringify(cases[3]).includes('按签收记录检查交期'));
   assert.deepEqual(errors, []);
   console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');

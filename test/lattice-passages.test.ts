@@ -1,0 +1,42 @@
+import { expect, it } from 'vitest';
+import { indexPassages, resolvePassage } from '../src/core/lattice-passages';
+import { lenses, type Material } from '../src/core/lattice';
+import { verifyRows } from '../src/core/lattice-service';
+
+const sources: Material[] = [
+  { id: 'S1', layer: '问题', text: '是否已经批准？', sensitive: false },
+  { id: 'S3', layer: '选中', text: '[便签]\n报价为16,500.25元。若报告未到，\n不得提前开售。', sensitive: false },
+  { id: 'S4', layer: '关联', text: '已经批准提前开售。', sensitive: false },
+];
+const passages = indexPassages(sources)!;
+it('preserves original source IDs, decimals, line breaks, conditions and negations', () => {
+  expect(passages).toEqual([
+    { id: 'S3.1', ref: 'S3', quote: '报价为16,500.25元。' },
+    { id: 'S3.2', ref: 'S3', quote: '若报告未到，\n不得提前开售。' },
+    { id: 'S4.1', ref: 'S4', quote: '已经批准提前开售。' },
+  ]);
+});
+it('rejects unselected, malformed, question and out-of-range IDs as well as contradictory quotes', () => {
+  for (const ref of ['S1.1', 'S2.1', 'S3.0', 'S3.3', 'S4.2', 'S3', 'S3.1,S2.2', 'S3.1,S3.1', 3, null]) {
+    expect(resolvePassage(ref, undefined, passages, sources).citations).toEqual([]);
+  }
+  expect(resolvePassage('S3.1', passages[2].quote, passages, sources).invalid).toBe(1);
+  expect(resolvePassage('S3.1', '', passages, sources.slice(2)).invalid).toBe(1);
+});
+it('reconstructs both directions and flags an invalid or reused counter ID', () => {
+  const row = { model: lenses[0].id, judgment: '需核实开售条件', ref: 'S3.2', counterRef: 'S4.1' };
+  const verify = (change: object) => verifyRows([{ ...row, ...change }], lenses.slice(0, 1), sources, passages)[0];
+  expect(verify({})).toMatchObject({ citations: [{ ref: 'S3', quote: passages[1].quote }],
+    counterCitations: [{ ref: 'S4', quote: passages[2].quote }], evidence: '原文匹配' });
+  const multi = verify({ ref: 'S3.1, S3.2' });
+  expect(multi.evidence).toBe('部分匹配');
+  expect(multi.citations.map((c) => c.quote)).toEqual(passages.slice(0, 2).map((p) => p.quote));
+  expect(verify({ counterRef: 'S3.2' }).evidence).toBe('部分匹配');
+  expect(verify({ counterRef: 'S8.1' }).evidence).toBe('部分匹配');
+  expect(verify({ ref: 'S9.9' }).evidence).toBe('证据不足');
+});
+it('falls back instead of cutting long or incomplete source text into numbered fragments', () => {
+  expect(indexPassages([{ ...sources[1], truncated: true }])).toBeNull();
+  expect(indexPassages([{ ...sources[1], text: '甲'.repeat(301) }])).toBeNull();
+  expect(indexPassages([{ ...sources[1], text: '资料内容。'.repeat(25) }])).toBeNull();
+});
