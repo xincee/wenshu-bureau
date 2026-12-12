@@ -296,6 +296,8 @@ try {
   assert.equal(await overview.locator('article').count(), 1);
   await overview.getByRole('button', { name: '标记完成' }).click();
   await overview.getByRole('status').waitFor();
+  await overview.getByRole('button', { name: '清除筛选' }).click();
+  assert.equal(await overview.locator('article').count(), 2);
   await overview.getByRole('button', { name: '已完成 2' }).click();
   await overview.getByRole('searchbox').fill('竞争性假设');
   assert.equal(await overview.locator('article').count(), 1);
@@ -317,9 +319,18 @@ try {
   await page.setViewportSize({ width: 1320, height: 860 });
   if (process.env.TRACE_CAPTURE) await overview.screenshot({ path: process.env.TRACE_CAPTURE });
   await overview.getByRole('button', { name: '记录核查' }).click();
+  await page.keyboard.press('Escape');
+  assert(await overview.getByRole('button', { name: '记录核查' }).evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
   await page.getByLabel('核查的说法').fill('报告能否按时收到');
   await page.getByRole('button', { name: '保存记录' }).click();
   assert.match(await overview.getByTestId('check-record').innerText(), /仍无法判断/);
+  const judgment = overview.getByLabel('按人工判断筛选');
+  await judgment.selectOption('支持');
+  await overview.getByRole('status').waitFor();
+  await judgment.selectOption('仍无法判断');
+  assert.match(await overview.locator('.check-state').innerText(), /已完成[\s\S]*仍无法判断/);
+  await judgment.selectOption('');
   await overview.getByRole('button', { name: '重新打开' }).click();
   await overview.getByRole('button', { name: '全部 2' }).click();
   await overview.getByRole('button', { name: '定位分析卡' }).click();

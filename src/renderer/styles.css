@@ -1116,7 +1116,11 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .check-overview article {border-top:1px solid var(--line);padding:14px 0;gap:14px}
 .check-overview article > div:first-child {flex:1 1 260px;overflow-wrap:anywhere}
 .check-overview article strong {display:block;margin:5px 0;white-space:pre-wrap}
-.check-overview article span {color:var(--warn)}
+.check-state {display:flex; gap:6px 16px; flex-wrap:wrap; font-size:13px; line-height:1.7}
+.check-state em {font-style:normal; color:var(--warn); font-weight:600}
+.check-overview select {background:var(--bg); color:inherit; border:1px solid var(--line); border-radius:6px; padding:6px; font:inherit}
+.check-overview .check-actions {flex:1 1 100%}
+.check-actions button:focus-visible {outline:2px solid var(--primary); outline-offset:2px}
 .check-overview p {margin:6px 0;font-size:13px}
 
 .lg-matches > div {padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin:8px 0;overflow-wrap:anywhere}

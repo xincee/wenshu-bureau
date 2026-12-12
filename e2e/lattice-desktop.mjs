@@ -332,6 +332,7 @@ try {
   const overview = next.page.getByTestId('check-overview');
   await overview.getByRole('button', { name: '需复查 1' }).click();
   await overview.getByText('来源资料已变化，请复查').waitFor();
+  assert.match(await overview.locator('.check-state').innerText(), /任务 · 已完成[\s\S]*上次人工判断 · 反驳/);
   assert.match(await overview.getByTestId('check-record').innerText(), /PRIVATE_28/);
   await overview.getByRole('button', { name: '追溯依据 · 2 个视角' }).click();
   assert.equal(await overview.locator('.check-finding').count(), 2);

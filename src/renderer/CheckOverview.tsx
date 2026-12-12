@@ -16,15 +16,17 @@ export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onCl
 }) {
   const [editing, setEditing] = useState<string>();
   const [filter, setFilter] = useState('全部');
+  const [judgment, setJudgment] = useState('');
   const [expanded, setExpanded] = useState<string>();
   const [query, setQuery] = useState('');
   const tasks = useMemo(() => projectChecks(items, stale), [items, stale]);
   const done = tasks.filter((t) => t.done).length;
   const review = tasks.filter((t) => t.warning).length;
   const recorded = tasks.filter(t => t.record).length;
-  const counts = { 已记录: recorded, 全部: tasks.length, 待核查: tasks.length - done, 已完成: done, 需复查: review };
+  const counts = { 全部: tasks.length, 待核查: tasks.length - done, 已完成: done, 需复查: review, 已记录: recorded };
   const key = query.trim().toLowerCase();
   const visible = tasks.filter((t) => {
+    if (judgment && (t.record?.outcome ?? '未记录') !== judgment) return false;
     if (filter === '已记录' && !t.record) return false;
     if (filter === '需复查' && !t.warning) return false;
     if (filter === '待核查' && t.done) return false;
@@ -32,15 +34,24 @@ export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onCl
     return [t.text, t.original, t.perspective, t.record?.claim, t.record?.basis, t.record?.outcome].some((s) => s?.toLowerCase().includes(key));
   });
 
+  const returnTo = React.useRef<string | undefined>(undefined);
+  const list = React.useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    if (editing || !returnTo.current) return;
+    const target = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[data-edit-check]') ?? [])
+      .find(button => button.dataset.editCheck === returnTo.current);
+    (target ?? list.current?.querySelector<HTMLInputElement>('input[type=search]'))?.focus();
+    returnTo.current = undefined;
+  }, [editing]);
   const current = tasks.find(task => task.id === editing);
   if (current && onRecord) return <RecordEditor key={current.id} task={current} onClose={() => setEditing(undefined)}
     onSave={record => { onRecord(current.id, record); setEditing(undefined); }} />;
 
   return (
     <Modal title="项目核查总览" onClose={onClose} width={760}>
-      <section className="check-overview" data-testid="check-overview">
+      <section ref={list} className="check-overview" data-testid="check-overview">
         <div className="check-progress">
-          <strong>已完成 {done} / {tasks.length}</strong>
+          <strong>任务进度 · 已完成 {done} / {tasks.length}</strong>
           <progress aria-label="任务完成进度" value={done} max={tasks.length || 1} />
           {!onToggle && <span>只读</span>}
         </div>
@@ -49,29 +60,37 @@ export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onCl
             <button key={label} className="btn btn-sm" aria-pressed={filter === label}
               onClick={() => setFilter(label)}>{label} {count}</button>
           ))}
+          <select aria-label="按人工判断筛选" value={judgment} onChange={e => setJudgment(e.target.value)}>
+            <option value="">全部判断</option>
+            {['未记录', ...CHECK_OUTCOMES].map(value => <option key={value}>{value}</option>)}
+          </select>
           <input className="input" type="search" placeholder="搜索任务、视角或核查记录" aria-label="搜索核查任务"
             value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <p>完成状态只记录核查进度。事实是否成立仍需对照证据判断。</p>
-        {review > 0 && <p>需复查的任务仍保留原完成状态。</p>}
-        {!visible.length && <p role="status">没有符合条件的核查任务</p>}
+        {!visible.length && <p role="status">没有符合条件的核查任务　<button className="btn btn-sm"
+          onClick={() => { setFilter('全部'); setQuery(''); setJudgment(''); }}>清除筛选</button></p>}
         {visible.map((t) => (
           <article key={t.id}>
             <div>
-              <small>{t.done ? '已完成' : '待核查'} · {t.perspective}</small>
+              <small>{t.perspective}</small>
               <strong>{t.text || '未命名任务'}</strong>
               {t.original && t.original !== t.text && <p>原始建议 · {t.original}</p>}
-              {t.warning && <span>{t.warning}，请复查</span>}
+              <div className="check-state">
+                <span>任务 · {t.done ? '已完成' : '待核查'}</span>
+                <b>{t.warning ? '上次人工判断' : '人工判断'} · {t.record?.outcome ?? '未记录'}</b>
+                {t.warning && <em>{t.warning}，请复查</em>}
+              </div>
             </div>
             <div className="check-actions">
-              {t.trace && <button className="btn btn-sm" aria-expanded={expanded === t.id}
+              {t.trace && <button className={t.warning || !onRecord ? 'btn btn-sm btn-primary' : 'btn btn-sm'} aria-expanded={expanded === t.id}
                 aria-controls={'trace-' + t.id} onClick={() => setExpanded(expanded === t.id ? undefined : t.id)}>
                 {expanded === t.id ? '收起依据' : '追溯依据'} · {t.trace.task.findings.length} 个视角
               </button>}
-              {onRecord && <button className="btn btn-sm" onClick={() => setEditing(t.id)}>
+              {onRecord && <button data-edit-check={t.id} className={!t.record && !(t.warning && t.trace) ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+                onClick={() => { returnTo.current = t.id; setEditing(t.id); }}>
                 {t.record ? '编辑记录' : '记录核查'}
               </button>}
-              {onToggle && <button className="btn btn-sm" onClick={() => onToggle(t.id)}>
+              {onToggle && <button className={t.record && !t.done && !t.warning ? 'btn btn-sm btn-primary' : 'btn btn-sm'} onClick={() => onToggle(t.id)}>
                 {t.done ? '重新打开' : '标记完成'}
               </button>}
               <button className="btn btn-sm" onClick={() => onLocate(t.id)}>定位任务</button>
