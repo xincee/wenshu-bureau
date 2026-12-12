@@ -567,8 +567,9 @@ export async function runLattice(
   if (!ordinary && coverage.distinct < 2)
     throw Error('不同的有效判断不足两个，未生成交叉结论。' + coverage.notes.join('；'));
   if (!pre.local && run.grant) store.setKv(grantKey(id), sig([c.baseUrl, c.model, getProject(store, id)!.createdAt]));
+  const versionBoard = getBoard(store, id);
   const sourceHash = computeSourceHash(
-    getBoard(store, id),
+    versionBoard,
     sources.flatMap((s) => (s.card ? [s.card] : [])),
   );
   // The initial grant changes the preview hash. A retry must never re-grant access.
@@ -578,6 +579,7 @@ export async function runLattice(
     report: {
       ...(ordinary ? { mode: 'ordinary' as const } : {}),
       indexed: !!passages,
+      sourceVersions: Object.fromEntries(sources.flatMap(s=>s.card ? [[s.card,computeSourceHash(versionBoard,[s.card])]] : [])),
       sources,
       sourceHash,
       models,

@@ -1,3 +1,4 @@
+import { ImpactList } from './ImpactList';
 import type { MetricLocation } from '../core/analysis-metrics';
 import { AnalysisMap } from './AnalysisMap';
 import { indexPassages } from '../core/lattice-passages';
@@ -35,7 +36,7 @@ export function LatticeDialog({
   fileForCard?: Parameters<typeof localFileLabels>[1];
   batchMode?: 'ordinary' | 'grid';
   preserveLayout?: boolean;
-  history?: { report: Report; citation?: import('../core/lattice-evidence').FindingQuote; fromList?: boolean; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
+  history?: { impacts?:ReturnType<typeof import('../core/lattice-impact').sourceImpacts>; report: Report; citation?: import('../core/lattice-evidence').FindingQuote; fromList?: boolean; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
@@ -464,6 +465,7 @@ export function LatticeDialog({
               {history.warnings?.map((message, i) => <span key={i}><br />{message}</span>)}
             </p>
           )}
+          {history?.stale && history.impacts && <ImpactList key={projectId} items={history.impacts} projectId={projectId} jump={jump} />}
           <div className="lg-summary">
             <h3 ref={title} tabIndex={-1}>{report.question}</h3>
             {review && (

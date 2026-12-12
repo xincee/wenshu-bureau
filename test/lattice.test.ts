@@ -668,3 +668,24 @@ it('identifies identical chart values by report reference and card, never by tex
   expect(visualSourceEdges(target,result.edges,'S2').map(edge=>edge.from)).toEqual(['b']);
   expect(visualSourceEdges(target,result.edges.slice(0,1),'S2')).toEqual([]);
 });
+
+it('按来源版本定位历史判断，区分失联、反向证据与旧报告',async()=>{
+  const {sourceImpacts} = await import('../src/core/lattice-impact');
+  const {computeSourceHash} = await import('../src/core/projects');
+  const {store,id} = await setup();
+  const board = getBoard(store,id);
+  const report:import('../src/core/lattice').Report = {
+    key:'a',question:'',summary:'',disagreement:'',models:[],sourceHash:'',
+    sources:[{id:'S1',card:'c28',layer:'选中',text:'检测报告推迟至12月22日',sensitive:false}],
+    sourceVersions:{c28:computeSourceHash(board,['c28'])},
+    rows:[{model:'x',judgment:'交付延期',counter:'',check:'',evidence:'原文匹配',
+      citations:[{ref:'S1',quote:'不在原文的报价'}],counterCitations:[{ref:'S1',quote:'检测报告推迟'}]}],
+  };
+  expect(sourceImpacts(report,board)).toEqual([]);
+  board.items.find(i=>i.id==='c28')!.text='日期待定';
+  expect(sourceImpacts(report,board)).toEqual([{ref:'S1',reason:'来源卡或文件已变化',
+    rows:[{index:0,judgment:'交付延期',direction:'反向引文',tags:['交期与期限','反向证据']}]}]);
+  expect(sourceImpacts({...report,sourceVersions:undefined},board)[0].reason).toBe('缺少单项版本');
+  expect(sourceImpacts(report,{...board,items:[]})[0].reason).toBe('来源卡已移除');
+  expect(readSnapshot(JSON.stringify({schema:1,report:{...report,sourceVersions:[]}}))).toBeNull();
+});

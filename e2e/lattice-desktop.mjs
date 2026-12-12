@@ -355,6 +355,9 @@ try {
   assert.match(await next.page.getByTestId('source-usage').innerText(), /历史来源需复查/);
   await next.page.getByTestId('link-snapshot').click();
   await next.page.locator('.lg-report > details[open]').getByTestId('snapshot-caution').waitFor();
+  const reviewList = next.page.getByTestId('source-impact');
+  await reviewList.locator('summary').click({timeout:4000});
+  assert.match(await reviewList.innerText(), /知识条目需复核/);
   assert(!(await next.page.getByTestId('lattice-report').innerText()).includes('未经本次授权的新正文'));
   await next.page.keyboard.press('Escape');
   await next.page.getByTestId('open-checks').click();

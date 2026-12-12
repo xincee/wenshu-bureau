@@ -1,3 +1,4 @@
+import { sourceImpacts } from '../core/lattice-impact';
 import type { FileTextInfo } from '../core/content';
 import { citedDates, type FindingQuote } from '../core/lattice-evidence';
 import { quotedMetrics, metricExcerpt, metricHints } from '../core/analysis-metrics';
@@ -1487,6 +1488,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     return map;
   }, [items, fileSnapshotList, kbSnapshotList, kbWarnings]);
 
+  const impacts = useMemo(()=>historyGrid && staleById.get(historyGrid.source) ?
+    sourceImpacts(historyGrid.report,{items,files:fileSnapshotList,kb:kbSnapshotList},kbWarnings.get(historyGrid.source)) : [],
+    [historyGrid,staleById,items,fileSnapshotList,kbSnapshotList,kbWarnings]);
   const traced = useMemo(() => {
     if (!trace || pendingResynthId === trace.id || staleById.get(trace.id)) return;
     const target = items.find(it => it.id === trace.id);
@@ -2622,7 +2626,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           setQuoteTrigger(undefined);
           quoteTrigger.focus({preventScroll:true});
         }} />}
-      {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={{ ...historyGrid, stale: !!staleById.get(historyGrid.source), warnings: kbWarnings.get(historyGrid.source) }}
+      {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={{ ...historyGrid, impacts, stale: !!staleById.get(historyGrid.source), warnings: kbWarnings.get(historyGrid.source) }}
         tasks={checkTasks(board, historyGrid.source, historyGrid.report)}
         onCreateTasks={readOnly || archived ? undefined : (ids) => {
           const next = addCheckTasks(boardRef.current, historyGrid.source, ids, () => newId('ge'));

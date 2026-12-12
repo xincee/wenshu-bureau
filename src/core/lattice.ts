@@ -130,6 +130,7 @@ export type SynthesisIssue = {
 };
 export type Synthesis = {summary:string; disagreement:string};
 export interface Report {
+  sourceVersions?: Record<string,string>;
   resynthesized?: true;
   mode?: AnalysisMode;
   indexed?: boolean;
@@ -427,6 +428,8 @@ export function readSnapshot(raw: string): Report | null {
     const { schema, report: r } = JSON.parse(raw);
     const text = (s: unknown) => typeof s === 'string';
     const warnings = r?.consistencyWarnings;
+    if (r?.sourceVersions !== undefined && (!r.sourceVersions || typeof r.sourceVersions !== 'object' || Array.isArray(r.sourceVersions) ||
+      Object.keys(r.sourceVersions).length > 100 || !Object.values(r.sourceVersions).every(v=>typeof v==='string' && /^[a-f0-9]{16}$/.test(v)))) return null;
     if (warnings !== undefined && (!Array.isArray(warnings) || warnings.length > 100 ||
       !warnings.every((w: unknown) => typeof w === 'string' && w.length <= 200))) return null;
     if (schema !== 1 || !r || ![r.key, r.sourceHash, r.summary, r.question, r.disagreement].every(text)) return null;

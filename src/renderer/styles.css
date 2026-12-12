@@ -1452,3 +1452,11 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .am-terms {margin-bottom:6px;font-size:13px;font-weight:600}
 .am-excerpts small {margin-top:auto;color:var(--secondary-ink);line-height:1.5}
 .am-excerpts .lg-link {margin-top:6px}
+
+.lg-impact {padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin-bottom:12px;overflow-wrap:anywhere}
+.lg-impact summary {cursor:pointer;font-weight:600}
+.lg-impact fieldset {display:flex;flex-wrap:wrap;gap:8px 16px;border:0;padding:4px 0;margin:0;min-width:0}
+.lg-impact label {display:flex;align-items:center;gap:5px}
+.lg-impact section {border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
+.lg-impact p {margin:6px 0;line-height:1.6}
+.lg-impact strong {color:var(--warn-text-strong)}

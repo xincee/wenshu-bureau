@@ -1307,6 +1307,26 @@ try {
   await metricCard.getByTestId('card-recompute-stale').waitFor();
   assert.equal(await mini.count(), 0);
   assert.equal(await traceButtons.count(), 0);
+  const impactCalls = calls;
+  const impact = page.getByTestId('source-impact');
+  await page.getByTestId('lattice-history').click();
+  await impact.locator('summary').click({timeout:4000});
+  assert.match(await impact.innerText(),/4 条相关判断 · 3 条重点关注/);
+  assert.match(await impact.innerText(),/甲预算15万元/);
+  assert.doesNotMatch(await impact.innerText(),/乙预算20万元|丙报价90元/);
+  if (process.env.PAIR_CAPTURE) await impact.screenshot({path:process.env.PAIR_CAPTURE+'-impact.png'});
+  await impact.getByLabel('预算与费用').uncheck();
+  assert.doesNotMatch(await impact.locator('summary').innerText(),/重点关注/);
+  await impact.getByRole('button').press('Enter');
+  await page.locator('.lg-report > details[open]').getByTestId('snapshot-caution').waitFor({timeout:4000});
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByTestId('lattice-history').click();
+  await impact.locator('summary').click();
+  assert(!await impact.getByLabel('预算与费用').isChecked());
+  await impact.getByLabel('预算与费用').check();
+  await page.keyboard.press('Escape');
+  assert.equal(calls,impactCalls);
   // Exercise the actual grid parser, snapshot and scoped links together.
   core.saveBoard(db,id,{items:[{...items[0],text:'原计划周五开售。开售前必须检测。'},
     {...items[1],text:'检测报告尚未交付。销售部称已获豁免。'}],edges:[]});
