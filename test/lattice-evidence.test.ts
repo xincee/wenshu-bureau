@@ -128,3 +128,22 @@ it('keeps unused rows and last-column evidence in a dense evidence grid', () => 
   expect(grid.unused).toBe(95);
   expect(grid.materials.at(-1)?.cells.at(-1)?.label).toBe('支持');
 });
+it('recovers one uniquely quoted card from a list of IDs as partial evidence only', () => {
+  const quote = '[便签]\n检测机构通知报告推迟至12月22日。';
+  const row = { model: lenses[0].id, judgment: '上线时间有风险', ref: 'S2,S3,S4', quote };
+  const [result] = verifyRows([row], lenses.slice(0, 1), sources);
+  expect(result.citations).toEqual([{ ref: 'S3', quote }]);
+  expect(result.evidence).toBe('部分匹配');
+  expect(verifyCitations('S2,S4', quote, sources).citations).toEqual([]);
+  const copy = { ...sources[2], id: 'S5' };
+  expect(verifyCitations('S3,S5', quote, [...sources, copy]).citations).toEqual([]);
+  expect(verifyCitations('S2,S3', '新品原计划12月18日上线。检测机构通知报告推迟至12月22日。', sources).citations).toEqual([]);
+});
+it('treats an echoed text field as partial only when the quote key is missing and the source matches', () => {
+  const row = { model: lenses[0].id, judgment: '报告是上线的必要条件', ref: 'S2', text: '必须先拿到检测报告' };
+  const verify = (update: object) => verifyRows([{ ...row, ...update }], lenses.slice(0, 1), sources)[0];
+  expect(verify({}).evidence).toBe('部分匹配');
+  expect(verify({ ref: 'S3' }).citations).toHaveLength(0);
+  expect(verify({ quote: '编造的原文' }).citations).toHaveLength(0);
+  expect(verify({ quote: '' }).citations).toHaveLength(0);
+});

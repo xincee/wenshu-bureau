@@ -362,3 +362,15 @@ it('rejects cosmetically different copies of a single judgment before recording 
   await expect(runLattice(store, null, id, run, cfg, repeated)).rejects.toThrow(/判断文字重复/);
   expect(previewLattice(store, null, id, run, cfg).authorized).toBe(false);
 });
+it('keeps the selected question separate from evidence without renumbering or leaking excluded material', async () => {
+  const { store, id, run } = await setup();
+  const selection = { ...run, question: '是否已延期？' };
+  const pre = previewLattice(store, null, id, selection, cfg);
+  const input = { ...selection, include: ['S1', 'S2'], hash: pre.hash };
+  const payload = JSON.parse(latticeRequest(pre, input).messages[1].content);
+  expect(payload.question).toBe(selection.question);
+  expect(payload.materials).toEqual([{ id: 'S2', text: pre.materials[1].text }]);
+  const omitted = JSON.parse(latticeRequest(pre, { ...input, include: ['S2'] }).messages[1].content);
+  expect(omitted.question).toBeUndefined();
+  expect(JSON.stringify(omitted)).not.toContain('6500');
+});

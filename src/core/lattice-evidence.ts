@@ -29,12 +29,20 @@ export function citationContexts(text: string, quote: string) {
   return matches;
 }
 
-export function verifyCitations(ref: unknown, quote: unknown, sources: Material[]) {
+export function verifyCitations(ref: unknown, quote: unknown, sources: Material[]): { citations: Citation[]; invalid: number } {
   const citations: Citation[] = [];
   if (typeof ref !== 'string' || typeof quote !== 'string' || quote.length > 2400) return { citations, invalid: 1 };
   const refs = ref.split(/[,、，]/).map((x) => x.trim());
+  if (refs.length > 8) return { citations, invalid: 1 };
+  // Some providers list several IDs for one excerpt (including a card label on its own line).
+  // Recover only an unambiguous match inside the claimed sources, preserving partial status.
+  if (refs.length > 1 && quote.length <= 300 && refs.every((id) => /^S[0-9]+$/.test(id))) {
+    const single = [...new Set(refs)].flatMap((id) => verifyCitations(id, quote, sources).citations);
+    if (single.length === 1) return { citations: single, invalid: refs.length - 1 };
+    if (single.length > 1) return { citations, invalid: refs.length };
+  }
   const parts = refs.length === 1 ? [quote] : quote.split(/\r?\n/);
-  if (parts.length !== refs.length || refs.length > 8) return { citations, invalid: 1 };
+  if (parts.length !== refs.length) return { citations, invalid: 1 };
   let invalid = 0;
   for (const [i, id] of refs.entries()) {
     const source = sources.find((s) => s.id === id && s.layer !== '问题');
