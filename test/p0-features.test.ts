@@ -92,7 +92,7 @@ describe('P0-1: multi-seal, watermark, SHA-256 tamper verification & cabinet rec
 
     const sha = sha256Hex(stamped.bytes);
     expect(sha).toMatch(/^[a-f0-9]{64}$/);
-    const code = generateAuditCode(sha, Date.UTC(2026, 11, 9));
+    const code = generateAuditCode(sha, new Date(2026, 11, 9).getTime());
     expect(code).toBe(`SEAL-20261209-${sha.slice(0, 6).toUpperCase()}`);
 
     const store = await Store.open(null, WASM);

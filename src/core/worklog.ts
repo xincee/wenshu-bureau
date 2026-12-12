@@ -94,8 +94,9 @@ export function projectOfFile(rootLabel: string, relPath: string, fullPath = '')
     return parts[0];
   }
   if ((parts[0] === '.' || parts[0] === '..') && fullPath) {
-    const parent = path.basename(path.dirname(fullPath));
-    if (parent) return parent;
+    const paths = fullPath.includes('\\') ? path.win32 : path.posix;
+    const parent = paths.basename(paths.dirname(fullPath));
+    if (parent && parent !== '.' && parent !== '..') return parent;
   }
   return rootLabel || '未命名文件夹';
 }

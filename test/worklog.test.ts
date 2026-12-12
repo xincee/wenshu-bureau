@@ -13,6 +13,8 @@ describe('worklog', () => {
     expect(projectOfFile('工作区', '项目B\\预算.xlsx')).toBe('项目B');
     expect(projectOfFile('客户资料', '报价单.pdf')).toBe('客户资料');
     expect(projectOfFile('外部收件箱', '../../Users/Demo/Desktop/报价.pdf', 'C:\\Users\\Demo\\Desktop\\报价.pdf')).toBe('Desktop');
+    expect(projectOfFile('外部收件箱', '../报价.pdf', '/Users/Demo/Desktop/报价.pdf')).toBe('Desktop');
+    expect(projectOfFile('外部收件箱', '../报价.pdf', '报价.pdf')).toBe('外部收件箱');
   });
 
   it('aggregates created, modified, and received files across today / week / month', async () => {
