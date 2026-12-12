@@ -1,3 +1,4 @@
+import type { MetricLocation } from '../core/analysis-metrics';
 import { AnalysisMap } from './AnalysisMap';
 import { indexPassages } from '../core/lattice-passages';
 import { reviewedSummary } from '../core/lattice-coverage';
@@ -106,7 +107,7 @@ export function LatticeDialog({
   const dates = datedSources(report?.sources ?? sources);
   const findingEls = useRef(new Map<number, HTMLTableRowElement>());
   const sourceEls = useRef(new Map<string, HTMLElement>());
-  const [sourceReturn, setSourceReturn] = useState<{ id: string; trigger: HTMLButtonElement }>();
+  const [sourceReturn, setSourceReturn] = useState<{ id: string; trigger: HTMLButtonElement; location?: MetricLocation }>();
   const [issueReturn, setIssueReturn] = useState<{ index: number; trigger: HTMLButtonElement }>();
   const title = useRef<HTMLHeadingElement>(null);
   React.useLayoutEffect(() => {
@@ -128,12 +129,23 @@ export function LatticeDialog({
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: 'center', inline: 'nearest' });
   };
-  const jump = (id: string, trigger?: HTMLButtonElement) => {
+  const metricMark = useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    if (!sourceReturn?.location || !metricMark.current) return;
+    metricMark.current.focus({ preventScroll: true });
+    metricMark.current.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }, [sourceReturn]);
+  const jump = (id: string, trigger?: HTMLButtonElement, location?: MetricLocation) => {
     const details = sourceEls.current.get(id);
     if (!details) return;
     if (details instanceof HTMLDetailsElement) {
       details.open = true;
-      if (trigger) setSourceReturn({ id, trigger });
+      if (trigger) {
+        const source = report?.sources.find(s => s.id === id);
+        const valid = location && location.text && location.start >= 0 &&
+          source?.text.startsWith(location.text, location.start);
+        setSourceReturn({ id, trigger, location: valid ? location : undefined });
+      }
     }
     details.querySelector<HTMLElement>('summary, input')?.focus({ preventScroll: true });
     details.scrollIntoView({ block: 'center' });
@@ -426,7 +438,12 @@ export function LatticeDialog({
           </div>
           </>}
           <h4>本次资料 · {report.sources.length}</h4>
-          {report.sources.map((s, i) => (
+          {report.sources.map((s, i) => {
+            const back = sourceReturn?.id === s.id ? sourceReturn : undefined;
+            const hit = back?.location;
+            const returnButton = back && <button className="lg-link lg-back" type="button"
+              onClick={() => restore(back.trigger)}>返回引用处</button>;
+            return (
             <details
               key={s.id}
               ref={(el) => {
@@ -438,16 +455,20 @@ export function LatticeDialog({
                 {s.id} · {usage?.[i] && <>{usage[i]} · </>}{s.layer === '选中' ? '起始卡片' : s.layer}　{s.text.slice(0, 48)}
               </summary>
               {history?.stale && <p className="lg-warning" data-testid="snapshot-caution">历史片段 · 来源资料需复核，引用方向仅对应分析当时的内容。</p>}
-              {sourceReturn?.id === s.id && <button className="lg-link lg-back" type="button"
-                onClick={() => restore(sourceReturn.trigger)}>返回引用处</button>}
-              <p>{s.text}</p>
+              {!hit && returnButton}
+              <p>{hit ? <>
+                {s.text.slice(0, hit.start)}<mark tabIndex={-1} ref={metricMark} className="lg-metric-hit"
+                  aria-label={s.id + ' 原文数值 ' + hit.text}>{hit.text}</mark>{s.text.slice(hit.start + hit.text.length)}
+              </> : s.text}</p>
+              {hit && <div className="lg-metric-return">{history?.stale && <b>历史数值 · 需复核</b>}{returnButton}</div>}
               {s.card && (
                 <button className="btn btn-sm" onClick={() => onLocate(s.card!)}>
                   关闭预览并定位原卡
                 </button>
               )}
             </details>
-          ))}
+            );
+          })}
           {!history && (
             <p>
               确认后将保存本次资料片段和分析结果到本机，添加锁定的分析卡和来源连线。

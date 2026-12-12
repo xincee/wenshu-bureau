@@ -39,3 +39,11 @@ it('counts overlapping quotes once and retains both information links', () => {
   expect(charts[0][1].map(p => p.indices)).toEqual([[0,1],[2]]);
   expect(analyze('甲报价100元，乙报价100元', ['报价100元']).notes[0].reason).toBe('原文有多处匹配');
 });
+
+it('anchors the exact occurrence in the snapshot, preserving original spacing and UTF-16 offsets', () => {
+  const text = '📊 旧报价80 元。甲报价120元，乙报价80 元。';
+  const {charts} = analyze(text, ['甲报价120元', '乙报价80 元']);
+  expect(charts[0][1][1].location).toEqual({ start:text.lastIndexOf('80 元'), text:'80 元' });
+  expect(analyze(text, ['报价80 元']).notes[0].location).toBeUndefined();
+  expect(analyze('甲报价20元和乙报价10元').notes[0].location).toBeUndefined();
+});

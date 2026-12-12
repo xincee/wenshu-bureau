@@ -1,7 +1,8 @@
 import type { Report } from './lattice';
 
-type Point = { indices: number[]; ref: string; label: string; value: number; quote: string };
-type Note = { ref: string; quote: string; reason: string };
+export type MetricLocation = { start: number; text: string };
+type Point = { location: MetricLocation; indices: number[]; ref: string; label: string; value: number; quote: string };
+type Note = { location?: MetricLocation; ref: string; quote: string; reason: string };
 
 const metric = /(销售额|营收|销量|利润|成本|预算|报价|单价|库存|交付量|完成率|增长率|毛利率)\s*(?:为|是|[:：])?\s*(\d+(?:\.\d+)?)\s*(万元|亿元|元|件|台|吨|箱|%|％)/gu;
 const qualifier = /(?:\d{2,4}年)?(?:\d{1,2}月(?:\d{1,2}日)?|第?[一二三四1-4]季度|[上下]半年)|\d{4}年|\d{4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?|(?:本|上|下|去|今|明)(?:月|季|周|年)|未含税|不含税|含税|未税|税前|税后|人民币|港币|港元|新台币|台币|美元|欧元|CNY|RMB|HKD|USD|EUR|实际|预计|目标|计划|累计|[净毛总](?=利润|成本|销量|营收|销售额|预算)/gi;
@@ -42,11 +43,16 @@ export function metricOverview(report: Report) {
         }
         const start = offset + m.index;
         const end = start + m[0].length;
+        const valueStart = start + m[0].indexOf(m[2]);
+        const location = { start: valueStart, text: source.text.slice(valueStart, end) };
         const id = JSON.stringify([ref, start]);
         const ctx = context(source.text, start, end);
         const reason = ctx.reason || (source.truncated && end === source.text.length ? '片段末尾可能截断' : '');
         if (reason || !Number.isSafeInteger(Math.trunc(Number(m[2])))) {
-          notes.set(ctx.clause === undefined ? id : JSON.stringify([ref, ctx.clause]), { ref, quote: ctx.quote, reason: reason || '数值超出精度' });
+          notes.set(ctx.clause === undefined ? id : JSON.stringify([ref, ctx.clause]), {
+            ref, quote: ctx.quote, reason: reason || '数值超出精度',
+            ...(ctx.clause === undefined ? { location: { start, text: m[0] } } : {}),
+          });
           continue;
         }
         const key = [m[1], m[3].replace('％','%'), ctx.scope].filter(Boolean).join(' · ');
@@ -55,7 +61,7 @@ export function metricOverview(report: Report) {
         if (previous) {
           if (!previous.indices.includes(index)) previous.indices.push(index);
         } else {
-          group.set(id, { indices: [index], ref, label: m[2] + m[3], value: Number(m[2]), quote: ctx.quote });
+          group.set(id, { location, indices: [index], ref, label: m[2] + m[3], value: Number(m[2]), quote: ctx.quote });
         }
         groups.set(key, group);
       }
@@ -66,8 +72,8 @@ export function metricOverview(report: Report) {
     const points = [...group.values()];
     if (points.length > 1) charts.push([key, points]);
     else {
-      const { ref, quote } = points[0];
-      notes.set([...group.keys()][0], { ref, quote, reason: '无同口径对照项' });
+      const { ref, quote, location } = points[0];
+      notes.set([...group.keys()][0], { ref, quote, location, reason: '无同口径对照项' });
     }
   }
   return { charts, notes: [...notes.values()] };

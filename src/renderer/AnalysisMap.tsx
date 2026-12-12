@@ -1,11 +1,11 @@
-import { metricOverview } from '../core/analysis-metrics';
+import { metricOverview, type MetricLocation } from '../core/analysis-metrics';
 import React, { useState } from 'react';
 import type { Report } from '../core/lattice';
 import { citationKey } from '../core/lattice-evidence';
 
 export function AnalysisMap({ report, jump }: {
   report: Report;
-  jump: (ref: string, trigger: HTMLButtonElement) => void;
+  jump: (ref: string, trigger: HTMLButtonElement, location?: MetricLocation) => void;
 }) {
   const [active, setActive] = useState(0);
   const { charts: metrics, notes } = React.useMemo(() => metricOverview(report), [report]);
@@ -39,7 +39,7 @@ export function AnalysisMap({ report, jump }: {
       return <details key={key} open data-testid="metric-chart">
         <summary>原文数值对照 · {key}</summary>
         <p className="lg-caption">按原文同名同单位列示，请核对时间、对象和统计口径。</p>
-        {points.map((p, i) => <button key={i} type="button" className="am-bar am-value" onClick={e => jump(p.ref, e.currentTarget)}>
+        {points.map((p, i) => <button key={i} type="button" className="am-bar am-value" onClick={e => jump(p.ref, e.currentTarget, p.location)}>
           <span title={p.quote}>{p.ref} · {p.quote}</span>
           <span aria-hidden="true"><i style={{ width: p.value / max * 100 + '%' }} /></span>
           <b>{p.label}</b>
@@ -49,7 +49,7 @@ export function AnalysisMap({ report, jump }: {
     {!!notes.length && <details data-testid="metric-notes">
       <summary>仅列原文 · {notes.length} 项未绘图</summary>
       {notes.map((note, i) => <p key={i}>
-        <button type="button" className="lg-link" onClick={e => jump(note.ref, e.currentTarget)}>{note.ref}</button>
+        <button type="button" className="lg-link" onClick={e => jump(note.ref, e.currentTarget, note.location)}>{note.ref}</button>
         {' '}<b>{note.reason}</b>　{note.quote}
       </p>)}
     </details>}
