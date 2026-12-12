@@ -7,7 +7,6 @@ export function ImpactList({items,projectId,jump,expanded,reportKey}:{
 }) {
   const key = 'lattice-priorities-'+projectId;
   const [enabled,setEnabled] = useState(()=>priorities.filter((_,i)=>localStorage.getItem(key)?.[i]!=='0'));
-  const [confirmed,setConfirmed] = useState<Record<string,string>>({});
   if (!items.length) return null;
   const groups = items.map(item=>({...item,rows:item.rows.map(row=>({...row,active:row.tags.filter(t=>enabled.includes(t))}))}));
   const count = new Set(groups.flatMap(g=>g.rows.map(r=>r.index))).size;
@@ -22,50 +21,60 @@ export function ImpactList({items,projectId,jump,expanded,reportKey}:{
         setEnabled(next);
       }}/>{t}</label>)}
     </fieldset>
-     {groups.map(group=>{
-      const comparison = group.comparison;
-      const needsConsent = comparison?.sensitive && confirmed[group.ref]!==comparison.version;
-      return <section key={group.ref}>
-      <button type="button" className="lg-link" onClick={e=>jump(group.ref,e.currentTarget)}>{group.ref} · {group.reason} · 查看历史原文</button>
-      {!group.rows.length && <p>未找到可核实的直接引文。</p>}
-      {comparison && needsConsent && group.rows.length>0 && <div>
-        <button type="button" className="lg-link" onClick={()=>setConfirmed({...confirmed,[group.ref]:comparison.version})}>
-          允许本次在本机比对 {group.ref} 敏感便签
-        </button>
-      </div>}
-      {group.fileReview && group.rows.length>0 && <FileReview
-        key={JSON.stringify([projectId,reportKey,group.ref,group.fileReview])}
-        projectId={projectId} reportKey={reportKey} group={group} />}
-      {group.rows.map(row=><div key={row.index}>
-        <p><strong>{row.active.join(' · ')}</strong> {row.direction} · {row.judgment}</p>
-        {comparison && !needsConsent && row.quotes.map(quote=><div className="lg-quote-status" key={quote}>
-          {comparison.check(quote)}{(row.quotes.length>1 || quote!==row.judgment) && ' · '+quote}
-        </div>)}
-      </div>)}
-    </section>;})}
+    {groups.map(group=><ImpactGroup
+      key={JSON.stringify([projectId,reportKey,group.ref,group.fileReview,group.comparison?.version])}
+      projectId={projectId} reportKey={reportKey} group={group} jump={jump} />)}
   </details>;
 }
 
-function FileReview({projectId,reportKey,group}:{
-  projectId:number;reportKey:string;group:ReturnType<typeof sourceImpacts>[number];
+type Group = ReturnType<typeof sourceImpacts>[number];
+function ImpactGroup({projectId,reportKey,group,jump}:{
+  projectId:number; reportKey:string; jump:(ref:string,trigger:HTMLButtonElement)=>void;
+  group:Omit<Group,'rows'> & {rows:Array<Group['rows'][number] & {active:string[]}>};
 }) {
+  const [confirmed,setConfirmed] = useState(false);
   const [result,setResult] = useState<string[][]|null>();
   const [busy,setBusy] = useState(false);
-  const file = group.fileReview!;
-  if (file.unavailable || !file.revision) return <p>{file.unavailable}</p>;
-  return <div data-testid="file-quote-review">
-    {!result && <button type="button" className="lg-link" disabled={busy} onClick={async()=>{
-      setBusy(true);
-      try { setResult(await api.latticeFileCheck(projectId,reportKey,group.ref,file.revision!)); }
-      catch { setResult(null); }
-      finally { setBusy(false); }
-    }}>{busy ? '正在比对…' : '允许本次在本机比对 '+group.ref+' 文件正文'}</button>}
-    <div role="status">
-      {result===null && '无法确认索引版本，请刷新文件状态后重试。'}
-      {result && <p>仅核对已提取的文字，可能未覆盖全文。</p>}
-      {result?.map((matches,i)=>matches.map((status,j)=><div key={i+'-'+j} className="lg-quote-status">
-        {status} · {group.rows[i]?.quotes[j]}
-      </div>))}
-    </div>
-  </div>;
+  const {ref,fileReview:file,comparison,rows} = group;
+  const needsConsent = comparison?.sensitive && !confirmed;
+  const check = async()=>{
+    if (!file?.revision || busy || result) return;
+    setBusy(true);
+    try {
+      const matches = await api.latticeFileCheck(projectId,reportKey,ref,file.revision);
+      setResult(matches && matches.length===rows.length &&
+        matches.every((list,i)=>list.length===rows[i].evidence.length) ? matches : null);
+    } catch { setResult(null); }
+    finally { setBusy(false); }
+  };
+  return <section data-testid={file ? 'file-quote-review' : undefined}>
+    <button type="button" className="lg-link" onClick={e=>jump(ref,e.currentTarget)}>{ref} · {group.reason} · 查看历史原文</button>
+    {!rows.length && <p>未找到可核实的直接引文。</p>}
+    {!!rows.length && file && <div>
+      {file.unavailable ? <p>{file.unavailable}</p> :
+        <button type="button" className="lg-link" aria-disabled={busy || !!result} onClick={check}>
+          {busy ? '正在比对…' : result ? ref+' 已在本机比对' : '允许本次在本机比对 '+ref+' 文件正文'}
+        </button>}
+      <div role="status">
+        {result===null && '无法确认索引版本，请刷新文件状态后重试。'}
+        {result && '仅核对已提取的文字，可能未覆盖全文。'}
+      </div>
+    </div>}
+    {comparison?.sensitive && !!rows.length && <div>
+      <button type="button" className="lg-link" aria-disabled={confirmed} onClick={()=>setConfirmed(true)}>
+        {confirmed ? ref+' 已在本机比对' : '允许本次在本机比对 '+ref+' 敏感便签'}
+      </button>
+    </div>}
+    {rows.map((row,i)=><div key={row.index} className="lg-impact-row">
+      <p>{row.active.length>0 && <strong>{row.active.join(' · ')} · </strong>}{row.judgment}</p>
+      {row.evidence.map(({quote,direction},j)=>{
+        const status = comparison && !needsConsent ? comparison.check(quote) : result?.[i]?.[j];
+        const same = quote===row.judgment;
+        return <div className="lg-impact-proof" key={quote}>
+          <span>{direction}{same && !status && ' · 与判断相同'}</span>{!same && quote}
+          {status && <div className="lg-quote-status" data-inline={same}>{status}</div>}
+        </div>;
+      })}
+    </div>)}
+  </section>;
 }

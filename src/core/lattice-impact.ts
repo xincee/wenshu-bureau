@@ -47,8 +47,12 @@ export function sourceImpacts(report:Report, board:Pick<Board,'items'|'files'|'k
       if (/预算|报价|金额|费用|成本|付款|回款|价格|\d\s*(?:万|亿)?元/.test(text)) tags.push(priorities[0]);
       if (/交期|交付|交货|截止|期限|延期|排期|到期|逾期|发货/.test(text)) tags.push(priorities[1]);
       if (counter.length) tags.push(priorities[2]);
-      const quotes = [...new Set([...support,...counter].map(c=>c.quote))];
-      return [{index,quotes,judgment:row.judgment,tags,direction:counter.length ? support.length ? '正反引文' : '反向引文' : '支持引文'}];
+      const evidence = [...new Set([...support,...counter].map(c=>c.quote))].map(quote=>({
+        quote,
+        direction: support.some(c=>c.quote===quote)
+          ? (counter.some(c=>c.quote===quote) ? '正反均引用' : '支持引文') : '反向引文',
+      }));
+      return [{index,evidence,judgment:row.judgment,tags}];
     });
     const fileReview = file && card?.type==='file' && card.fileId===file.id ? {
       revision, unavailable: states[file.id]!=='ok' ? '原件不可访问，请检查文件位置和连接' :

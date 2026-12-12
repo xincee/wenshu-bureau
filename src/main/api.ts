@@ -2255,7 +2255,7 @@ export class Api {
     const group = sourceImpacts(report,board,[],{[fid]:{revision}},{[fid]:'ok'}).find(g=>g.ref===ref);
     if (!group?.fileReview) return null;
     const indexed = body.text.trim().replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n');
-    return group.rows.map(row=>row.quotes.map(q=>fileQuoteStatus(source.text,indexed,q)));
+    return group.rows.map(row=>row.evidence.map(({quote})=>fileQuoteStatus(source.text,indexed,quote)));
   }
 
   latticePreview(id: number, input: GridSelection) {

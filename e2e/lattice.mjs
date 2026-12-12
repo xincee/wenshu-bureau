@@ -1318,9 +1318,15 @@ try {
   assert.match(await impact.innerText(),/甲预算15万元/);
   assert.doesNotMatch(await impact.innerText(),/乙预算20万元|丙报价90元/);
   if (process.env.PAIR_CAPTURE) await impact.screenshot({path:process.env.PAIR_CAPTURE+'-impact.png'});
+  await page.setViewportSize({width:420,height:820});
+  assert(await impact.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.equal(await impact.locator('.lg-impact-row .lg-impact-proof .lg-quote-status').count(),4);
+  assert.equal((await impact.innerText()).match(/甲报价120元/g)?.length,1);
+  if (process.env.PAIR_CAPTURE) await impact.screenshot({path:process.env.PAIR_CAPTURE+'-small.png'});
+  await page.setViewportSize({width:1320,height:860});
   await impact.getByLabel('预算与费用').uncheck();
   assert.doesNotMatch(await impact.locator('summary').innerText(),/重点关注/);
-  await impact.getByRole('button').press('Enter');
+  await impact.getByRole('button',{name:/查看历史原文/}).press('Enter');
   await page.locator('.lg-report > details[open]').getByTestId('snapshot-caution').waitFor({timeout:4000});
   await page.keyboard.press('Escape');
   await page.reload();
