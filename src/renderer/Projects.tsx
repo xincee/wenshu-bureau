@@ -248,6 +248,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const reviewAfterClue = useRef<string | undefined>(undefined);
   const [board, setBoard] = useState<Snap>({ items: [], edges: [] });
   const [evidence, setEvidence] = useState<BoardData['evidence']>({});
+  const [kbWarnings, setKbWarnings] = useState(new Map<string, string[]>());
   const [kbCards, setKbCards] = useState<Map<number, KbCard>>(new Map());
   const [kbDrawer, setKbDrawer] = useState(false);
   const [files, setFiles] = useState<Map<number, FileRow>>(new Map());
@@ -267,7 +268,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [drawer, setDrawer] = useState(false);
   const [dropHot, setDropHot] = useState(false);
   const [showChecks, setShowChecks] = useState(false);
-  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;stale:boolean}|null>(null);
+  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const layoutKey = 'lattice-auto-' + projectId;
   const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
@@ -307,6 +308,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     setFileState(b.fileState);
     setKbCards(new Map(b.kb.map((k) => [k.id, k])));
     setEvidence(b.evidence);
+    setKbWarnings(new Map(Object.entries(b.knowledgeWarnings ?? {})));
     setBoard({ items: b.items, edges: b.edges });
   };
   const reload = async (keepView = true) => {
@@ -353,16 +355,18 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   useEffect(() => {
     // Library changes (renames, files gone): refresh card info without touching the history.
     // Cards added from elsewhere (detail panel「加到项目」) show up too, as long as nothing here is waiting to be saved.
+    let active = true;
     if (dataVersion && loaded && saving === 'saved') {
       void api.getBoard(projectId).then((b) => {
-        if (saveTimer.current || drag.current?.t === 'bend') return;
+        if (!active || saveTimer.current || drag.current?.t === 'bend') return;
         // (a knowledge entry deleted elsewhere also changes the cards: the links are gone)
         const links = (list: BoardItem[]) => list.map((i) => `${i.id}:${i.kbId ?? ''}`).join(',');
         if (b.items.length !== boardRef.current.items.length || b.edges.length !== boardRef.current.edges.length || links(b.items) !== links(boardRef.current.items)) applyData(b);
-        else { setFiles(new Map(b.files.map((f) => [f.id, f]))); setFileState(b.fileState); setKbCards(new Map(b.kb.map((k) => [k.id, k]))); if (clue) setEvidence(b.evidence); }
+        else { setKbWarnings(new Map(Object.entries(b.knowledgeWarnings ?? {}))); setFiles(new Map(b.files.map((f) => [f.id, f]))); setFileState(b.fileState); setKbCards(new Map(b.kb.map((k) => [k.id, k]))); if (clue) setEvidence(b.evidence); }
       });
     }
-  }, [dataVersion]);
+    return () => { active = false; };
+  }, [dataVersion, saving, loaded]);
   useEffect(() => {
     if (highlightItem && loaded) {
       const it = boardRef.current.items.find((i) => i.id === highlightItem);
@@ -1246,10 +1250,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     const map = new Map<string, boolean>();
     const snap = { items, files: fileSnapshotList, kb: kbSnapshotList };
     for (const it of items) {
-      if (it.meta?.derivedKind) map.set(it.id, isDerivedCardStale(snap, it));
+      if (it.meta?.derivedKind) map.set(it.id, kbWarnings.has(it.id) || isDerivedCardStale(snap, it));
     }
     return map;
-  }, [items, fileSnapshotList, kbSnapshotList]);
+  }, [items, fileSnapshotList, kbSnapshotList, kbWarnings]);
 
   const focusActiveIds = useMemo(() => {
     if (!focusChain || (!sel.size && !selEdge)) return null;
@@ -1980,7 +1984,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               onToggleLock={() => void toggleDerivedMeta(it, { locked: !it.meta?.locked })}
               onHistory={()=>{
                 const saved=readSnapshot(it.meta?.latticeSnapshot??'');
-                if(saved)setHistoryGrid({source:it.id,report:saved,stale:!!staleById.get(it.id)});
+                if(saved)setHistoryGrid({source:it.id,report:saved});
                 else toast('无法读取历史矩阵，原卡摘要仍可查看','error');
               }}
               onRecompute={() => recomputeDerivedCard(it)}
@@ -2115,7 +2119,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           setSel(new Set([id]));
           centerOn(item);
         }} />}
-      {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={historyGrid}
+      {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={{ ...historyGrid, stale: !!staleById.get(historyGrid.source), warnings: kbWarnings.get(historyGrid.source) }}
         tasks={checkTasks(board, historyGrid.source, historyGrid.report)}
         onCreateTasks={readOnly || archived ? undefined : (ids) => {
           const next = addCheckTasks(boardRef.current, historyGrid.source, ids, () => newId('ge'));

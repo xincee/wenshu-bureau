@@ -45,6 +45,7 @@ export interface Material {
   sensitive: boolean;
   card?: string;
   entry?: number;
+  entryRevision?: string;
   truncated?: boolean;
 }
 export interface Preview {
@@ -266,7 +267,7 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
   return { items: [...board.items, card], edges: [...board.edges, ...edges] };
 }
 
-// Historical reports never execute stored instructions or re-fetch their sources.
+// Historical reports retain the authorized excerpts. Live status checks never replace them.
 function encodeSnapshot(report: Report) {
   const data = JSON.stringify({
     schema: 1,

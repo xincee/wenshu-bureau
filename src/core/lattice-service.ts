@@ -1,4 +1,4 @@
-import { getEntry } from './knowledge';
+import { entriesForReview, getEntry, type KbEntry } from './knowledge';
 import { citationContexts, citationKey, verifyCitations } from './lattice-evidence';
 import { aiReady, isLoopback, parseJsonReply, type AiConfig } from './ai';
 import { buildBoardCardContext } from './boardai';
@@ -7,6 +7,7 @@ import type { ChatFn } from './kbai';
 import type { Store } from './store';
 import { computeSourceHash, getBoard, getProject, sha256Hex } from './projects';
 import {
+  readSnapshot,
   chooseLenses,
   lenses,
   protect,
@@ -81,6 +82,44 @@ export function revokeLattice(store: Store, id: number) {
   store.setKv(grantKey(id), '');
 }
 const sig = (x: unknown) => sha256Hex(JSON.stringify(x));
+
+// Keep a local version stamp even when the displayed excerpt is masked or truncated.
+const entryRevision = (e: KbEntry) => sig([e.id, e.createdAt, e.updatedAt, e.question, e.answer]);
+
+export function knowledgeWarnings(store: Store, items: ReturnType<typeof getBoard>['items']) {
+  const result: Record<string, string[]> = Object.create(null);
+  const refs: { card: string; ref: string; id: number; revision?: string }[] = [];
+  for (const item of items) {
+    if (!item.meta?.latticeSnapshot) continue;
+    const report = readSnapshot(item.meta.latticeSnapshot);
+    if (!report) {
+      result[item.id] = ['历史矩阵无法读取'];
+      continue;
+    }
+    for (const source of report.sources) {
+      if (source.layer !== '知识库') continue;
+      const id = source.entry;
+      if (!id || !Number.isSafeInteger(id) || id < 1) {
+        (result[item.id] ??= []).push('知识条目编号无效');
+        continue;
+      }
+      refs.push({ card: item.id, ref: source.id, id, revision: source.entryRevision });
+    }
+  }
+  const revisions = new Map<number, { reason?: string; revision?: string }>();
+  for (const entry of entriesForReview(store, new Set(refs.map((r) => r.id)))) {
+    const reason = entry.status !== 'active' ? '已停用' : entry.missing ? '来源缺失' :
+      entry.stale ? '来源可能过期' : undefined;
+    revisions.set(entry.id, { reason, revision: reason ? undefined : entryRevision(entry) });
+  }
+  for (const { card, ref, id, revision } of refs) {
+    const current = revisions.get(id);
+    const reason = !current ? '已删除' : current.reason ?? (!revision ? '旧快照缺少版本记录' :
+      current.revision !== revision ? '版本已更新' : '');
+    if (reason) (result[card] ??= []).push(ref + ' · 知识 #' + id + ' · ' + reason);
+  }
+  return result;
+}
 const str = (s: unknown, n = 240) => (typeof s === 'string' ? s.trim().slice(0, n) : '');
 export function previewLattice(
   store: Store,
@@ -148,7 +187,7 @@ export function previewLattice(
     const existing = new Set(cards.filter((i) => selected.has(i.id) || related.has(i.id)).map((i) => i.kbId));
     for (const { entry: e } of ask(store, null, query, { maxEntries: 4 }).entries) {
       if (!existing.has(e.id) && !e.stale && !e.missing && e.status === 'active')
-        add(e.question + '\n' + e.answer, '知识库', { entry: e.id });
+        add(e.question + '\n' + e.answer, '知识库', { entry: e.id, entryRevision: entryRevision(e) });
     }
   }
   const lib = catalog(store);

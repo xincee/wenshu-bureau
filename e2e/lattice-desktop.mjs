@@ -94,6 +94,8 @@ try {
     z: i,
   }));
   await call('saveBoard', id, { items, edges: [] });
+  const question = '上线前需要报告 转引 报告延期至 合同报价';
+  const entry = await call('kbSave', { question, answer: '核对机构交付记录' });
   await call('aiSaveConfig', { baseUrl: 'https://example.invalid/v1' });
   const cloud = await call('latticePreview', id, { ids: ['c2'], question: '' });
   assert(cloud.materials[0].sensitive);
@@ -121,6 +123,7 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'false');
   await page.getByTestId('lattice-open').click();
   await page.locator('.lattice article').filter({ hasText: '6500' }).getByRole('checkbox').uncheck();
+  await page.locator('.lg-source').filter({ hasText: '核对机构交付记录' }).waitFor();
   await page.getByTestId('lattice-run').click();
   await page.getByTestId('lattice-report').waitFor();
   await checkEvidence(page);
@@ -170,8 +173,11 @@ try {
   for (let i = 0; i < 30 && !cancelled; i++) await delay(50);
   assert(cancelled, 'model request was not cancelled');
   await call('aiSaveConfig', { enabled: false });
-  saved.items.find((it) => it.id === 'c0').text += '（新版本）';
-  await call('saveBoard', id, { items: saved.items, edges: saved.edges });
+  assert.deepEqual(Object.keys(saved.knowledgeWarnings), []);
+  await call('kbSave', { id: entry.id, question, answer: '未经本次授权的新正文' });
+  const changed = await call('getBoard', id);
+  assert.match(JSON.stringify(changed.knowledgeWarnings), /版本已更新/);
+  assert(!JSON.stringify(changed).includes('未经本次授权的新正文'));
   await app.close();
   app = undefined;
   const next = await open();
@@ -191,7 +197,7 @@ try {
   assert.equal(await next.page.locator('.lattice .lg-scroll tbody tr').count(), 3);
   assert.equal(await next.page.getByTestId('lattice-apply').count(), 0);
   assert.equal(cases.length, 1);
-  await next.page.getByTestId('lattice-report').getByText('来源卡片发生变化', { exact: false }).waitFor();
+  await next.page.getByTestId('lattice-report').getByText('版本已更新', { exact: false }).waitFor();
   await next.page.keyboard.press('Escape');
   await next.page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
   await next.page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'true');

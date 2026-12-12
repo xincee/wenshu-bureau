@@ -305,6 +305,17 @@ export function listEntries(store: Store, filter: KbFilter = {}): KbEntry[] {
   return list;
 }
 
+/** Read only the requested entries and their source health. Tags are irrelevant to version checks. */
+export function* entriesForReview(store: Store, ids: Set<number>) {
+  const list = [...ids];
+  for (let i = 0; i < list.length; i += 400) {
+    const batch = list.slice(i, i + 400);
+    const sources = loadSources(store, batch);
+    const sql = 'SELECT * FROM kb_entries WHERE id IN (' + batch.map(() => '?').join(',') + ')';
+    for (const row of store.all<Row>(sql, batch)) yield mapEntry(row, sources.get(Number(row.id)) ?? [], []);
+  }
+}
+
 export function getEntry(store: Store, id: number): KbEntry | null {
   const r = store.get<Row>('SELECT * FROM kb_entries WHERE id = ?', [id]);
   if (!r) return null;

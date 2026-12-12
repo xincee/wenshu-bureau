@@ -39,7 +39,7 @@ export function LatticeDialog({
 }: {
   projectId: number;
   preserveLayout?: boolean;
-  history?: { report: Report; stale: boolean };
+  history?: { report: Report; stale: boolean; warnings?: string[] };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
@@ -239,7 +239,8 @@ export function LatticeDialog({
         <section data-testid="lattice-report">
           {history && (
             <p className="lg-warning">
-              {history.stale ? '来源卡片发生变化，请复核。' : '历史快照 · 请以最新原件为准。'} 本次查看不会调用模型。
+              {history.stale ? '来源资料需复核。' : '历史快照 · 请以最新原件为准。'} 本次查看不会调用模型。
+              {history.warnings?.map((message, i) => <span key={i}><br />{message}</span>)}
             </p>
           )}
           <div className="lg-summary">

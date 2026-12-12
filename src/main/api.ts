@@ -1,4 +1,4 @@
-import {previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
+import {knowledgeWarnings, previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
 import type {Selection as GridSelection, Run as GridRun} from '../core/lattice';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -1931,7 +1931,7 @@ export class Api {
         if (quote) evidence[f.id] = quote;
       }
     }
-    return { ...b, fileState: state, evidence };
+    return { ...b, fileState: state, evidence, knowledgeWarnings: knowledgeWarnings(this.store, b.items) };
   }
   saveBoard(id: number, board: Parameters<typeof projects.saveBoard>[2]) {
     const result = projects.saveBoard(this.store, id, board);

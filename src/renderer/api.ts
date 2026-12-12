@@ -63,7 +63,7 @@ export type {
 };
 export { BOARD_PERSPECTIVES, RELATION_TYPES, computeSourceHash, isDerivedCardStale };
 export type Confidence = 'high' | 'medium' | 'low';
-export type BoardData = Board & { fileState: Record<number, 'ok' | 'offline' | 'missing'>; evidence: Record<number, BoardEvidence> };
+export type BoardData = Board & { knowledgeWarnings?: Record<string, string[]>; fileState: Record<number, 'ok' | 'offline' | 'missing'>; evidence: Record<number, BoardEvidence> };
 export type ClueConfiguration = { ready: boolean; available: boolean; local: boolean; host: string; settings: import('../core/clue-types').ClueSettings };
 export interface AiRequest { kind: 'ask' | 'summary' | 'extract' | 'classify'; fileIds?: number[]; projectId?: number; question?: string }
 export interface AiPreview {

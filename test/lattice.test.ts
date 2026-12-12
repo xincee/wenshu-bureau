@@ -1,9 +1,11 @@
+import { saveEntry, deleteEntry } from "../src/core/knowledge";
 import { expect, it, vi } from 'vitest';
 import { Store } from '../src/core/store';
 import { createProject, getBoard, saveBoard, isDerivedCardStale } from '../src/core/projects';
 import { projectChecks, addCheckTasks, checkTasks, readSnapshot, addReport, arrange, protect, type Run } from '../src/core/lattice';
 import {
   resetLatticeGrants,
+  knowledgeWarnings,
   previewLattice,
   runLattice,
   latticeRequest,
@@ -245,4 +247,35 @@ it('merges checks per snapshot, keeps edited tasks unique and roundtrips complet
   expect(projectChecks(broken, stale)[0].warning).toBe('无法匹配原始建议');
   expect(() => addCheckTasks(saved, parent.id, ids, () => 'again')).toThrow(/没有可新建/);
   expect(() => addCheckTasks(saved, 'missing', ids, () => 'again')).toThrow(/移除/);
+});
+it('tracks only approved knowledge versions without adding revision data to the model request', async () => {
+  const { store, id, run } = await setup();
+  const question = '检测报告推迟至12月22日';
+  const entry = saveEntry(store, { question, answer: '请向机构核对日期' }, 1000);
+  const pre = previewLattice(store, null, id, run, cfg);
+  const kb = pre.materials.find((s) => s.entry === entry.id)!;
+  expect(kb.entryRevision).toHaveLength(64);
+  const request = { ...run, hash: pre.hash, include: ['S1', kb.id], confirmed: [kb.id] };
+  expect(JSON.stringify(latticeRequest(pre, request).messages)).not.toContain(kb.entryRevision);
+  const { report } = await runLattice(store, null, id, request, cfg, reply);
+  const board = addReport(getBoard(store, id), report!, () => 'proof');
+  const card = board.items.at(-1)!;
+  const check = () => knowledgeWarnings(store, board.items)[card.id];
+  expect(check()).toBeUndefined();
+  const legacy = JSON.parse(card.meta!.latticeSnapshot!);
+  delete legacy.report.sources.find((s: { entry: number }) => s.entry).entryRevision;
+  const old = { ...card, meta: { ...card.meta, latticeSnapshot: JSON.stringify(legacy) } };
+  expect(knowledgeWarnings(store, [old])[card.id][0]).toContain('旧快照');
+  const current = previewLattice(store, null, id, run, cfg);
+  const excluded = await runLattice(store, null, id, { ...run, hash: current.hash }, cfg, reply);
+  const other = addReport(getBoard(store, id), excluded.report!, () => 'other');
+  saveEntry(store, { id: entry.id, question, answer: '未授权的替换内容' }, 1000);
+  expect(check()?.[0]).toContain('版本已更新');
+  expect(JSON.stringify(check())).not.toContain('未授权');
+  expect(Object.keys(knowledgeWarnings(store, other.items))).toHaveLength(0);
+  saveEntry(store, { id: entry.id, question, status: 'draft' });
+  expect(check()?.[0]).toContain('已停用');
+  deleteEntry(store, entry.id);
+  expect(check()?.[0]).toContain('已删除');
+  expect(card.meta!.latticeSnapshot).toContain('请向机构核对日期');
 });
