@@ -15,13 +15,13 @@ import { AnalysisMap } from './AnalysisMap';
 import { indexPassages } from '../core/lattice-passages';
 import { pendingSynthesis, replaceFinding, reviewedSummary } from '../core/lattice-coverage';
 import { matchLenses, selectLenses } from '../core/lattice-match';
-import { EvidenceGrid } from './EvidenceGrid';
+import { EvidenceGrid,SourceRoles } from './EvidenceGrid';
 import { QuoteContext } from './QuoteContext';
-import { reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
+import { evidenceGrid, reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
-import { usableMaterial, sourceUsage, chooseLenses, type FileChoice, type CheckTask, type SynthesisIssue, type Synthesis, type Finding, type Preview, type Report, type Run } from '../core/lattice';
+import { usableMaterial, chooseLenses, type FileChoice, type CheckTask, type SynthesisIssue, type Synthesis, type Finding, type Preview, type Report, type Run } from '../core/lattice';
 
 import { localFileLabels, previewScope } from './fileChanges';
 
@@ -163,13 +163,14 @@ export function LatticeDialog({
   }, []);
   const p = preview;
   const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources), [report]);
-  const usage = useMemo(() => report?.sources.map(source =>
-    source.layer === '问题' ? '' : sourceUsage(report, source).label), [report]);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
   const limits=useMemo(()=>scopeWarnings(report?.sources??sources),[report,sources]);
   const skipped=p?.materials.filter(m=>!usableMaterial(m)).length??0;
   const fileCounts=fileCountLabel(sources);
   const repeatedFiles=useMemo(()=>fileGroups(report?.sources??sources).filter(g=>g.length>1),[report,sources]);
+  const grid=useMemo(()=>report && evidenceGrid(report.rows,report.sources),[report]);
+  const usage=useMemo(()=>new Map(grid?.materials.map(m=>[m.id,m.role==='未引用'?'参与分析，未引用':
+    m.role==='仅支持'?'支持引文':m.role==='仅反向'?'反向引文':m.role==='需复核'?'引文需复核':m.role])),[grid]);
   const citationLine=useMemo(()=>report && citationOverview(report.rows,report.sources),[report]);
   const primaryCount = sources.filter(s => s.layer === '选中').length;
   const extraCount = sources.filter(s => s.layer === '关联' || s.layer === '知识库').length;
@@ -601,6 +602,7 @@ export function LatticeDialog({
                   }}>{report.models.find(m => m.id === row.model)?.name} · {row.citations.length} 支持 · {row.counterCitations?.length ?? 0} 反向</button>)}
                 </div>}
                 <footer>{review.coverage.line}
+                  {grid && <SourceRoles key={report.key} grid={grid} jump={jump}/>}
                   <div data-testid="citation-counts">{citationLine}</div>
                   {repeatedFiles.map(group=><div key={group[0].id} className="lg-review-links">
                     <span>同一文件{new Set(group.map(s=>s.fileVersion?.revision)).size>1?' · 版本不同':''}</span>
@@ -666,7 +668,7 @@ export function LatticeDialog({
           {!history?.stale && <BudgetLedger projectId={projectId} key={projectId+":"+report.key} sources={report.sources} jump={jump}/>}
           {timeline}
           {!ordinary && <>
-          <EvidenceGrid report={report} jump={jump} />
+          {grid && <EvidenceGrid report={report} grid={grid} jump={jump} />}
           <h4>逐项判断</h4>
           <p className="lg-caption">以下为模型推断。{report.indexed && '编号引用由本机还原。'}原文匹配只说明引文存在，请核对它是否支持判断。</p>
           <div className="lg-scroll lg-findings">
@@ -736,7 +738,7 @@ export function LatticeDialog({
             </table>
           </div>
           </>}
-          <h4>本次资料 · {report.sources.length}</h4>
+          <h4>本次资料 · {grid?.materials.length} 个编号{report.sources.length!==(grid?.materials.length??0) && '（另列问题或模型）'}</h4>
           {report.sources.map((s, i) => {
             const back = sourceReturn?.id === s.id ? sourceReturn : undefined;
             const direct = !sourceReturn && history?.citation?.ref === s.id ? history.citation : undefined;
@@ -752,7 +754,7 @@ export function LatticeDialog({
               }}
             >
               <summary>
-                {s.id} · {usage?.[i] && <>{usage[i]} · </>}{s.layer === '选中' ? '起始卡片' : s.layer}{materialScope(s).label && ` · ${materialScope(s).label}`}　{s.text.slice(0, 48)}
+                {s.id} · {usage.has(s.id) && <>{usage.get(s.id)} · </>}{s.layer === '选中' ? '起始卡片' : s.layer}{materialScope(s).label && ` · ${materialScope(s).label}`}　{s.text.slice(0, 48)}
               </summary>
               {history?.stale && <p className="lg-warning" data-testid="snapshot-caution">历史片段 · 来源资料需复核，引用方向仅对应分析当时的内容。</p>}
               {direct && <b>{direct.direction}引文 · {s.id}</b>}

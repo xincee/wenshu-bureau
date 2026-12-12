@@ -231,20 +231,35 @@ export function timelineGroups(events: DatedEvent[]) {
 
 // Keep direction relative to each judgment. Different perspectives can ask different questions.
 export function evidenceGrid(rows: Finding[], sources: Material[]) {
-  const materials = sources.filter((s) => s.layer !== '问题').map(({ id }) => {
+  const materials = sources.filter(s=>s.layer!=='问题' && s.layer!=='自定义模型').map(source => {
+    const id=source.id;
     const cells = rows.map((row) => {
-      const collect = (quotes: Citation[]) => [...new Set(quotes.filter((q) => q.ref === id).map((q) => q.quote))];
+      let invalid=0;
+      const collect = (quotes: Citation[]) => [...new Set(quotes.flatMap(q=>{
+        if(q.ref!==id) return [];
+        const match=verifyCitations(id,q.quote,[source]).citations[0];
+        if(!match){invalid++;return [];}
+        return [match.quote];
+      }))];
       const support = collect(row.citations);
       const counter = collect(row.counterCitations ?? []);
-      const label = support.length ? (counter.length ? '正反并存' : '支持') : counter.length ? '反向' : '未引用';
-      return { model: row.model, support, counter, label };
+      const label = support.length ? (counter.length ? '正反并存' : '支持') : counter.length ? '反向' : invalid?'需复核':'未引用';
+      return {model:row.model,support,counter,label,invalid};
     });
-    return { id, cells, used: cells.filter((c) => c.label !== '未引用').length };
+    const used=cells.filter(c=>c.support.length||c.counter.length).length;
+    const support=cells.some(c=>c.support.length);
+    const counter=cells.some(c=>c.counter.length);
+    const invalid=cells.some(c=>c.invalid);
+    const role=!usableMaterial(source)?'无可用正文':invalid?'需复核':support?(counter?'正反均有':'仅支持'):counter?'仅反向':'未引用';
+    return {id,cells,used,role,invalid};
   });
+  const groups=['未引用','需复核','无可用正文','正反均有','仅反向','仅支持'].map(role=>({
+    role,refs:materials.filter(m=>m.role===role).map(m=>m.id)
+  })).filter(g=>g.refs.length);
   return {
-    materials,
+    materials,groups,
     shared: materials.filter((m) => m.used > 1).length,
-    unused: materials.filter((m) => !m.used).length,
+    unused: materials.filter((m) => m.role==='未引用').length,
     unsupported: rows.filter((_, i) => !materials.some((m) => m.cells[i].support.length)).map((r) => r.model),
   };
 }

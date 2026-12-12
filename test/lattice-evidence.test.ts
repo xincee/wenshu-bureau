@@ -199,3 +199,17 @@ it('flags a local retry that infers abnormal funds from missing payment records'
   expect(reviewFinding(row).join('')).toContain('不能证明资金异常');
   expect(reviewFinding({...row,judgment:'无法确认是否已付款'})).toEqual([]);
 });
+
+it('按输入编号区分正反引用、未引用、无正文与待复核，不把无效引用算成支持',()=>{
+  const materials:Material[]=Array.from({length:6},(_,i)=>({...sources[1],id:'S'+(i+1),text:'预算审批已完成。'}));
+  materials[5].fileScope='unavailable';
+  const cite=(ref:string)=>({ref,quote:'预算审批已完成'});
+  const grid=evidenceGrid([{model:'a',judgment:'待检查',evidence:'原文匹配',counter:'',check:'',
+    citations:[cite('S1'),cite('S2'),cite('S6'),{ref:'S5',quote:'其他资料'}],counterCitations:[cite('S2'),cite('S3')]}],
+    [...materials,{...materials[0],id:'Q',layer:'问题'},{...materials[0],id:'M',layer:'自定义模型'}]);
+  expect(grid.materials.map(m=>m.role)).toEqual(['仅支持','正反均有','仅反向','未引用','需复核','无可用正文']);
+  expect(grid.unused).toBe(1);
+  expect(grid.groups.flatMap(g=>g.refs).sort()).toEqual(materials.map(m=>m.id));
+  expect(grid.materials[4].cells[0].support).toEqual([]);
+  expect(grid.materials[5].used).toBe(0);
+});

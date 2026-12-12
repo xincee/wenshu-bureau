@@ -627,6 +627,16 @@ try {
   await verdict.getByText('待复核', { exact: true }).waitFor();
   assert.match(await verdict.innerText(), /撤回对象待核对/);
   assert.match(await verdict.innerText(),/同一文件 · 版本不同/);
+  const roles132=verdict.getByTestId('source-roles');
+  await roles132.getByRole('button',{name:'未引用 1'}).click();
+  const unused132=roles132.getByRole('button',{name:'打开未引用资料 S9'});
+  await unused132.click();
+  assert.match(await page.locator('.lg-report > details[open] summary:focus').innerText(),/此前发布的旧版文件/);
+  await page.getByRole('button',{name:'返回引用处'}).click();
+  assert(await unused132.evaluate(el=>el===document.activeElement));
+  assert(await roles132.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await roles132.getByRole('button',{name:'仅支持 1'}).click();
+  assert.equal(await unused132.count(),0);
   const other131=verdict.getByRole('button',{name:'查看片段 S9'});
   await other131.click();
   assert.match(await page.locator('.lg-report > details[open] summary:focus').innerText(),/此前发布的旧版文件/);
@@ -753,6 +763,7 @@ try {
     await page.getByRole('button',{name:ordinaryMode?'开始普通分析':'开始交叉分析'}).click({timeout:4000});
     await page.getByTestId('lattice-report').waitFor({timeout:4000});
     assert.match(await page.getByTestId('citation-counts').innerText(),/文件 2 个 · 文件片段 2 个/);
+    assert.match(await page.getByTestId('source-roles').innerText(),/仅支持 2/);
     const scopeBoth=page.getByTestId('report-scope');
     assert.match(await scopeBoth.innerText(),/仅覆盖部分资料 · 1 个编号/);
     assert.equal(await scopeBoth.getByRole('button',{name:/S1.*索引可能缺页或截断/}).count(),1);
@@ -996,7 +1007,11 @@ try {
     assert(await link.evaluate(el => el === document.activeElement));
     await coverage.getByRole('button', { name: /查看失败预演 · 缺支持引文/ }).click();
     assert.match(await focused.innerText(), /需核实客户要求/);
-    assert.equal(await coverage.getByRole('button').count(), 2);
+    assert.equal(await coverage.locator('li').getByRole('button').count(),2);
+    const directions=coverage.getByTestId('source-roles');
+    assert.equal(await directions.getByRole('button').count(),2);
+    assert.match(await directions.innerText(),/正反均有 1/);
+    assert.match(await directions.innerText(),/仅支持 1/);
   };
   await checkLinks();
   if (process.env.COVERAGE_CAPTURE) await coverage.screenshot({ path: process.env.COVERAGE_CAPTURE });
