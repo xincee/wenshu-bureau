@@ -153,12 +153,23 @@ try {
   assert.match(coverageText, /请求 3 个视角 · 有效返回 3 · 不同判断 3 · 有支持引文 2/);
   assert.match(coverageText, /缺少支持引文 · 失败预演/);
   assert(!coverageText.includes('报告可能影响排期'));
+  const backToCitation = async trigger => {
+    await page.keyboard.press('Tab');
+    const back = page.getByRole('button', { name: '返回引用处' });
+    assert(await back.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Enter');
+    assert(await trigger.evaluate(el => el === document.activeElement));
+  };
   const checkLinks = async () => {
     const link = coverage.getByRole('button', { name: '查看前置条件 · 支持 1 · 反向 1' });
     await link.focus();
     await page.keyboard.press('Enter');
     const focused = page.locator('.lg-findings tr:focus');
     assert.match(await focused.innerText(), /无法确认产品已上线/);
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator('button:focus').innerText(), '返回复核提示');
+    await page.keyboard.press('Enter');
+    assert(await link.evaluate(el => el === document.activeElement));
     await coverage.getByRole('button', { name: /查看失败预演 · 缺支持引文/ }).click();
     assert.match(await focused.innerText(), /需核实客户要求/);
     assert.equal(await coverage.getByRole('button').count(), 2);
@@ -201,6 +212,7 @@ try {
   assert.match(await grid.locator('.lg-inspect').innerText(), /存在调整排期的可能/);
   await grid.getByRole('button', { name: '查看 S2 原文' }).click();
   assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
+  await backToCitation(grid.getByRole('button', { name: '查看 S2 原文' }));
   assert(await timeline.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   await page.setViewportSize({ width: 1320, height: 860 });
   assert.equal(await findings.locator('td').first().evaluate((cell) => getComputedStyle(cell).display), 'table-cell');
@@ -210,6 +222,7 @@ try {
   await page.getByText('正反引文并存，请核对时间和适用条件。').waitFor();
   await page.getByRole('button', { name: '查看反向来源 S2' }).click();
   assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
+  await backToCitation(page.getByRole('button', { name: '查看反向来源 S2' }));
   const context = page.locator('.lg-context').filter({ hasText: '上下文 · 2 处' });
   await context.locator('summary').click();
   assert.deepEqual(await context.locator('mark').allTextContents(), ['上线前需检测报告', '上线前需检测报告']);

@@ -79,6 +79,8 @@ export function LatticeDialog({
     setGrant(false);
     setChoices((prior) => new Map([...prior].filter(([, enabled]) => !enabled)));
     setSelected(next.materials.filter((m) => (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
+    setSourceReturn(undefined);
+    setIssueReturn(undefined);
     setReport(undefined);
   };
   useEffect(() => {
@@ -98,10 +100,27 @@ export function LatticeDialog({
   const dates = datedSources(report?.sources ?? sources);
   const findingEls = useRef(new Map<number, HTMLTableRowElement>());
   const sourceEls = useRef(new Map<string, HTMLElement>());
-  const jump = (id: string) => {
+  const [sourceReturn, setSourceReturn] = useState<{ id: string; trigger: HTMLButtonElement }>();
+  const [issueReturn, setIssueReturn] = useState<{ index: number; trigger: HTMLButtonElement }>();
+  const title = useRef<HTMLHeadingElement>(null);
+  React.useLayoutEffect(() => {
+    if (!report) return;
+    const body = title.current?.closest('.modal-body');
+    if (body) body.scrollTop = 0;
+    title.current?.focus({ preventScroll: true });
+  }, [report]);
+  const restore = (trigger: HTMLButtonElement) => {
+    const target = trigger.isConnected && trigger.getClientRects().length ? trigger : title.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  };
+  const jump = (id: string, trigger?: HTMLButtonElement) => {
     const details = sourceEls.current.get(id);
     if (!details) return;
-    if (details instanceof HTMLDetailsElement) details.open = true;
+    if (details instanceof HTMLDetailsElement) {
+      details.open = true;
+      if (trigger) setSourceReturn({ id, trigger });
+    }
     details.querySelector<HTMLElement>('summary, input')?.focus({ preventScroll: true });
     details.scrollIntoView({ block: 'center' });
   };
@@ -121,7 +140,7 @@ export function LatticeDialog({
                   <div className="lg-event" key={i}>
                     <span data-kind={event.kind}>{event.kind}</span>
                     <button type="button" className="lg-link" aria-label={'时间轴来源 ' + event.ref}
-                      onClick={() => jump(event.ref)}>{event.ref}</button>
+                      onClick={e => jump(event.ref, e.currentTarget)}>{event.ref}</button>
                     <span>{event.context}</span>
                   </div>
                 ))}
@@ -212,6 +231,11 @@ export function LatticeDialog({
             </button>
             {report ? (
               <>
+                <label className="lg-layout">
+                  <input type="checkbox" data-testid="lattice-layout-choice" checked={!preserveLayout}
+                    disabled={busy} onChange={(e) => setPreserveLayout(!e.target.checked)} />
+                  自动排列整张看板并记住本项目设置
+                </label>
                 <button className="btn" disabled={busy} onClick={() => void handle(() => refresh(question))}>
                   返回选择资料
                 </button>
@@ -253,23 +277,13 @@ export function LatticeDialog({
             </p>
           )}
           <div className="lg-summary">
-            <h3>{report.question}</h3>
-            {report.indexed === true && <p>编号引用 · 引文由本次资料还原，仍需核对引用方向和判断。</p>}
-            {!history && (
-              <div>
-                <label>
-                  <input type="checkbox" data-testid="lattice-layout-choice" checked={!preserveLayout}
-                    disabled={busy} onChange={(e) => setPreserveLayout(!e.target.checked)} />
-                  自动排列整张看板并记住本项目设置
-                </label>
-              </div>
-            )}
+            <h3 ref={title} tabIndex={-1}>{report.question}</h3>
             {review && (
               <section data-testid="analysis-coverage" className="lg-verdict" data-review={!review.accepted}>
                 <h4>{review.accepted ? '综合推断' : '待复核'}</h4>
-                <p>{review.summary}</p>
+                <p className="lg-lead">{review.summary}</p>
                 {review.accepted
-                  ? <p><strong>分歧与盲区</strong>　{review.disagreement}</p>
+                  ? <div className="lg-dissent"><strong>分歧与盲区</strong><p>{review.disagreement}</p></div>
                   : <ul>{review.issues.map(({ note, indices }, index) => (
                     <li key={index}>
                       {note}
@@ -277,7 +291,8 @@ export function LatticeDialog({
                         {indices.map((i) => {
                           const row = report.rows[i];
                           const name = report.models.find((model) => model.id === row.model)?.name;
-                          return <button type="button" key={i} className="lg-link" onClick={() => {
+                          return <button type="button" key={i} className="lg-link" onClick={e => {
+                            setIssueReturn({ index: i, trigger: e.currentTarget });
                             const target = findingEls.current.get(i);
                             target?.focus({ preventScroll: true });
                             target?.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -328,7 +343,7 @@ export function LatticeDialog({
           <p>{citationOverview(report.rows)}</p>
           <EvidenceGrid report={report} jump={jump} />
           <h4>逐项判断</h4>
-          <p className="lg-caption">以下为模型推断。原文匹配仅说明引文存在，仍需核对它是否支持判断。</p>
+          <p className="lg-caption">以下为模型推断。{report.indexed && '编号引用由本机还原。'}原文匹配只说明引文存在，请核对它是否支持判断。</p>
           <div className="lg-scroll lg-findings">
             <table>
               <thead>
@@ -349,6 +364,8 @@ export function LatticeDialog({
                       {report.models.find((m) => m.id === r.model)?.name}
                       <br />
                       <small>v{report.models.find((m) => m.id === r.model)?.version}</small>
+                      {issueReturn?.index === i && <button className="lg-link lg-back" type="button"
+                        onClick={() => restore(issueReturn.trigger)}>返回复核提示</button>}
                     </th>
                     <td data-label="判断与依据">
                       <p className="lg-judgment">{r.judgment}</p>
@@ -361,7 +378,7 @@ export function LatticeDialog({
                             className="lg-link"
                             type="button"
                             aria-label={'查看来源 ' + c.ref}
-                            onClick={() => jump(c.ref)}
+                            onClick={e => jump(c.ref, e.currentTarget)}
                           >
                             {c.ref}
                           </button>{' '}
@@ -375,7 +392,7 @@ export function LatticeDialog({
                       {r.counterCitations?.map((c, i) => (
                         <div className="lg-quote" key={i}>
                           <button className="lg-link" type="button" aria-label={'查看反向来源 ' + c.ref}
-                            onClick={() => jump(c.ref)}>{c.ref}</button>{' '}“{c.quote}”
+                            onClick={e => jump(c.ref, e.currentTarget)}>{c.ref}</button>{' '}“{c.quote}”
                           <QuoteContext report={report} citation={c} />
                         </div>
                       ))}
@@ -402,6 +419,8 @@ export function LatticeDialog({
               <summary>
                 {s.id} · {s.layer}　{s.text.slice(0, 48)}
               </summary>
+              {sourceReturn?.id === s.id && <button className="lg-link lg-back" type="button"
+                onClick={() => restore(sourceReturn.trigger)}>返回引用处</button>}
               <p>{s.text}</p>
               {s.card && (
                 <button className="btn btn-sm" onClick={() => onLocate(s.card!)}>

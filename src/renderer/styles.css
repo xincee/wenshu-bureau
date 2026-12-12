@@ -1248,3 +1248,8 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-prompt small {display:inline-block; margin-left:10px; color:var(--muted); font-weight:400}
 .lattice .lg-source {line-height:1.75; overflow-wrap:anywhere; user-select:text}
 .lattice fieldset article:focus-within {border-color:var(--primary)}
+.lattice .lg-layout {margin-right:auto; align-self:center; font-size:13px; line-height:1.6}
+.lattice .lg-back {display:block; margin-top:8px; padding:5px 8px; white-space:normal}
+.lg-report .lg-lead {font-size:16px; font-weight:550; line-height:1.75}
+.lg-report .lg-dissent {margin-top:16px; padding-inline-start:12px; border-inline-start:3px solid var(--tone)}
+.lg-report .lg-dissent p {margin-top:3px}

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { evidenceGrid } from '../core/lattice-evidence';
 import type { Report } from '../core/lattice';
 
-export function EvidenceGrid({ report, jump }: { report: Report; jump: (id: string) => void }) {
+export function EvidenceGrid({ report, jump }: { report: Report; jump: (id: string, trigger: HTMLButtonElement) => void }) {
   const [selected, setSelected] = useState<{ id: string; column: number }>();
   const [filter, setFilter] = useState('全部');
   const inspector = useRef<HTMLTableCellElement>(null);
@@ -45,7 +45,7 @@ export function EvidenceGrid({ report, jump }: { report: Report; jump: (id: stri
                 <React.Fragment key={id}>
                   <tr>
                     <th scope="row">
-                      <button type="button" className="lg-link" aria-label={'定位资料 ' + id} onClick={() => jump(id)}>{id}</button>
+                      <button type="button" className="lg-link" aria-label={'定位资料 ' + id} onClick={e => jump(id, e.currentTarget)}>{id}</button>
                     </th>
                     {cells.map((cell, column) => (
                       <td key={cell.model}>
@@ -65,7 +65,7 @@ export function EvidenceGrid({ report, jump }: { report: Report; jump: (id: stri
                         <strong>{name(active.model)} · {report.rows[selected.column].judgment}</strong>
                         {active.support.map((q) => <p key={'s' + q}>支持　“{q}”</p>)}
                         {active.counter.map((q) => <p key={'c' + q}>反向　“{q}”</p>)}
-                        <button type="button" className="lg-link" onClick={() => jump(id)}>查看 {id} 原文</button>
+                        <button type="button" className="lg-link" onClick={e => jump(id, e.currentTarget)}>查看 {id} 原文</button>
                       </td>
                     </tr>
                   )}
