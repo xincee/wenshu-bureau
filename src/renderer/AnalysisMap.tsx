@@ -1,4 +1,4 @@
-import { quotedMetrics } from '../core/analysis-metrics';
+import { metricOverview } from '../core/analysis-metrics';
 import React, { useState } from 'react';
 import type { Report } from '../core/lattice';
 import { citationKey } from '../core/lattice-evidence';
@@ -8,7 +8,7 @@ export function AnalysisMap({ report, jump }: {
   jump: (ref: string, trigger: HTMLButtonElement) => void;
 }) {
   const [active, setActive] = useState(0);
-  const metrics = React.useMemo(() => quotedMetrics(report), [report]);
+  const { charts: metrics, notes } = React.useMemo(() => metricOverview(report), [report]);
   const rows = report.rows;
   const links = rows.map(row => [
     ...row.citations.map(c => ({ ...c, opposing: false })),
@@ -21,9 +21,9 @@ export function AnalysisMap({ report, jump }: {
   });
   const name = (i: number) => report.models.find(m => m.id === rows[i].model)?.name ?? '要点';
   const related = metrics.flatMap(([metric, points]) => {
-    const current = points.filter(p => p.index === active);
-    return points.filter(p => p.index !== active && current.some(c => c.ref !== p.ref))
-      .map(p => ({ ...p, metric }));
+    const current = points.filter(p => p.indices.includes(active));
+    return points.filter(p => current.some(c => c.ref !== p.ref))
+      .flatMap(p => p.indices.filter(index => index !== active).map(index => ({ ...p, index, metric })));
   });
   const linked = sources.filter(s => s.refs[active]?.length);
   if (!rows.length) return null;
@@ -46,6 +46,13 @@ export function AnalysisMap({ report, jump }: {
         </button>)}
       </details>;
     })}
+    {!!notes.length && <details data-testid="metric-notes">
+      <summary>仅列原文 · {notes.length} 项未绘图</summary>
+      {notes.map((note, i) => <p key={i}>
+        <button type="button" className="lg-link" onClick={e => jump(note.ref, e.currentTarget)}>{note.ref}</button>
+        {' '}<b>{note.reason}</b>　{note.quote}
+      </p>)}
+    </details>}
     <details open>
       <summary>内容连线 · 第 {active + 1} 条关联 {linked.length} 份资料</summary>
       <div className="am-tree">

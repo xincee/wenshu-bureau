@@ -1,25 +1,76 @@
 import type { Report } from './lattice';
 
-// Only compare explicitly named, same-unit values in quoted source text.
-export function quotedMetrics(report: Report) {
-  const groups = new Map<string, { index: number; ref: string; label: string; value: number; quote: string }[]>();
-  const seen = new Set<string>();
+type Point = { indices: number[]; ref: string; label: string; value: number; quote: string };
+type Note = { ref: string; quote: string; reason: string };
+
+const metric = /(销售额|营收|销量|利润|成本|预算|报价|单价|库存|交付量|完成率|增长率|毛利率)\s*(?:为|是|[:：])?\s*(\d+(?:\.\d+)?)\s*(万元|亿元|元|件|台|吨|箱|%|％)/gu;
+const qualifier = /(?:\d{2,4}年)?(?:\d{1,2}月(?:\d{1,2}日)?|第?[一二三四1-4]季度|[上下]半年)|\d{4}年|\d{4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?|(?:本|上|下|去|今|明)(?:月|季|周|年)|未含税|不含税|含税|未税|税前|税后|人民币|港币|港元|新台币|台币|美元|欧元|CNY|RMB|HKD|USD|EUR|实际|预计|目标|计划|累计|[净毛总](?=利润|成本|销量|营收|销售额|预算)/gi;
+const boundary = /[，,。；;！？\n]/u;
+
+// Use the source clause, not just the quote. A model may stop at 元 in 元/件.
+function context(text: string, start: number, end: number) {
+  const prefix = text.slice(0, start).split(boundary).pop() ?? '';
+  const suffix = text.slice(end).split(boundary)[0];
+  const quote = (prefix + text.slice(start, end) + suffix).trim();
+  const scope = [...new Set(quote.match(qualifier) ?? [])].sort().join(' · ');
+  if (Array.from(quote.matchAll(metric)).length > 1) {
+    return { quote, scope, reason: '同一分句有多个数值，需核对归属', clause: start - prefix.length };
+  }
+  const reason = /^\s*(?:至|到|约|以上|以下|左右|以内|起|多|上下|余|或以上|或以下|[~～—–－-])/u.test(suffix)
+    ? '区间或非精确值'
+    : /^\s*(?:[\/／每]|按|一[件台箱吨])/u.test(suffix) ? '含计价基准'
+    : /未达|不满|不超过|至少|至多|低于|高于|超过|少于|大于|约|预估|暂估|不低于|不高于|不得|并非|不是|否认|取消|尚未|不再|[<>≤≥]/u.test(quote)
+      ? '含限制条件'
+    : /\d+\s*(?:至|到|[~～—–－-])\s*\d+|同比|环比|折合|折算|换算/u.test(quote) ? '统计口径需核对'
+    : '';
+  return { quote, scope, reason };
+}
+
+export function metricOverview(report: Report) {
+  const groups = new Map<string, Map<string, Point>>();
+  const notes = new Map<string, Note>();
   for (const [index, row] of report.rows.entries()) {
     for (const { ref, quote } of [...row.citations, ...(row.counterCitations ?? [])]) {
       const source = report.sources.find(s => s.id === ref && s.layer !== '问题');
-      if (!source?.text.includes(quote)) continue;
-      const pattern = /(销售额|营收|销量|利润|成本|预算|报价|单价|库存|交付量|完成率|增长率|毛利率)\s*(?:为|是|[:：])?\s*(\d+(?:\.\d+)?)\s*(万元|亿元|元|件|台|吨|箱|%|％)(?![\d/／每至到~～—-])/gu;
-      for (const m of quote.matchAll(pattern)) {
-        const label = m[2] + m[3];
-        const key = m[1] + ' · ' + m[3].replace('％','%');
-        const id = JSON.stringify([key,ref,quote,m.index]);
-        if (seen.has(id) || !Number.isSafeInteger(Math.trunc(Number(m[2])))) continue;
-        seen.add(id);
-        const group = groups.get(key) ?? [];
-        group.push({ index, ref, label, value: Number(m[2]), quote });
+      if (!source || !quote) continue;
+      const offset = source.text.indexOf(quote);
+      if (offset < 0) continue;
+      for (const m of quote.matchAll(metric)) {
+        if (source.text.indexOf(quote, offset + 1) >= 0) {
+          notes.set(JSON.stringify([ref, quote]), { ref, quote, reason: '原文有多处匹配' });
+          break;
+        }
+        const start = offset + m.index;
+        const end = start + m[0].length;
+        const id = JSON.stringify([ref, start]);
+        const ctx = context(source.text, start, end);
+        const reason = ctx.reason || (source.truncated && end === source.text.length ? '片段末尾可能截断' : '');
+        if (reason || !Number.isSafeInteger(Math.trunc(Number(m[2])))) {
+          notes.set(ctx.clause === undefined ? id : JSON.stringify([ref, ctx.clause]), { ref, quote: ctx.quote, reason: reason || '数值超出精度' });
+          continue;
+        }
+        const key = [m[1], m[3].replace('％','%'), ctx.scope].filter(Boolean).join(' · ');
+        const group = groups.get(key) ?? new Map<string, Point>();
+        const previous = group.get(id);
+        if (previous) {
+          if (!previous.indices.includes(index)) previous.indices.push(index);
+        } else {
+          group.set(id, { indices: [index], ref, label: m[2] + m[3], value: Number(m[2]), quote: ctx.quote });
+        }
         groups.set(key, group);
       }
     }
   }
-  return [...groups].filter(([, points]) => points.length > 1);
+  const charts: [string, Point[]][] = [];
+  for (const [key, group] of groups) {
+    const points = [...group.values()];
+    if (points.length > 1) charts.push([key, points]);
+    else {
+      const { ref, quote } = points[0];
+      notes.set([...group.keys()][0], { ref, quote, reason: '无同口径对照项' });
+    }
+  }
+  return { charts, notes: [...notes.values()] };
 }
+
+export const quotedMetrics = (report: Report) => metricOverview(report).charts;

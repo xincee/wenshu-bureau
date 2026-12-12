@@ -1,0 +1,41 @@
+import { expect, it } from 'vitest';
+import { metricOverview } from '../src/core/analysis-metrics';
+import type { Report } from '../src/core/lattice';
+
+function analyze(text: string, quotes = [text], truncated = false) {
+  return metricOverview({
+    key: '', summary: '', question: '', disagreement: '', sourceHash: '', models: [],
+    sources: [{ id: 'S1', text, truncated, layer: '选中', sensitive: false }],
+    rows: quotes.map(quote => ({ model:'a', judgment:'', check:'', counter:'', evidence:'原文匹配',
+      citations: [{ ref: 'S1', quote }] })),
+  } satisfies Report);
+}
+
+it.each([
+  '1月销量80台，2月销量100台',
+  '1月销量80台和2月销量100台',
+  '含税报价120元与未税报价100元',
+  '2025年销量80台，2026年销量100台',
+  '含税报价120元，未税报价100元',
+  '人民币报价120元，港币报价100元',
+  '目标销量80台，实际销量100台',
+  '报价100元 至 120元，报价80元',
+  '报价100元以上，报价80元',
+  '报价100元 / 件，报价80元',
+  '预计成本100万元，实际成本80万元',
+  '预算100万元，预算80亿元',
+])('keeps different scopes or limits out of one chart: %s', text => {
+  const result = analyze(text);
+  expect(result.charts).toEqual([]);
+  expect(result.notes).toHaveLength(text.includes('，') ? 2 : 1);
+});
+it('looks beyond a cropped quote for a hidden denominator and for a truncated source', () => {
+  expect(analyze('甲报价100元/件，乙报价80元', ['报价100元','报价80元']).notes[0].reason).toBe('含计价基准');
+  expect(analyze('甲报价100元，乙报价80元', undefined, true).charts).toEqual([]);
+});
+it('counts overlapping quotes once and retains both information links', () => {
+  const { charts } = analyze('1月甲销量80台，1月乙销量80台', ['甲销量80台','1月甲销量80台','乙销量80台']);
+  expect(charts[0][0]).toBe('销量 · 台 · 1月');
+  expect(charts[0][1].map(p => p.indices)).toEqual([[0,1],[2]]);
+  expect(analyze('甲报价100元，乙报价100元', ['报价100元']).notes[0].reason).toBe('原文有多处匹配');
+});

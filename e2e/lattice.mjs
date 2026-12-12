@@ -113,6 +113,7 @@ try {
             { category:'数据', judgment:'甲报价120元', ref:'S1', quote:'甲报价120元', check:'核对报价有效期' },
             { category:'数据', judgment:'乙报价80元', ref:'S1', quote:'乙报价80元' },
             { category:'数据', judgment:'丙报价90元', ref:'S2', quote:'丙报价90元' },
+            { category:'数据', judgment:'丁按件报价', ref:'S2', quote:'丁报价50元' },
           ] });
         });
         return core.runLattice(db, null, id, args[1], config, chat);
@@ -509,7 +510,7 @@ try {
   assert.equal(await overview.getByRole('button', { name: /标记完成|重新打开/ }).count(), 0);
   assert.equal(calls, 1);
   archived = false;
-  core.saveBoard(db, id, {items:[{...items[0],text:'甲报价120元，乙报价80元。'}, {...items[1],text:'丙报价90元。'}],edges:[{id:'base-link',from:'n0',to:'n1',kind:'relation'}]});
+  core.saveBoard(db, id, {items:[{...items[0],text:'甲报价120元，乙报价80元。'}, {...items[1],text:'丙报价90元。丁报价50元/件。'}],edges:[{id:'base-link',from:'n0',to:'n1',kind:'relation'}]});
   await page.reload();
   await filterRelations.click();
   assert.equal(await filterRelations.getAttribute('aria-pressed'), 'true');
@@ -526,6 +527,11 @@ try {
   const map = page.getByTestId('analysis-map');
   await map.waitFor();
   assert.equal(await map.getByTestId('metric-chart').getByRole('button').count(), 3);
+  const notes = map.getByTestId('metric-notes');
+  await notes.locator('summary').click();
+  assert.match(await notes.innerText(), /含计价基准.*50元\/件/);
+  await notes.getByRole('button').click();
+  await backToCitation(notes.getByRole('button'));
   await map.getByRole('button', {name:/同指标.*丙报价/}).click();
   assert.match(await map.locator('.am-tree strong').innerText(), /丙报价/);
   await map.getByRole('button', {name:/同指标.*甲报价/}).click();
@@ -544,6 +550,7 @@ try {
   await page.reload();
   await page.getByTestId('lattice-history').click();
   await map.getByTestId('metric-chart').waitFor();
+  await map.getByTestId('metric-notes').waitFor();
   assert.equal(await page.locator('.lg-findings').count(), 0);
   await page.keyboard.press('Escape');
   await sourceLines.first().dispatchEvent('mousedown');
