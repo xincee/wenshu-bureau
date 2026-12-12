@@ -10,6 +10,10 @@ export function hasMetricQuote(quote:string) {
   return !!quote.match(metric);
 }
 const qualifier = /(?:\d{2,4}年)?(?:\d{1,2}月(?:\d{1,2}日)?|第?[一二三四1-4]季度|[上下]半年)|\d{4}年|\d{4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?|(?:本|上|下|去|今|明)(?:月|季|周|年)|未含税|不含税|含税|未税|税前|税后|人民币|港币|港元|新台币|台币|美元|欧元|CNY|RMB|HKD|USD|EUR|实际|预计|目标|计划|累计|[净毛总](?=利润|成本|销量|营收|销售额|预算)/gi;
+export function metricGroup(name:string,unit:string,prefix:string) {
+  const scope=[...new Set(prefix.match(qualifier) ?? [])].sort();
+  return [name,unit,...scope].join(' · ');
+}
 const boundary = /[，,。；;！？\n]/u;
 
 // Use the source clause, not just the quote. A model may stop at 元 in 元/件.
@@ -209,11 +213,10 @@ function bodyMetricChange(old:string,current:string,quote:string) {
     prev[2].length>24 || next[2].length>24) return;
   const difference = metricDifference(prev[2],next[2],prev[3]);
   if (!difference) return;
-  const scope = [...new Set(prefix.match(qualifier) ?? [])].sort();
   const budget = prev[1]==='预算' && ['元','万元','亿元'].includes(prev[3]) &&
     /\p{L}/u.test(prefix.replace(qualifier,'').replace(/^(?:总|净|毛|旧|新|原|当前)$/u,'')) ?
     {subject:prefix,unit:prev[3]} : undefined;
-  return {budget,start,group:[prev[1],prev[3],...scope].join(' · '),oldValue:Number(prev[2]),newValue:Number(next[2]),
+  return {budget,start,group:metricGroup(prev[1],prev[3],prefix),oldValue:Number(prev[2]),newValue:Number(next[2]),
     before:prev[0].slice(prev[0].indexOf(prev[2])),after:next[0].slice(next[0].indexOf(next[2])),difference};
 }
 

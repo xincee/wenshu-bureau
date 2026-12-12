@@ -1,12 +1,24 @@
 import {assertBoardWritable,getProject,sha256Hex} from './projects';
 import type {Store} from './store';
-import {metricDifference,type MetricChange} from './analysis-metrics';
+import {metricGroup,metricDifference,type MetricChange} from './analysis-metrics';
 
 export function validLimit(value:string) {
   return typeof value==='string' && value.length<=24 && /^\d+(?:\.\d+)?$/.test(value);
 }
 
-export function limitScope(card:string,change:MetricChange) {
+export type BudgetPlan={subject:string;unit:string;amount:string};
+export function planLimitScope(card:string,plan:BudgetPlan) {
+  return limitScope(card,{budget:plan,group:metricGroup('预算',plan.unit,plan.subject)});
+}
+
+export function planBudgetStatus(plan:BudgetPlan,limit:string) {
+  if (!validLimit(limit) || !validLimit(plan.amount)) return;
+  const diff=metricDifference(limit,plan.amount,plan.unit);
+  const over=!!diff?.startsWith('+');
+  return {over,label:over?'预算超出上限':diff?'预算在上限内':'预算已达上限',excess:over?diff!.slice(1):''};
+}
+
+export function limitScope(card:string,change:Pick<MetricChange,'budget'|'group'>) {
   if (!card || !change.budget) return;
   return sha256Hex(JSON.stringify([card,change.budget.subject,change.group]));
 }

@@ -242,7 +242,7 @@ export function LatticeDialog({
     [history?.stale,report,sources]);
   const scopeLabel=history?'分析时的文件快照':report?'本次分析的文件':'当前勾选的文件';
   const discrepancies=<>
-    {budgets.length>0 && <BudgetReview conflicts={budgets} jump={jump} label={scopeLabel}/>}
+    {budgets.length>0 && <BudgetReview projectId={projectId} conflicts={budgets} jump={jump} label={scopeLabel}/>}
     {conflicts.length>0 && <ScheduleReview conflicts={conflicts} projectId={projectId} jump={jump}
     label={scopeLabel}
     key={JSON.stringify([projectId,conflicts.map(c=>[c.key,c.evidence.map(e=>[e.file,e.revision,e.card,e.day])])])}/>}

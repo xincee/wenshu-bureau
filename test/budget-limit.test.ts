@@ -43,3 +43,14 @@ it('按项目持久化规则，移除及删除项目时清除',async()=>{
   deleteProject(db,a);
   expect(db.getKv('budget.limit.'+a+'.'+scope)).toBeUndefined();
 });
+
+import {planLimitScope,planBudgetStatus} from '../src/core/budget-limit';
+it('跨文件上限沿用相同口径，单份预算不推断变化方向',()=>{
+  const plan={unit:'万元',amount:'16.25',subject:'甲'};
+  expect(planLimitScope('c',plan)).toBe(limitScope('c',change()));
+  expect(planLimitScope('c',{...plan,subject:'甲含税'})).toBe(limitScope('c',change('甲含税')));
+  expect(planLimitScope('c',{...plan,unit:'元'})).not.toBe(planLimitScope('c',plan));
+  expect(planBudgetStatus(plan,'16')).toEqual({over:true,label:'预算超出上限',excess:'0.25万元'});
+  expect(planBudgetStatus(plan,'16.25')?.label).toBe('预算已达上限');
+  expect(planBudgetStatus(plan,'17')?.label).toBe('预算在上限内');
+});
