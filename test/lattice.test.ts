@@ -586,3 +586,18 @@ it.each([false,true])('verifies a multi-source judgment through the board snapsh
   expect(restored.rows[1].evidence).toBe('部分匹配');
   expect(restored.rows[1].citations).toHaveLength(1);
 });
+
+it('uses compact reference arrays only on indexed local grids and restores original excerpts', async () => {
+  const {store,id,run} = await setup();
+  const local = {...cfg,baseUrl:'http://localhost'};
+  const preview = previewLattice(store,null,id,run,local);
+  const input = {...run,indexed:true,hash:preview.hash};
+  const request = latticeRequest(preview,input);
+  expect(request.messages[0].content).toContain('"refs":[]');
+  expect(latticeRequest(preview,{...input,indexed:false}).messages[0].content).not.toContain('"refs":[]');
+  expect(latticeRequest(preview,{...input,mode:'ordinary'}).messages[0].content).not.toContain('"refs":[]');
+  const {report} = await runLattice(store,null,id,input,local,async () => JSON.stringify({
+    rows:request.models.map(m => ({model:m.id,judgment:m.method,refs:['S1.1'],against:[]})),
+  }));
+  expect(report!.rows[0]).toMatchObject({evidence:'原文匹配',citations:[{ref:'S1',quote:'检测报告推迟至12月22日'}]});
+});

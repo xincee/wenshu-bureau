@@ -60,3 +60,23 @@ it('checks supplemental passages separately and keeps only authorized, distinct 
   expect(check({extraSupport:[{ref:'S3.2'},{ref:'S4.1'},{ref:'S1.1'}],counterRef:''}).evidence).toBe('部分匹配');
   expect(check({ref:'S2.1',extraSupport:[{ref:'S1.1'}]}).evidence).toBe('证据不足');
 });
+
+it('checks compact local arrays against the authorized passage index without repairing mixed formats', () => {
+  const row = {model:lenses[0].id, judgment:'开售条件仍需确认', refs:['S3.1','S3.2'], against:['S4.1']};
+  const verify = (change:object) => verifyRows([{...row,...change}], lenses.slice(0,1), sources, passages)[0];
+  expect(verify({})).toMatchObject({evidence:'原文匹配',citations:[
+    {ref:'S3',quote:passages[0].quote},{ref:'S3',quote:passages[1].quote}],
+    counterCitations:[{ref:'S4',quote:passages[2].quote}]});
+  for (const invalid of ['S2.1','S1.1','S3.0','S3.2','S3.1,S4.1',{},null]) {
+    const result = verify({refs:['S3.2',invalid]});
+    expect(result.evidence).toBe('部分匹配');
+    expect(result.citations).toEqual([{ref:'S3',quote:passages[1].quote}]);
+  }
+  for (const change of [{against:['S3.2']},{against:null},{against:'S4.1'},{quote:'伪造内容'},
+    {ref:'S4.1'}, {refs:['S3.1','S3.2','S4.1','S1.1'],against:[]}]) {
+    expect(verify(change).evidence).toBe('部分匹配');
+  }
+  for (const refs of [[],null,undefined,'S3.1',['S3.1,S3.2']]) expect(verify({refs}).evidence).toBe('证据不足');
+  expect(verifyRows([row],lenses.slice(0,1),sources,null)[0].citations).toEqual([]);
+  expect(verifyRows([row],lenses.slice(0,1),sources,passages,'ordinary')[0].citations).toEqual([]);
+});

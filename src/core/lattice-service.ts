@@ -306,6 +306,12 @@ export function latticeRequest(pre: Preview, run: Run) {
       JSON.stringify({summary:'',disagreement:'',rows:[{category:'',judgment:'',ref:'',...(passages ? {} : {quote:''}),check:''}]})
     : run.extract
     ? '从材料提炼一个可复用的思维模型。给出定义和操作方法、适用限制、逐字引文及来源编号。无依据返回 {}。比较其他资料，列出能补充或反驳该方法的不同来源原文。没有则 checks 为空数组。格式 {"name":"","method":"","limit":"","ref":"S1","quote":"","checks":[{"ref":"S2","quote":"","stance":"补充或反例"}]}'
+    : passages && pre.local
+    ? '按 models 顺序逐行回答 question，每个视角给出不同的判断。计划不等于执行，记录缺失不能证明相反结论。冲突时保留双方，无法判断生效次序时说明待核实。' +
+      'refs 是依据编号数组，against 是明确反驳判断的编号数组。每项只填一个完整 materials.id，每组至多三项。各视角可以复用原句。无反证用空数组。' +
+      'summary 回答总问题，disagreement 写未决问题。每个视角先选一至三条相关原句填入 refs，允许三个视角选用相同证据。' +
+      'judgment 分别按对应 method 分析条件、可能性或风险，避免重复总判断。counter 写另一种解释，check 写核查行动。文字字段各用一句简短中文。只填以下结构：' +
+      JSON.stringify({summary:'',disagreement:'',rows:active.map(m => ({model:m.id,refs:[],judgment:'',against:[],counter:'',check:''}))})
     : '针对 question，按指定视角各写一条不同判断。先区分已知事实与推测。计划不代表执行，缺少证据不能证明相反结论，同日不证明因果。' +
       '逐条比较资料，记录冲突时保留双方说法，不能擅自判定哪份有效。' +
       (passages
@@ -344,11 +350,11 @@ export function latticeRequest(pre: Preview, run: Run) {
 // A supplemental entry is one exact reference. Never split IDs or fall back to
 // a different source when an entry is malformed or outside the authorized set.
 function appendEvidence(result: ReturnType<typeof verifyCitations>, entries: unknown,
-  passages: Passage[] | null, sources: Material[]) {
+  passages: Passage[] | null, sources: Material[], limit = 2) {
   if (entries === undefined) return;
   if (!Array.isArray(entries)) { result.invalid++; return; }
-  if (entries.length > 2) result.invalid++;
-  for (const entry of entries.slice(0, 2)) {
+  if (entries.length > limit) result.invalid++;
+  for (const entry of entries.slice(0, limit)) {
     const ref = entry?.ref;
     if (typeof ref !== 'string' || !(passages ? /^S[0-9]+[.][0-9]+$/ : /^S[0-9]+$/).test(ref)) {
       result.invalid++;
@@ -366,6 +372,14 @@ function appendEvidence(result: ReturnType<typeof verifyCitations>, entries: unk
   }
 }
 
+function numberedEvidence(ids: unknown, passages: Passage[], sources: Material[]) {
+  const result: ReturnType<typeof verifyCitations> = {citations:[], invalid:0};
+  if (!Array.isArray(ids)) return {...result, invalid:1};
+  if (ids.length > 3) result.invalid++;
+  appendEvidence(result, ids.slice(0, 3).map(ref => ({ref})), passages, sources, 3);
+  return result;
+}
+
 export function verifyRows(raw: unknown, models: Lens[], sources: Material[], passages: Passage[] | null = null, mode: Run['mode'] = 'grid'): Finding[] {
   if (!Array.isArray(raw)) throw Error('未收到分析矩阵，请重试');
   return models.map((m) => {
@@ -375,14 +389,18 @@ export function verifyRows(raw: unknown, models: Lens[], sources: Material[], pa
     const row = usable ? matches[0] : undefined;
     // A local model may echo the input field "text" instead of "quote". Never repair a bad quote.
     const alternate = !passages && row?.quote === undefined && typeof row?.text === 'string' && /^S[0-9]+$/.test(row?.ref);
-    const support = passages
+    const numbered = mode === 'grid' && passages && (row?.refs !== undefined || row?.against !== undefined);
+    const support = numbered && passages ? numberedEvidence(row.refs, passages, sources) : passages
       ? resolvePassage(row?.ref, row?.quote ?? row?.text, passages, sources)
       : verifyCitations(row?.ref, alternate ? row.text : row?.quote, sources);
-    const opposing = passages
+    const opposing = numbered && passages ? numberedEvidence(row.against === undefined ? [] : row.against, passages, sources) : passages
       ? resolvePassage(row?.counterRef, row?.counterQuote, passages, sources)
       : verifyCitations(row?.counterRef, row?.counterQuote, sources);
     const hasCounter = !!(row?.counterRef || row?.counterQuote);
-    if (mode !== 'ordinary') {
+    if (numbered) {
+      // Don't merge two protocols or silently ignore a conflicting literal quote.
+      if (row.ref || row.quote || row.text || hasCounter || row.extraSupport || row.extraCounter) support.invalid++;
+    } else if (mode !== 'ordinary') {
       if (!hasCounter) opposing.invalid = 0;
       appendEvidence(support, row?.extraSupport, passages, sources);
       appendEvidence(opposing, row?.extraCounter, passages, sources);

@@ -1,4 +1,5 @@
 // Developer-only evaluation. Synthetic notes, in-memory SQLite, no user profile or network fallback.
+import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -31,8 +32,10 @@ function invoke(command, args, input) {
 }
 try {
   const exe = path.join(dir, 'local');
-  const indexed = process.argv.includes('--indexed');
-  const replay = process.argv.includes('--replay')
+  const compactReplay = process.argv.includes('--replay-compact');
+  const indexed = compactReplay || process.argv.includes('--indexed');
+  const replay = compactReplay ? JSON.parse(readFileSync('test/fixtures/lattice-compact.json','utf8'))
+    : process.argv.includes('--replay')
     ? JSON.parse(readFileSync(indexed ? 'test/fixtures/lattice-indexed.json' : 'test/fixtures/lattice-local.json', 'utf8')) : null;
   if (!replay && process.platform !== 'darwin') throw Error('本评估需要 macOS 本机 Foundation Models');
   if (!replay) invoke('swiftc', ['-parse-as-library', 'scripts/lattice-local.swift', '-o', exe]);
@@ -62,7 +65,13 @@ try {
       result.indexed = !!passages;
       result.stage = 'inference';
       const { report } = await core.runLattice(store, null, id, run, cfg, async (messages) => {
-        const reply = replay ? JSON.stringify(replay[sample.id]) : invoke(exe, [], JSON.stringify(messages));
+        const started = performance.now();
+        let reply;
+        try {
+          reply = replay ? JSON.stringify(replay[sample.id]) : invoke(exe, [], JSON.stringify(messages));
+        } finally {
+          if (!replay) result.inferenceMs = Math.round(performance.now() - started);
+        }
         result.stage = 'structure';
         const raw = core.parseJsonReply(reply);
         result.raw = raw;
@@ -75,8 +84,25 @@ try {
         return reply;
       });
       result.summary = report.summary;
+      result.summaryStatus = !result.coverage.complete || report.consistencyWarnings?.length
+        ? 'withheld' : report.summary === '暂无综合判断' ? 'missing' : 'shown';
+      result.checksProvided = report.rows.filter(row => row.check !== '需人工复核').length;
       result.warnings = report.consistencyWarnings;
       result.stage = 'review';
+      if (compactReplay) {
+        assert.equal(result.checksProvided, 3);
+        assert.equal(result.summaryStatus, sample.id === 'conflict' ? 'shown' : 'withheld');
+        if (sample.id === 'schedule') {
+          assert.deepEqual(result.support[0], ['S2', 'S3']);
+          assert.equal(result.evidence[2], '证据不足');
+        } else if (sample.id === 'conflict') {
+          assert.deepEqual(result.support, [['S2'], ['S3'], ['S4']]);
+          assert.match(report.summary, /无法确定验收结果/);
+        } else {
+          assert.equal(result.coverage.distinct, 2);
+          assert.match(report.disagreement, /判断文字重复/);
+        }
+      }
     } catch (error) {
       result.error = error.message;
       process.exitCode = 1;
