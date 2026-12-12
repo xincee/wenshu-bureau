@@ -1,3 +1,5 @@
+import {budgetConflicts} from '../core/budget-conflicts';
+import {BudgetReview} from './BudgetReview';
 import {ScheduleReview} from './ScheduleReview';
 import {scheduleConflicts} from '../core/schedule-conflicts';
 import { ImpactList } from './ImpactList';
@@ -236,9 +238,15 @@ export function LatticeDialog({
   };
   const conflicts=useMemo(()=>history?.stale ? [] : scheduleConflicts(report?.sources ?? sources),
     [history?.stale,report,sources]);
-  const discrepancies=conflicts.length>0 && <ScheduleReview conflicts={conflicts} projectId={projectId} jump={jump}
-    label={history?'分析时的文件快照':report?'本次分析的文件':'当前勾选的文件'}
-    key={JSON.stringify([projectId,conflicts.map(c=>[c.key,c.evidence.map(e=>[e.file,e.revision,e.card,e.day])])])}/>;
+  const budgets=useMemo(()=>budgetConflicts(report?.sources ?? sources,history?.stale),
+    [history?.stale,report,sources]);
+  const scopeLabel=history?'分析时的文件快照':report?'本次分析的文件':'当前勾选的文件';
+  const discrepancies=<>
+    {budgets.length>0 && <BudgetReview conflicts={budgets} jump={jump} label={scopeLabel}/>}
+    {conflicts.length>0 && <ScheduleReview conflicts={conflicts} projectId={projectId} jump={jump}
+    label={scopeLabel}
+    key={JSON.stringify([projectId,conflicts.map(c=>[c.key,c.evidence.map(e=>[e.file,e.revision,e.card,e.day])])])}/>}
+  </>;
   const timeline = dates.length > 0 && (
     <details className="lg-dates">
       <summary>项目时间轴 · {dates.length} 条日期记录</summary>

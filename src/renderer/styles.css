@@ -1508,3 +1508,5 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-review-order {display:grid;gap:6px;padding-block:8px;border-block:1px solid var(--line)}
 .lg-review-order .lg-link {white-space:normal;text-align:left;line-height:1.55;overflow-wrap:anywhere;min-width:0}
 .lg-conflict-group:focus-visible {outline:2px solid var(--primary);outline-offset:4px}
+.lg-budget-track {height:7px;border-radius:4px;background:var(--line);margin:6px 0 4px 36px}
+.lg-budget-track > div {height:100%;border-radius:inherit;background:var(--primary)}

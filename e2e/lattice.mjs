@@ -645,7 +645,7 @@ try {
   assert(await page.getByTestId('edge-mode-relation').isVisible());
   scheduleFixture=['2026-12-31','2027年1月3日'].map((date,i)=>({
     id:'S'+(i+1),layer:'选中',card:'n'+i,fileVersion:{id:i+1,revision:1},fileScope:'indexed',
-    sensitive:true,text:'[文件卡] 计划'+i+'.txt\n正文摘要：项目编号：P-42，乙发货日2026-12-'+(10+i)+'。甲交付日'+date
+    sensitive:true,text:'[文件卡] 计划'+i+'.txt\n正文摘要：项目编号：P-42，乙发货日2026-12-'+(10+i)+'。甲交付日'+date+'。甲采购预算'+(i?'162500.25元':'15万元')+'。'
   }));
   await page.setViewportSize({width:420,height:760});
   for (const ordinaryMode of [true,false]) {
@@ -656,6 +656,7 @@ try {
     }
     await openAnalysis.click();
     const panel=page.getByTestId('schedule-conflicts');
+    const budgets90=page.getByTestId('budget-conflicts');
     const issues=panel.locator('.lg-conflict-group').filter({hasText:'甲交付日'});
     const order=panel.getByRole('navigation',{name:'建议复核顺序'});
     const boxes=page.locator('.lattice article input[type=checkbox]');
@@ -663,6 +664,10 @@ try {
     assert.equal(await issues.count(),0);
     await boxes.last().check();
     await issues.waitFor({timeout:4000});
+    assert.match(await budgets90.innerText(),/相差 12500.25元/);
+    assert(await budgets90.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await budgets90.getByRole('button',{name:/预算来源 S1/}).click();
+    assert(await boxes.first().evaluate(el=>document.activeElement===el));
     assert.match(await issues.innerText(),ordinaryMode?/相差 3 天/:/相差 2 天/);
     const decision=issues.getByTestId('schedule-choice');
     const rules=issues.getByTestId('deadline-limit');
@@ -691,6 +696,7 @@ try {
     await issues.getByRole('button',{name:/排期来源 S2/}).click();
     assert(await boxes.last().evaluate(el=>document.activeElement===el));
     await boxes.last().uncheck();
+    assert.equal(await budgets90.count(),0);
     assert.equal(await issues.count(),0);
     await boxes.last().check();
     await page.getByRole('button',{name:ordinaryMode?/普通分析/:/思维格栅交叉分析/}).click();
@@ -703,6 +709,12 @@ try {
       await order.getByRole('button').first().filter({hasText:'对照文件已改期'}).waitFor({timeout:4000});
       if(process.env.ORDER_CAPTURE) await order.screenshot({path:process.env.ORDER_CAPTURE});
     }
+    if(process.env.BUDGET_CAPTURE) await budgets90.screenshot({path:process.env.BUDGET_CAPTURE});
+    const budgetOrigin=budgets90.getByRole('button',{name:/预算来源 S2/});
+    await budgetOrigin.click();
+    assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲采购预算162500.25元');
+    await page.getByRole('button',{name:'返回引用处'}).click();
+    assert(await budgetOrigin.evaluate(el=>document.activeElement===el));
     if(process.env.SCHEDULE_CAPTURE) await issues.screenshot({path:process.env.SCHEDULE_CAPTURE});
     await issues.getByRole('button',{name:/排期来源 S2/}).click();
     assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),ordinaryMode?'甲交付日2027年1月3日':'甲交付日2027-01-03');
