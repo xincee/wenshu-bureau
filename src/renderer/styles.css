@@ -1505,3 +1505,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-choice :is(select,textarea) {display:block;box-sizing:border-box;width:100%;max-width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font:inherit}
 .lg-plan-update {display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;margin:6px 0;font-size:13px}
 .lg-plan-update b {color:var(--warn-text-strong)}
+.lg-review-order {display:grid;gap:6px;padding-block:8px;border-block:1px solid var(--line)}
+.lg-review-order .lg-link {white-space:normal;text-align:left;line-height:1.55;overflow-wrap:anywhere;min-width:0}
+.lg-conflict-group:focus-visible {outline:2px solid var(--primary);outline-offset:4px}

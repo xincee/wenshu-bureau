@@ -645,7 +645,7 @@ try {
   assert(await page.getByTestId('edge-mode-relation').isVisible());
   scheduleFixture=['2026-12-31','2027年1月3日'].map((date,i)=>({
     id:'S'+(i+1),layer:'选中',card:'n'+i,fileVersion:{id:i+1,revision:1},fileScope:'indexed',
-    sensitive:true,text:'[文件卡] 计划'+i+'.txt\n正文摘要：项目编号：P-42，甲交付日'+date
+    sensitive:true,text:'[文件卡] 计划'+i+'.txt\n正文摘要：项目编号：P-42，乙发货日2026-12-'+(10+i)+'。甲交付日'+date
   }));
   await page.setViewportSize({width:420,height:760});
   for (const ordinaryMode of [true,false]) {
@@ -655,7 +655,9 @@ try {
       scheduleFixture[1].text=scheduleFixture[1].text.replace('2027年1月3日','2027-01-03');
     }
     await openAnalysis.click();
-    const issues=page.getByTestId('schedule-conflicts');
+    const panel=page.getByTestId('schedule-conflicts');
+    const issues=panel.locator('.lg-conflict-group').filter({hasText:'甲交付日'});
+    const order=panel.getByRole('navigation',{name:'建议复核顺序'});
     const boxes=page.locator('.lattice article input[type=checkbox]');
     await boxes.first().check();
     assert.equal(await issues.count(),0);
@@ -679,6 +681,10 @@ try {
       await rules.last().getByText('保存日期').click();
     }
     await priority.waitFor({timeout:4000});
+    await order.getByRole('button').first().filter({hasText:'甲交付日 · 计划超过最晚日期'}).waitFor({timeout:4000});
+    await order.getByRole('button').first().click();
+    assert(await issues.evaluate(el=>el===document.activeElement));
+    assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     assert.match(await rules.last().innerText(),/计划晚于期限 2 个自然日/);
     assert.doesNotMatch(await rules.first().innerText(),/2027-01-01/);
     assert(await issues.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -693,6 +699,10 @@ try {
     await priority.waitFor({timeout:4000});
     await decision.getByText('客户书面确认').waitFor({timeout:4000});
     assert.match(await decision.innerText(),ordinaryMode?/暂用 S2/:/文件已更新，请重新复核。上次选择 S2/);
+    if (!ordinaryMode) {
+      await order.getByRole('button').first().filter({hasText:'对照文件已改期'}).waitFor({timeout:4000});
+      if(process.env.ORDER_CAPTURE) await order.screenshot({path:process.env.ORDER_CAPTURE});
+    }
     if(process.env.SCHEDULE_CAPTURE) await issues.screenshot({path:process.env.SCHEDULE_CAPTURE});
     await issues.getByRole('button',{name:/排期来源 S2/}).click();
     assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),ordinaryMode?'甲交付日2027年1月3日':'甲交付日2027-01-03');
@@ -717,6 +727,7 @@ try {
       await rules.last().getByText('保存日期').click();
       await rules.last().getByText('计划与期限同日').waitFor({timeout:4000});
       assert(!await priority.isVisible());
+      await order.getByRole('button').first().filter({hasText:'乙发货日'}).waitFor({timeout:4000});
       await rules.last().getByText('修改最晚日期').click();
       await rules.last().getByText('移除日期').click();
       await rules.last().getByText('设置最晚日期').waitFor({timeout:4000});

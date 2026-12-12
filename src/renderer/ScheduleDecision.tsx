@@ -1,3 +1,4 @@
+import {reviewSignal,type ReviewSignal} from '../core/schedule-priority';
 import React,{useEffect,useRef,useState} from 'react';
 import {sha256Hex} from '../core/projects';
 import type {scheduleConflicts} from '../core/schedule-conflicts';
@@ -6,8 +7,9 @@ import {api} from './api';
 type Evidence=ReturnType<typeof scheduleConflicts>[number]['evidence'];
 type State=Awaited<ReturnType<typeof api.projectScheduleDecision>>;
 
-export function ScheduleDecision({projectId,issue,evidence,locate}:{
+export function ScheduleDecision({projectId,issue,evidence,locate,onSignal}:{
   projectId:number;issue:string;evidence:Evidence;
+  onSignal:(signal:ReviewSignal)=>void;
   locate:(row:Evidence[number],trigger:HTMLButtonElement)=>void;
 }) {
   // The parent remounts on project, issue, membership and revision changes.
@@ -26,6 +28,11 @@ export function ScheduleDecision({projectId,issue,evidence,locate}:{
       .catch(()=>{if(active)setError(true);});
     return ()=>{active=false;};
   },[projectId,scope]);
+  const notifySignal=React.useEffectEvent(()=>{
+    if (error) onSignal('unknown');
+    else if (state) onSignal(reviewSignal(state));
+  });
+  useEffect(()=>{notifySignal();},[error,state]);
   if (error) return <p role="alert">无法核对文件版本或决定，请重新打开分析后复核。</p>;
   if (!state) return null;
   const {record,stale,editable,token}=state;
