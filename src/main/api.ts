@@ -1,7 +1,7 @@
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
-import { budgetLimit } from '../core/budget-limit';
+import { budgetLimit,deadlineLimit } from '../core/budget-limit';
 import { fileChanges } from '../core/file-changes';
 import { sourceImpacts, fileQuoteStatus } from '../core/lattice-impact';
 import {knowledgeWarnings, previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
@@ -2320,6 +2320,9 @@ export class Api {
     return {group,source,indexed};
   }
 
+  projectDeadlineLimit(id:number,scope:string,write?:{limit:string|null}) {
+    return deadlineLimit(this.store,id,scope,write);
+  }
   projectBudgetLimit(id:number,scope:string,write?:{limit:string|null}) {
     return budgetLimit(this.store,id,scope,write);
   }

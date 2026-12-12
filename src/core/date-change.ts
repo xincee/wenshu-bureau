@@ -63,3 +63,30 @@ export function noteDateChange(source:Pick<Material,'text'|'truncated'>,current:
 }
 
 export type DateChange = NonNullable<ReturnType<typeof noteDateChange>>;
+
+export function scheduleIdentity(quote:string) {
+  const events=schedule(quote).filter(e=>!!e);
+  if (events.length===1) return [events[0].subject,events[0].kind];
+}
+
+function calendarDay(text:string) {
+  const match=/^(\d{4})(?:年|[-./])(\d{1,2})(?:月|[-./])(\d{1,2})日?$/.exec(text);
+  if (!match) return;
+  const [,year,month,day]=match.map(Number);
+  const ms=Date.UTC(year,month-1,day);
+  if (new Date(ms).toISOString().slice(0,10)!==[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-')) return;
+  return ms/86400000;
+}
+
+export function validDeadline(text:string) {
+  return typeof text==='string' && /^\d{4}-\d{2}-\d{2}$/.test(text) && calendarDay(text)!==undefined;
+}
+
+export function deadlineStatus(change:DateChange,limit:string) {
+  const day=calendarDay(limit), after=calendarDay(change.after);
+  if (day===undefined || after===undefined) return;
+  const diff=after-day,wasOver=diff>change.days;
+  return {over:diff>0,excess:diff+' 个自然日',label:diff>0 ?
+    (wasOver?'计划仍晚于期限':'计划本次超期') :
+    wasOver?'计划已回到期限内':diff===0?'计划正好到期':'计划在期限内'};
+}

@@ -642,6 +642,11 @@ try {
   await valueChart.waitFor({timeout:5000});
   assert.match(await valueChart.innerText(),/16.25万元/);
   assert.doesNotMatch(await fileReview.innerText(),/35件|RECOVERED_LOCAL_TEXT/);
+  const deadline=dateChange.getByTestId('deadline-limit');
+  await deadline.getByText('设置最晚日期').click({timeout:4000});
+  await deadline.locator('input').fill('2027-01-01');
+  await deadline.getByText('保存日期').click();
+  await deadline.getByText('计划本次超期 1 个自然日').waitFor({timeout:4000});
   const budget80 = valueChart.getByTestId('budget-limit');
   await budget80.getByRole('button',{name:'设置预算上限'}).click({timeout:4000});
   await budget80.getByRole('textbox').fill('16');
@@ -659,6 +664,9 @@ try {
   assert.equal(await valueChart.count(),1);
   await allowDates.press('Enter');
   await dateChange.waitFor({timeout:4000});
+  await deadline.getByText("修改最晚日期").click({timeout:4000});
+  await deadline.getByText("移除日期").click();
+  await deadline.getByText("设置最晚日期").waitFor({timeout:4000});
   await next.call('redoContent',fileIds[1]);
   await consent.waitFor({timeout:8000});
   assert.equal(await valueChart.count(),0);

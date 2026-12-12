@@ -1,6 +1,7 @@
 import type { DateChange } from '../core/date-change';
 import { limitScope } from '../core/budget-limit';
-import { BudgetLimit } from './BudgetLimit';
+import {deadlineScope} from '../core/budget-limit';
+import { ProjectLimit } from './ProjectLimit';
 import { changeCharts, type MetricChange } from '../core/analysis-metrics';
 import { api } from './api';
 import React, {useState} from 'react';
@@ -166,6 +167,7 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
         const chart = start===undefined ? undefined : preview?.charts.get(start);
         const date = blocked || chart || needsConsent ? undefined : dates?.[i]?.[j] ??
           (status==='当前未找到原句' ? comparison?.dateChange(quote) : undefined);
+        const deadline=date && group.cardId && deadlineScope(group.cardId,quote);
         const same = quote===row.judgment;
         return <div className="lg-impact-proof" key={quote}>
           <span>{direction}{same && !status && ' · 与判断相同'}</span>{!same && <ReviewText text={quote}/>}
@@ -177,6 +179,7 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
               <b>{date.days>0?'推迟':'提前'} {Math.abs(date.days)} 个自然日</b>
               <div><span>原日期</span> <time>{date.before}</time></div>
               <div><span>现日期</span> <time>{date.after}</time></div>
+              {deadline && <ProjectLimit key={deadline} projectId={projectId} scope={deadline} date={date}/>}
             </div> : status && <div className="lg-quote-status"  data-inline={same}>{status}</div>}
         </div>;
       })}
@@ -202,7 +205,7 @@ function ChangeChart({projectId,card,change,max,rows,locate}:{
         <span aria-hidden="true"><i style={{width:(max ? value/max*100 : 0)+'%'}} /></span>
         <b>{text}</b>
       </div>)}
-    {scope && <BudgetLimit key={scope} projectId={projectId} scope={scope} change={change}/>}
+    {scope && <ProjectLimit key={scope} projectId={projectId} scope={scope} change={change}/>}
     {rows.length>1 && <footer>同一引文还用于{rows.slice(1).map(index=>
       <button key={index} type="button" className="lg-link" onClick={()=>locate(index)}>判断 {index+1}</button>)}</footer>}
   </figure>;
