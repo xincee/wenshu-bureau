@@ -18,6 +18,7 @@ function materialKey(m: Preview['materials'][number]) {
 
 export function LatticeDialog({
   projectId,
+  fileForCard,
   batchMode,
   preserveLayout: initiallyManual,
   history,
@@ -29,6 +30,7 @@ export function LatticeDialog({
   onCreateTasks,
 }: {
   projectId: number;
+  fileForCard?: (card:string) => number | null | undefined;
   batchMode?: 'ordinary' | 'grid';
   preserveLayout?: boolean;
   history?: { report: Report; citation?: import('../core/lattice-evidence').FindingQuote; fromList?: boolean; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
@@ -44,6 +46,23 @@ export function LatticeDialog({
   const [preserveLayout, setPreserveLayout] = useState(!!initiallyManual);
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<string[]>([]);
+  const visibleFiles = useRef(new Set<number>());
+  visibleFiles.current = new Set((preview?.materials.flatMap(m=>m.card ? [m.card] : []) ?? ids)
+    .map(card=>fileForCard?.(card)).filter((id):id is number=>typeof id === 'number'));
+  const [updates,setUpdates] = useState(new Map<number,symbol>());
+  const [updatedCards,setUpdatedCards] = useState(new Set<string>());
+  useEffect(() => {
+    if (history) return;
+    return window.suku.on(event => {
+      if (event.type === 'file-text-updated' && visibleFiles.current.has(event.fileId)) {
+        const version = Symbol();
+        setUpdates(prev => new Map(prev).set(event.fileId,version));
+      }
+    });
+  },[history]);
+  const affected = (m:Preview['materials'][number]) =>
+    !!m.card && !!m.fileScope && updates.has(fileForCard?.(m.card) ?? -1);
+  const pendingFiles = preview?.materials.filter(affected) ?? [];
   const excluded = useRef(new Set<string>());
   const updateButton = useRef<HTMLButtonElement>(null);
   const grantBox = useRef<HTMLInputElement>(null);
@@ -86,6 +105,18 @@ export function LatticeDialog({
     m.card && m.focusAt ? [{ card: m.card, position: m.focusAt, compareAt: m.compareAt }] : []);
   const refresh = async (q: string, choices?: FileChoice[]) => {
     const next = await api.latticePreview(projectId, { ids, question: q, fileChoices: choices });
+    const updated = new Set<string>();
+    for (const m of next.materials) {
+      if (!m.card || !m.fileScope) continue;
+      const previous = preview?.materials.find(old => old.card === m.card);
+      if (affected(m) || (previous && !usableMaterial(previous) && usableMaterial(m))) {
+        updated.add(m.card);
+        if (!next.local) excluded.current.add(materialKey(m));
+      }
+    }
+    setUpdatedCards(updated);
+    // A completion delivered during this read still needs a fresh preview.
+    setUpdates(current => new Map([...current].filter(([id,version]) => updates.get(id) !== version)));
     setPreview(next);
     setQuery(q.trim());
     setGrant(false);
@@ -124,6 +155,10 @@ export function LatticeDialog({
   const sourceEls = useRef(new Map<string, HTMLElement>());
   const [sourceReturn, setSourceReturn] = useState<{ id: string; trigger: HTMLButtonElement; location?: MetricLocation }>();
   const [issueReturn, setIssueReturn] = useState<{ index: number; trigger: HTMLButtonElement }>();
+  const updatedSummary = useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (updatedCards.size) updatedSummary.current?.focus();
+  },[updatedCards]);
   const title = useRef<HTMLHeadingElement>(null);
   React.useLayoutEffect(() => {
     if (!report) return;
@@ -181,7 +216,7 @@ export function LatticeDialog({
         setSourceReturn({ id, trigger, location: valid ? location : undefined });
       }
     }
-    details.querySelector<HTMLElement>('summary, input')?.focus({ preventScroll: true });
+    (details.querySelector<HTMLElement>('summary, input:not(:disabled)') ?? details).focus({ preventScroll: true });
     details.scrollIntoView({ block: 'center' });
   };
   const jumpQuote = (ref: string, quote: string, trigger: HTMLButtonElement) => {
@@ -219,10 +254,18 @@ export function LatticeDialog({
     </details>
   );
   const changed = query !== question.trim();
+  const updatePreview = () => {
+    // Offsets belong to the old text. Keep comparisons only for unaffected files.
+    const retained = !changed && pendingFiles.length
+      ? fileChoices.filter(choice => !pendingFiles.some(m => m.card === choice.card))
+      : undefined;
+    void handle(() => refresh(question, retained));
+  };
   const needed = !sources.some(s => s.layer === '选中') ? '选中' :
     query && !sources.some(s => s.layer === '问题') ? '问题' : undefined;
   const missing = p?.materials.find(m => m.layer === needed && usableMaterial(m));
   const blocker = !p ? undefined :
+    pendingFiles.length ? { label:'正文状态有变化，更新资料', go:updatePreview } :
     !p.ready ? { label: '请在设置中配置 AI' } :
     changed ? { label: '问题已修改，前往更新', go: () => updateButton.current?.focus() } :
     needed === '选中' && !missing ? { label: '没有可用正文，请检查文件后更新资料', go: () => updateButton.current?.focus() } :
@@ -367,7 +410,7 @@ export function LatticeDialog({
                     disabled={busy} onChange={(e) => setPreserveLayout(!e.target.checked)} />
                   自动排列整张看板并记住本项目设置
                 </label>
-                <button className="btn" disabled={busy} onClick={() => void handle(() => refresh(question))}>
+                <button className="btn" disabled={busy} onClick={updatePreview}>
                   返回选择资料
                 </button>
                 <button className="btn btn-primary" disabled={busy || !!draftSummary} data-testid="lattice-apply" onClick={apply}>
@@ -399,6 +442,12 @@ export function LatticeDialog({
         </div>
       )}
       {busy && <p role="status">正在处理。关闭窗口将停止等待，已发送的资料无法撤回。</p>}
+      {pendingFiles.length > 0 && <div className="lg-warning" role="status" data-testid="text-changes">
+        {pendingFiles.map(m=>m.id).join('、')} 的正文状态已变化。
+        {report ? '当前报告仍使用分析时的资料。返回选择资料可查看更新，当前报告将关闭。' :
+          '请更新资料后核对片段。' + (p?.local ? '' : '变动文件需重新勾选。')}
+        {pendingFiles.some(m => m.focusAt) && '更新时将重新定位变动文件的片段。'}
+      </div>}
       {report ? (
         <section className="lg-report" data-testid="lattice-report">
           {history && (
@@ -649,6 +698,11 @@ export function LatticeDialog({
                 <span> · {p.materials.filter(m => m.layer === '选中' && !usableMaterial(m)).length} 个正文不可用，已跳过</span>}
               <div>{p.local ? '已预选有正文的新增文件。' : '请逐个勾选允许发送的文件。'}关联资料需另选。</div>
             </div>}
+            {!pendingFiles.length && updatedCards.size > 0 && <div ref={updatedSummary} tabIndex={-1} className="lg-summary" role="status" data-testid="text-updated">
+              已更新 {updatedCards.size} 张文件卡。{!p.local && '变动文件未勾选。'}
+              {p.materials.filter(m=>m.card && updatedCards.has(m.card)).map(m =>
+                <button type="button" key={m.id} className="lg-link" onClick={() => jump(m.id)}>查看 {m.id} →</button>)}
+            </div>}
             <fieldset className="am-list am-modes">
               <legend>分析方式</legend>
               <button type="button" aria-pressed={ordinary} onClick={() => setOrdinary(true)}>
@@ -790,10 +844,10 @@ export function LatticeDialog({
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handle(() => refresh(question));
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) updatePreview();
                 }}
               />
-              <button ref={updateButton} className={changed ? 'btn btn-primary' : 'btn'} onClick={() => void handle(() => refresh(question))}>
+              <button ref={updateButton} className={changed || pendingFiles.length ? 'btn btn-primary' : 'btn'} onClick={updatePreview}>
                 更新资料
               </button>
             </div>
@@ -871,7 +925,7 @@ export function LatticeDialog({
             {p.materials.map((s) => {
               const options = p.fileOptions?.filter(o => o.card === s.card) ?? [];
               return (
-              <article key={s.id} ref={(el) => {
+              <article key={s.id} tabIndex={-1} ref={(el) => {
                 if (el) sourceEls.current.set(s.id, el);
                 else sourceEls.current.delete(s.id);
               }}>

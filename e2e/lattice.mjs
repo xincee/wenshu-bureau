@@ -89,7 +89,7 @@ try {
   let previewIds;
   let fileScope, mockPair;
   const drops = [];
-  let batchContent, finishedIndex = false;
+  let batchContent, finishedIndex = false, previewChoices;
   let offlineId, boardReads = 0;
   const statusReads = [];
   const savedViews = [];
@@ -131,7 +131,15 @@ try {
         return core.saveBoard(db, id, args[1]);
       case 'latticePreview':
         previewIds = args[1].ids;
+        previewChoices = args[1].fileChoices;
         const preview = core.previewLattice(db, batchContent ?? null, id, fileScope ? { ...args[1], fileChoices: [] } : args[1], config);
+        if (batchContent && finishedIndex && preview.materials.length===2) {
+          const changedCard = core.getBoard(db,id).items.find(it=>it.fileId===83).id;
+          for (const m of preview.materials) {
+            m.focusAt = 1000;
+            if (m.card===changedCard) m.compareAt = 1900;
+          }
+        }
         if (fileScope) Object.assign(preview.materials[0], { fileScope, sensitive: true, text: '[文件卡] 示例.txt' });
         if (fileScope === 'focused') {
           preview.authorized = true;
@@ -150,6 +158,19 @@ try {
         releaseRetry?.();
         return;
       case 'latticeRun':
+        if (batchContent) {
+          const input = args[1];
+          const current = core.previewLattice(db,batchContent,id,{ids:input.ids,question:''},config);
+          assert.equal(input.hash,current.hash);
+          assert.equal(input.mode,'ordinary');
+          const source = current.materials.find(m=>m.card === core.getBoard(db,id).items.find(it=>it.fileId===83).id);
+          assert.deepEqual(input.include,[source.id]);
+          assert.deepEqual(input.confirmed,[source.id]);
+          return {report:{mode:'ordinary',key:'batch',sourceHash:current.sourceHash,sources:[source],question:'',
+            summary:'已核对本批数量',disagreement:'',models:[{id:'item-0',name:'事实',version:1,method:'',limit:''}],
+            rows:[{model:'item-0',judgment:'本批资料共计 30 件。',counter:'',check:'',evidence:'原文匹配',
+              citations:[{ref:source.id,quote:'本批资料共计 30 件。'}]}]}};
+        }
         if (args[1].synthesis) return core.runLattice(db,null,id,args[1],config,async messages => {
           const data = JSON.parse(messages[1].content);
           assert.equal(data.findings.length,3);
@@ -306,6 +327,52 @@ try {
     assert(await page.getByTestId('lattice-run').isDisabled());
     assert.equal(await page.locator('.lattice article input:checked').count(),0);
     assert.equal(await page.locator('.lattice article input:disabled').count(),1);
+    const changedText = page.getByTestId('text-changes');
+    const inputs = page.locator('.lattice article input');
+    const ready = page.locator('.lattice article input:enabled').first();
+    await ready.check();
+    await ready.uncheck();
+    await page.evaluate(()=>window.emitText(9999));
+    assert.equal(await changedText.count(),0);
+    finishedIndex = true;
+    db.run("UPDATE files SET text_status='ok' WHERE id=83");
+    await page.evaluate(()=>window.emitText(83));
+    await changedText.waitFor();
+    assert.equal(await page.locator('.lattice article input:disabled').count(),1);
+    assert(await page.getByTestId('lattice-run').isDisabled());
+    assert.equal(calls,0);
+    await page.getByRole('button',{name:/正文状态有变化，更新资料/}).press('Enter');
+    const updated = page.getByTestId('text-updated');
+    await updated.waitFor();
+    assert.equal(await changedText.count(),0);
+    assert.equal(await page.locator('.lattice article input:disabled').count(),0);
+    assert.equal(await page.locator('.lattice article input:checked').count(),0);
+    assert.equal(await page.getByTestId('lattice-run').innerText(),mode);
+    assert(await updated.evaluate(el=>el.closest('.modal-body').scrollWidth<=el.closest('.modal-body').clientWidth+1));
+    await updated.getByRole('button').press('Enter');
+    assert(await inputs.evaluateAll(els=>els.some(el=>el===document.activeElement)));
+    assert.equal(calls,0);
+    if (width===420) {
+      await page.locator('.lattice article input:focus').press('Space');
+      await page.getByRole('checkbox',{name:/允许向/}).check();
+      await page.getByTestId('lattice-run').click();
+      await page.getByTestId('lattice-report').waitFor();
+    }
+    finishedIndex = false;
+    db.run("UPDATE files SET text_status=NULL WHERE id=83");
+    await page.evaluate(()=>window.emitText(83));
+    await changedText.waitFor();
+    if (width===420) {
+      assert.match(await changedText.innerText(),/当前报告仍使用分析时的资料/);
+      await page.getByTestId('lattice-apply').click();
+      await page.getByText('对照片段已变化，请更新资料').waitFor();
+      assert.match(await page.getByTestId('lattice-report').innerText(),/本批资料共计 30 件/);
+      await page.getByRole('button',{name:'返回选择资料'}).click();
+      await updated.waitFor();
+      assert.deepEqual(previewChoices,[{card:added.find(it=>it.fileId===82).id,position:1000,compareAt:undefined}]);
+      assert.equal(await page.locator('.lattice article input:checked').count(),0);
+    }
+    statusReads.length = 0;
     await page.keyboard.press('Escape');
     assert(await trigger.evaluate(el => document.activeElement === el));
   }

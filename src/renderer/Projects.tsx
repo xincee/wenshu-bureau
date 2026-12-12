@@ -2506,7 +2506,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         }}
         onClose={()=>{setHistoryGrid(null); historyGrid.trigger?.focus({preventScroll:true});}} onApply={()=>{}}
         onLocate={id => locateInput(id, historyGrid.source)}/>}
-      {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds} batchMode={batchMode} preserveLayout={layoutMode === 'off'}
+      {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} fileForCard={card => byId.get(card)?.fileId} ids={gridIds} batchMode={batchMode} preserveLayout={layoutMode === 'off'}
         onClose={()=>{
           setGridIds(null);
           (batchTrigger.current?.isConnected ? batchTrigger.current : analysisTrigger.current)?.focus({preventScroll:true});
