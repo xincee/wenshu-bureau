@@ -122,6 +122,11 @@ try {
   await page.getByRole('button', { name: '查看来源 S2', exact: true }).click();
   assert((await page.locator('.lattice details[open]').filter({ hasText: '报告延期四天' }).count()) >= 1);
   assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
+  const choice = page.getByTestId('lattice-layout-choice');
+  assert(await choice.isChecked());
+  await choice.uncheck();
+  assert.match(await page.getByTestId('lattice-apply').innerText(), /保留原布局/);
+  await choice.check();
   await page.getByTestId('lattice-apply').click();
   const waitCount = async (n) => {
     for (let i = 0; i < 50; i++) {
@@ -131,6 +136,9 @@ try {
     throw Error('Expected ' + n + ' cards: ' + (await page.locator('body').innerText()).slice(-280));
   };
   await waitCount(4);
+  assert.equal(await page.getByTestId('lattice-auto').getAttribute('aria-pressed'), 'true');
+  const positions = () => core.getBoard(db, id).items.map(({ id, x, y }) => [id, x, y]);
+  const applied = positions();
   assert.equal(core.getBoard(db, id).edges.length, 2);
   await page.getByTestId('lattice-history').click();
   await page.getByTestId('lattice-report').waitFor();
@@ -140,6 +148,9 @@ try {
   await page.getByTestId('board-undo').click();
   await waitCount(3);
   assert.equal(core.getBoard(db, id).edges.length, 0);
+  await page.getByTestId('board-redo').click();
+  await waitCount(4);
+  assert.deepEqual(positions(), applied);
   assert.equal(calls, 1);
   assert.deepEqual(errors, []);
   console.log('PASS: cloud review, matrix, source links, autosave and undo');

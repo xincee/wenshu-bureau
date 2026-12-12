@@ -27,6 +27,7 @@ function QuoteContext({ report, citation }: { report: Report; citation: Citation
 
 export function LatticeDialog({
   projectId,
+  preserveLayout: initiallyManual,
   history,
   ids,
   onClose,
@@ -34,12 +35,14 @@ export function LatticeDialog({
   onApply,
 }: {
   projectId: number;
+  preserveLayout?: boolean;
   history?: { report: Report; stale: boolean };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
-  onApply: (r: Report) => void;
+  onApply: (r: Report, automatic: boolean) => void;
 }) {
+  const [preserveLayout, setPreserveLayout] = useState(!!initiallyManual);
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<string[]>([]);
   const [custom, setCustom] = useState<string[]>([]);
@@ -162,7 +165,7 @@ export function LatticeDialog({
         JSON.stringify(current.models) !== JSON.stringify(p.models)
       )
         throw Error('来源或模型已改变，请重新分析');
-      if (mounted.current) onApply(report);
+      if (mounted.current) onApply(report, !preserveLayout);
     });
   return (
     <Modal
@@ -186,7 +189,7 @@ export function LatticeDialog({
                   返回取材
                 </button>
                 <button className="btn btn-primary" disabled={busy} data-testid="lattice-apply" onClick={apply}>
-                  确认生成分析卡并自动布局
+                  {preserveLayout ? '生成分析卡并保留原布局' : '确认生成分析卡并自动布局'}
                 </button>
               </>
             ) : (
@@ -223,6 +226,15 @@ export function LatticeDialog({
           )}
           <div className="lg-summary">
             <strong>{report.question}</strong>
+            {!history && (
+              <div>
+                <label>
+                  <input type="checkbox" data-testid="lattice-layout-choice" checked={!preserveLayout}
+                    disabled={busy} onChange={(e) => setPreserveLayout(!e.target.checked)} />
+                  自动排列整张看板并记住本项目设置
+                </label>
+              </div>
+            )}
             <p>综合推断 · {report.summary}</p>
             <b>分歧与盲区</b>　{report.disagreement}
           </div>
@@ -310,7 +322,9 @@ export function LatticeDialog({
           ))}
           {!history && (
             <p>
-              确认后将保存本次资料片段和矩阵到本机，开启全图自动布局并添加锁定的分析卡和来源连线。可用撤销恢复原图。
+              确认后将保存本次资料片段和矩阵到本机，添加锁定的分析卡和来源连线。
+              {preserveLayout ? '新卡将放在空位，已有卡片保持原位。' : '将开启全图自动布局。'}
+              可用撤销恢复原图。
             </p>
           )}
         </section>

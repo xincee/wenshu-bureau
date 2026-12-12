@@ -267,7 +267,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [dropHot, setDropHot] = useState(false);
   const [historyGrid,setHistoryGrid]=useState<{report:Report;stale:boolean}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
-  const [autoGrid,setAutoGrid]=useState(()=>localStorage.getItem('lattice-auto-'+projectId)==='on');
+  const layoutKey = 'lattice-auto-' + projectId;
+  const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
+  const autoGrid = layoutMode === 'on';
+  const changeLayout = (mode: 'on' | 'off') => {
+    localStorage.setItem(layoutKey, mode);
+    setLayoutMode(mode);
+  };
   const [harvestModal, setHarvestModal] = useState<null | { scopeKind: 'board' | 'frame' | 'selection' }>(null);
   const [perspModal, setPerspModal] = useState<
     | null
@@ -410,9 +416,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   useEffect(() => () => clearTimeout(vpTimer.current), []);
 
   /** Apply a change: remember the previous board for undo, then autosave. */
-  const commit = (next: Snap, before: Snap = boardRef.current) => {
+  const commit = (next: Snap, before: Snap = boardRef.current, automatic = autoGrid) => {
     if (readOnly) return;
-    if(autoGrid && !archived && (next.items.length!==before.items.length || next.edges!==before.edges ||
+    if(automatic && !archived && (next.items.length!==before.items.length || next.edges!==before.edges ||
       next.items.some((it,i)=>it.text!==before.items[i]?.text))) next=arrange(next);
     hist.current.past.push(clone(before));
     if (hist.current.past.length > 100) hist.current.past.shift();
@@ -1554,8 +1560,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           <button className={'btn btn-sm '+(autoGrid?'btn-on':'')} data-testid="lattice-auto" aria-pressed={autoGrid}
             title="开启后立即重排全图，增删卡片、编辑或连线时自动排版。可撤销。"
             onClick={()=>{
-              localStorage.setItem('lattice-auto-'+projectId,autoGrid?'off':'on');
-              setAutoGrid(!autoGrid);
+              changeLayout(autoGrid ? 'off' : 'on');
               if(!autoGrid){const next=arrange(boardRef.current);commit(next);fit(next.items);}
             }}>自动布局{autoGrid?' · 开':''}</button>
         </>}
@@ -2091,13 +2096,17 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           if(!item)return toast('原卡已移除，仍可查看历史片段','info');
           setHistoryGrid(null);setSel(new Set([id]));centerOn(item);
         }}/>}
-      {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds}
+      {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds} preserveLayout={layoutMode === 'off'}
         onClose={()=>setGridIds(null)}
         onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);setSel(new Set([id])); centerOn(it);}}}
-        onApply={report=>{
-          const next=arrange(addReport(boardRef.current,report,()=>newId('ge')));
-          commit(next);setGridIds(null);setAutoGrid(true);localStorage.setItem('lattice-auto-'+projectId,'on');
-          const card=next.items[next.items.length-1];setSel(new Set([card.id]));centerOn(card);
+        onApply={(report, automatic)=>{
+          const next = addReport(boardRef.current, report, () => newId('ge'));
+          commit(next, boardRef.current, automatic);
+          changeLayout(automatic ? 'on' : 'off');
+          setGridIds(null);
+          const card = boardRef.current.items[boardRef.current.items.length - 1];
+          setSel(new Set([card.id]));
+          centerOn(card);
           toast('已生成思维格栅，整批操作可撤销','ok');
         }}/>}
       {harvestModal && (

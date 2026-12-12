@@ -195,3 +195,18 @@ it('rechecks legacy draft quotations even when the original source has not chang
   expect(() => reviewLens(store, draft!.id, true)).toThrow(/草稿引文不完整/);
   reviewLens(store, draft!.id, false);
 });
+it('puts a manual report beside sources without moving or covering cards or frames', async () => {
+  const { store, id, run } = await setup();
+  const { report } = await runLattice(store, null, id, run, cfg, reply);
+  const source = getBoard(store, id).items.find((i) => i.id === 'c28')!;
+  const frame = { ...source, type: 'frame' as const, id: 'frame', x: source.w + 10, w: 800, h: 600 };
+  for (const items of [[source], [source, frame], [{ ...source, x: 1e7, y: 1e7 }]]) {
+    const before = structuredClone(items);
+    const after = addReport({ items, edges: [] }, report!, () => 'edge');
+    expect(after.items.slice(0, -1)).toEqual(before);
+    const card = after.items.at(-1)!;
+    expect(Math.max(Math.abs(card.x), Math.abs(card.y))).toBeLessThanOrEqual(1e7);
+    for (const i of items)
+      expect(i.x + i.w <= card.x || card.x + card.w <= i.x || i.y + i.h <= card.y || card.y + card.h <= i.y).toBe(true);
+  }
+});

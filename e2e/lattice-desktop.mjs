@@ -71,6 +71,7 @@ try {
   await call('addRoot', sample, 'readonly', 'off');
   const baseUrl = 'http://127.0.0.1:' + server.address().port + '/v1';
   await call('aiSaveConfig', { enabled: true, baseUrl, model: 'fixture' });
+  await call('createProject', '偏好对照组');
   const { id } = await call('createProject', '模拟项目格栅');
   const items = ['12月18日上线前需要报告', '转引：上线前需要报告。报告延期至12月22日', '合同报价 6500 元'].map((text, i) => ({
     text,
@@ -99,6 +100,15 @@ try {
 
   await page.reload();
   await enter(page);
+  const toggle = page.getByTestId('lattice-auto');
+  await toggle.click();
+  await toggle.click();
+  await page.getByTestId('board-undo').click();
+  await page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  await enter(page);
+  await page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'false');
   await page.getByTestId('lattice-open').click();
   await page.locator('.lattice article').filter({ hasText: '6500' }).getByRole('checkbox').uncheck();
   await page.getByTestId('lattice-run').click();
@@ -108,11 +118,17 @@ try {
   assert.equal(cases.length, 1);
   assert(!JSON.stringify(cases).includes('6500'));
   assert.equal((await call('getBoard', id)).items.length, 3);
+  assert.match(await page.getByTestId('lattice-apply').innerText(), /保留原布局/);
   await page.getByTestId('lattice-apply').click();
   for (let i = 0; i < 50 && (await call('getBoard', id)).items.length === 3; i++) await delay(100);
   const after = await call('getBoard', id);
   assert.equal(after.items.length, 4);
   assert.equal(after.edges.length, 2);
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  for (const item of items) {
+    const saved = after.items.find((i) => i.id === item.id);
+    assert.deepEqual([saved.x, saved.y], [item.x, item.y]);
+  }
   await call('aiSaveConfig', { model: 'cancel-fixture' });
   const preview = await call('latticePreview', id, { ids: ['c0'], question: '' });
   const work = call(
@@ -133,12 +149,17 @@ try {
   app = undefined;
   const next = await open();
   await enter(next.page);
+  assert.equal(await next.page.getByTestId('lattice-auto').getAttribute('aria-pressed'), 'false');
   await next.page.getByTestId('lattice-history').click();
   await next.page.getByTestId('lattice-report').waitFor();
   await checkEvidence(next.page);
   assert.equal(await next.page.locator('.lattice tbody tr').count(), 3);
   assert.equal(await next.page.getByTestId('lattice-apply').count(), 0);
   assert.equal(cases.length, 1);
+  await next.page.getByTestId('lattice-report').getByText('历史快照', { exact: false }).waitFor();
+  await next.page.keyboard.press('Escape');
+  await next.page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
+  await next.page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'true');
   assert.deepEqual(errors, []);
   console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');
 } finally {

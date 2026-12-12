@@ -1,5 +1,5 @@
 import { reviewFinding, citationOverview, type Citation } from './lattice-evidence';
-import { MAX_ITEMS, frameOf, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
+import { MAX_ITEMS, frameOf, placeCards, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
 
 export interface LensProof {
   project: number;
@@ -192,6 +192,36 @@ export function reportText(report: Report) {
     }),
   ].join('\n\n');
 }
+// Prefer a gap next to the evidence. Frames count as occupied even when empty.
+function reportPosition(items: BoardItem[], ids: string[], w: number, h: number) {
+  const sources = new Set(ids);
+  const anchors = items.filter((it) => sources.has(it.id));
+  const gap = 48;
+  for (const a of anchors) {
+    for (const point of [
+      { x: a.x + a.w + gap, y: a.y },
+      { x: a.x, y: a.y + a.h + gap },
+      { x: a.x - w - gap, y: a.y },
+      { x: a.x, y: a.y - h - gap },
+    ]) {
+      if (Math.abs(point.x) > 1e7 || Math.abs(point.y) > 1e7) continue;
+      if (items.every((it) => point.x + w + gap <= it.x || it.x + it.w + gap <= point.x ||
+        point.y + h + gap <= it.y || it.y + it.h + gap <= point.y)) return point;
+    }
+  }
+  const [right] = placeCards(items, 1);
+  if (right.x <= 1e7) return right;
+  // At the coordinate limit, scan the left boundary for an open interval.
+  const x = -1e7;
+  let y = -1e7;
+  for (const it of items.filter((i) => i.x < x + w + gap).sort((a, b) => a.y - b.y)) {
+    if (y + h + gap <= it.y) break;
+    y = Math.max(y, it.y + it.h + gap);
+  }
+  if (y > 1e7) throw Error('画布边界没有可用空位，请先整理卡片');
+  return { x, y };
+}
+
 export function addReport(board: Snap, report: Report, newId: () => string): Snap {
   if (board.items.length >= MAX_ITEMS) throw Error('已达到看板卡片上限，请先移除部分卡片');
   const key = 'grid_' + sha256Hex(report.key).slice(0, 22);
@@ -200,8 +230,7 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
   const card: BoardItem = {
     id: key,
     type: 'note',
-    x: 0,
-    y: 0,
+    ...reportPosition(board.items, ids, 390, 340),
     w: 390,
     h: 340,
     z: board.items.length + 1,
