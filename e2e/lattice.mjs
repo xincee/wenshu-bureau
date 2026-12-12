@@ -82,6 +82,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1320, height: 860 } });
   page.setDefaultTimeout(5000);
   let archived = false;
+  let fixture = [];
+  let previewIds;
   const errors = [];
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -92,10 +94,12 @@ try {
       case 'getProject':
         return archived ? { ...core.getProject(db, id), status: 'archived' } : core.getProject(db, id);
       case 'getBoard':
-        return { ...core.getBoard(db, id), fileState: {}, evidence: {} };
+        return { ...core.getBoard(db, id), ...(fixture ? { items: fixture } : {}), fileState: {}, evidence: {} };
       case 'saveBoard':
+        if (fixture) return;
         return core.saveBoard(db, id, args[1]);
       case 'latticePreview':
+        previewIds = args[1].ids;
         return core.previewLattice(db, null, id, args[1], config);
       case 'latticeRun':
         return core.runLattice(db, null, id, args[1], config, chat);
@@ -109,7 +113,38 @@ try {
     window.suku = { on: () => () => {}, call: (...args) => window.invoke(...args) };
   });
   await page.goto('file://' + path.join(dir, 'index.html'));
-  await page.getByTestId('lattice-open').click();
+  const openAnalysis = page.getByTestId('lattice-open');
+  await page.setViewportSize({ width: 420, height: 760 });
+  await page.getByTestId('empty-note').waitFor();
+  assert(await openAnalysis.isDisabled());
+  const toolbar = page.getByTestId('board-toolbar');
+  assert(await page.locator(".project-head").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  assert(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  if (process.env.EMPTY_CAPTURE) await page.screenshot({ path: process.env.EMPTY_CAPTURE });
+  await page.getByTestId('empty-note').press('Enter');
+  await page.locator('.pb-item textarea').waitFor();
+  assert.match(await openAnalysis.innerText(), /已选 1 张/);
+  fixture = [...items, { ...items[0], type: 'frame', id: 'frame1', text: '分组', y: 300 }];
+  await page.setViewportSize({ width: 1320, height: 860 });
+  await page.reload();
+  await page.locator('[data-item="frame1"]').click({ position: { x: 30, y: 12 } });
+  assert(await openAnalysis.isDisabled());
+  assert.match(await openAnalysis.innerText(), /请选框内卡片/);
+  fixture = null;
+  await page.reload();
+  await page.locator('[data-item="n0"]').click();
+  assert.match(await openAnalysis.innerText(), /已选 1 张/);
+  await openAnalysis.press('Enter');
+  await page.locator('.lg-source').first().waitFor();
+  assert.deepEqual(previewIds, ['n0']);
+  const scope = page.getByTestId('analysis-scope');
+  assert.match(await scope.innerText(), /起始卡片 1 \/ 1 张/);
+  await page.keyboard.press('Escape');
+  assert(await openAnalysis.evaluate(el => el === document.activeElement));
+  await page.reload();
+  await page.locator('[data-item="n0"]').waitFor();
+  assert.match(await openAnalysis.innerText(), /整板 3 张/);
+  await openAnalysis.click();
   const run = page.getByTestId('lattice-run');
   await page.locator('.lg-source').first().waitFor();
   assert(await run.isDisabled());
@@ -125,6 +160,7 @@ try {
   await page.locator('.lattice .lg-source').first().click();
   assert(await source.isChecked());
   await source.uncheck();
+  assert.match(await scope.innerText(), /起始卡片 1 \/ 3 张/);
   const question = page.getByLabel('分析问题');
   await question.fill('交期有变化吗');
   await page.locator('.lg-next button').click();
@@ -283,10 +319,12 @@ try {
   await page.keyboard.press('Escape');
   await page.getByTestId('board-undo').click();
   await waitCount(3);
+  assert.equal(await page.getByTestId('lattice-auto').getAttribute('aria-pressed'), 'false');
   assert.equal(core.getBoard(db, id).edges.length, 0);
   await page.getByTestId('board-redo').click();
   await waitCount(4);
   assert.deepEqual(positions(), applied);
+  assert.equal(await page.getByTestId("lattice-auto").getAttribute("aria-pressed"), "true");
   await page.getByTestId('lattice-history').click();
   const tasks = page.getByTestId('check-list');
   await tasks.waitFor();
@@ -379,6 +417,9 @@ try {
   await page.locator('.pb-item.sel [data-testid="check-card"]').waitFor();
   archived = true;
   await page.reload();
+  await openChecks.waitFor();
+  assert.match(await openChecks.innerText(), /只读/);
+  assert.equal(await openAnalysis.count(), 0);
   await openChecks.click();
   await overview.getByText('只读').waitFor();
   assert.equal(await overview.getByRole('button', { name: /记录核查|编辑记录/ }).count(), 0);

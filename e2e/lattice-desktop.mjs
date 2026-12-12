@@ -208,11 +208,30 @@ try {
   await call('saveBoard', id, { items, edges: [] });
   console.log('PASS: share diagram matches preview bytes, mode reset and stale selection');
   const toggle = page.getByTestId('lattice-auto');
+  const layoutConfirm = page.getByRole('button', { name: '重排并开启' });
+  const positions = () => page.locator('.pb-item[data-item]').evaluateAll(cards =>
+    cards.map(el => [el.dataset.item, el.style.left, el.style.top]));
+  const original = await positions();
   await toggle.click();
+  await layoutConfirm.waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(await positions(), original);
   await toggle.click();
+  await layoutConfirm.click();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  const arranged = await positions();
+  assert.notDeepEqual(arranged, original);
+  await page.getByTestId('board-undo').click();
+  assert.deepEqual(await positions(), original);
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  await page.getByTestId('board-redo').click();
+  assert.deepEqual(await positions(), arranged);
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   await page.getByTestId('board-undo').click();
   await page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
   await toggle.click();
+  await layoutConfirm.click();
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   await enter(page);
   await page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'false');
@@ -226,6 +245,7 @@ try {
   assert.equal(cases.length, 1);
   assert(!JSON.stringify(cases).includes('6500'));
   assert.equal((await call('getBoard', id)).items.length, 3);
+  await page.getByTestId('lattice-layout-choice').uncheck();
   assert.match(await page.getByTestId('lattice-apply').innerText(), /保留原布局/);
   await page.getByTestId('lattice-apply').click();
   for (let i = 0; i < 50 && (await call('getBoard', id)).items.length === 3; i++) await delay(100);

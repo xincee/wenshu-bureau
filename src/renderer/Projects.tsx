@@ -181,7 +181,7 @@ export function ProjectView({ projectId, state, dataVersion, onChanged, onSelect
         {state.ai.enabled && !closed && (
           <>
             <button className="btn btn-sm" onClick={async () => { await boardApi.current?.flush(); setAi('ask'); }} data-testid="project-ai"><Icon name="ai" size={14} /> 问 AI</button>
-            <button className="btn btn-sm" onClick={async () => { await boardApi.current?.flush(); setAi('summary'); }} data-testid="project-ai-summary">AI 总结这个项目</button>
+            <button className="btn btn-sm" onClick={async () => { await boardApi.current?.flush(); setAi('summary'); }} data-testid="project-ai-summary">AI 总结</button>
           </>
         )}
         <button className="btn btn-sm" onClick={async () => { await boardApi.current?.flush(); setExporting(true); }} data-testid="project-export"><Icon name="word" size={14} /> 导出 Word</button>
@@ -276,8 +276,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const layoutKey = 'lattice-auto-' + projectId;
   const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
   const autoGrid = layoutMode === 'on';
-  const changeLayout = (mode: 'on' | 'off') => {
-    localStorage.setItem(layoutKey, mode);
+  const changeLayout = (mode: string | null) => {
+    if (mode === null) localStorage.removeItem(layoutKey);
+    else localStorage.setItem(layoutKey, mode);
     setLayoutMode(mode);
   };
   const [harvestModal, setHarvestModal] = useState<null | { scopeKind: 'board' | 'frame' | 'selection' }>(null);
@@ -294,7 +295,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [pendingResynthId, setPendingResynthId] = useState<string | null>(null);
   const [, force] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
-  const hist = useRef<{ past: Snap[]; future: Snap[] }>({ past: [], future: [] });
+  type HistoryEntry = { board: Snap; layout?: string | null };
+  const hist = useRef<{ past: HistoryEntry[]; future: HistoryEntry[] }>({ past: [], future: [] });
   const boardRef = useRef(board);
   boardRef.current = board;
   const vpRef = useRef(vp);
@@ -425,36 +427,42 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   useEffect(() => () => clearTimeout(vpTimer.current), []);
 
   /** Apply a change: remember the previous board for undo, then autosave. */
-  const commit = (next: Snap, before: Snap = boardRef.current, automatic = autoGrid) => {
+  const commit = (next: Snap, before: Snap = boardRef.current, automatic = autoGrid, preference?: 'on' | 'off') => {
     if (readOnly) return;
     if(automatic && !archived && (next.items.length!==before.items.length || next.edges!==before.edges ||
       next.items.some((it,i)=>it.text!==before.items[i]?.text))) next=arrange(next);
-    hist.current.past.push(clone(before));
+    const entry: HistoryEntry = { board: clone(before) };
+    if (preference !== undefined && preference !== layoutMode) {
+      entry.layout = layoutMode;
+      changeLayout(preference);
+    }
+    hist.current.past.push(entry);
     if (hist.current.past.length > 100) hist.current.past.shift();
     hist.current.future = [];
     setBoard(next);
     boardRef.current = next;
     scheduleSave();
   };
-  const undo = () => {
+  const travel = (direction: 'past' | 'future') => {
     if (readOnly) return;
-    const prev = hist.current.past.pop();
-    if (!prev) return toast('没有可以撤销的操作', 'info');
-    hist.current.future.push(clone(boardRef.current));
-    setBoard(prev);
-    boardRef.current = prev;
+    const target = hist.current[direction].pop();
+    if (!target) {
+      if (direction === 'past') toast('没有可以撤销的操作', 'info');
+      return;
+    }
+    const current: HistoryEntry = { board: clone(boardRef.current) };
+    if (target.layout !== undefined) {
+      current.layout = localStorage.getItem(layoutKey);
+      changeLayout(target.layout);
+    }
+    hist.current[direction === 'past' ? 'future' : 'past'].push(current);
+    setBoard(target.board);
+    boardRef.current = target.board;
     setSel(new Set());
     scheduleSave();
   };
-  const redo = () => {
-    if (readOnly) return;
-    const nx = hist.current.future.pop();
-    if (!nx) return;
-    hist.current.past.push(clone(boardRef.current));
-    setBoard(nx);
-    boardRef.current = nx;
-    scheduleSave();
-  };
+  const undo = () => travel('past');
+  const redo = () => travel('future');
 
   // ---------------------------------------------------------------- geometry
   const toWorld = (cx: number, cy: number) => {
@@ -591,7 +599,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     const r = await attempt(() => api.addToProject(projectId, ids, at ? { x: Math.round(at.x), y: Math.round(at.y) } : undefined));
     if (!r) return;
     if (r.added) {
-      hist.current.past.push(before);
+      hist.current.past.push({ board: before });
       hist.current.future = [];
       await reload();
       setSel(new Set(r.itemIds));
@@ -735,7 +743,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     const r = await attempt(() => api.kbAddToProject(projectId, ids, at ? { x: Math.round(at.x), y: Math.round(at.y) } : undefined));
     if (!r) return;
     if (r.added) {
-      hist.current.past.push(before);
+      hist.current.past.push({ board: before });
       hist.current.future = [];
       await reload();
       setSel(new Set(r.itemIds));
@@ -828,7 +836,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         fromId,
         toId,
         edgeId,
-        title: '青蓝·两两关联分析',
+        title: '两两关联分析',
         subtitle: `分析「${itemSummaryName(fromItem)}」与「${itemSummaryName(toItem)}」的关系，生成关联分析卡`,
       });
       return;
@@ -881,7 +889,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       setPerspModal({
         kind: 'synthesis',
         sourceItemIds: [fromId, toId],
-        title: '金橙·多点综合洞察',
+        title: '多点综合洞察',
         subtitle: '将选中的分析结果与其他卡片综合提炼为高阶洞察卡',
       });
     } else {
@@ -1246,6 +1254,12 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const single = selItems.length === 1 ? selItems[0] : null;
   const counts = useMemo(() => ({ files: items.filter((i) => i.type === 'file').length, dangling: items.filter((i) => i.type === 'file' && (i.fileId === null || !files.has(i.fileId))).length, kb: items.filter((i) => i.type === 'knowledge').length }), [items, files]);
 
+  const scopeCards = selItems.length ? selNonFrame : items.filter(it => it.type !== 'frame');
+  const scopeLabel = selItems.length && !selNonFrame.length ? '请选框内卡片'
+    : !scopeCards.length ? '请先添加卡片'
+    : (selNonFrame.length ? '已选 ' : '整板 ') + scopeCards.length + ' 张';
+  const toggleFiles = () => { setDrawer(!drawer); setKbDrawer(false); setDiscoverOpen(false); };
+  const analysisTrigger = useRef<HTMLButtonElement>(null);
   const canPairAnalyze = selNonFrame.length === 2;
   const canMultiSynthesis = selNonFrame.length >= 3 || (selNonFrame.length >= 2 && selNonFrame.some((i) => !!i.meta?.derivedKind));
 
@@ -1340,7 +1354,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       edgeId,
       force,
       defaultPerspective,
-      title: force ? '重算关联分析卡' : '青蓝·两两关联分析',
+      title: force ? '重算关联分析卡' : '两两关联分析',
       subtitle: `分析「${itemSummaryName(a)}」与「${itemSummaryName(b)}」之间的业务关联并生成分析卡`,
     });
   };
@@ -1352,7 +1366,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       existingCardId,
       force,
       defaultPerspective,
-      title: existingCardId ? '重算综合洞察卡' : '金橙·多点综合洞察',
+      title: existingCardId ? '重算综合洞察卡' : '多点综合洞察',
       subtitle: `跨 ${cards.length} 张卡片提炼共性规律、信息盲区与可执行延伸建议`,
     });
   };
@@ -1567,25 +1581,35 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   </>;
   return (
     <div className="pb-wrap">
-      <div className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-testid="board-toolbar">
+      <div className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-empty={loaded && !items.length} role="group" aria-label="看板工具" data-testid="board-toolbar">
         {taskItems.length > 0 && (
           <button className="btn btn-sm" data-testid="open-checks" onClick={() => setShowChecks(true)}>
-            核查总览 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}
+            核查总览 · 完成 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}{(archived || readOnly) && ' · 只读'}
           </button>
         )}
         {!readOnly && <>
         {!archived && <>
-          <button className="btn btn-sm btn-primary" data-testid="lattice-open" disabled={!items.some(it=>it.type!=='frame')}
-            title="优先分析选中卡片，未选择时预览整板" onClick={async()=>{
-              const ids=(selNonFrame.length?selNonFrame:items.filter(it=>it.type!=='frame')).map(it=>it.id);
+          <button ref={analysisTrigger} className="btn btn-sm btn-primary" data-testid="lattice-open" disabled={!scopeCards.length}
+            title={scopeCards.length ? '先预览卡片和关联资料，确认后再分析' : scopeLabel} onClick={async()=>{
+              const ids = scopeCards.map(it => it.id);
               await flush();setGridIds(ids);
-            }}><Icon name="ai" size={14}/> 深度分析</button>
+            }}><Icon name="ai" size={14}/> 深度分析 · {scopeLabel}</button>
           <button className={'btn btn-sm '+(autoGrid?'btn-on':'')} data-testid="lattice-auto" aria-pressed={autoGrid}
-            title="开启后立即重排全图，增删卡片、编辑或连线时自动排版。可撤销。"
-            onClick={()=>{
-              changeLayout(autoGrid ? 'off' : 'on');
-              if(!autoGrid){const next=arrange(boardRef.current);commit(next);fit(next.items);}
-            }}>自动布局{autoGrid?' · 开':''}</button>
+            title={autoGrid ? '关闭后保留当前位置' : '开启前确认整板重排'}
+            onClick={async e => {
+              const trigger = e.currentTarget;
+              if (!autoGrid) {
+                const confirmed = await confirmDialog('开启自动布局？',
+                  '整张看板将立即重新排列。之后增删卡片、修改文字或连线也会重排。撤销可恢复原位置和开关。', '重排并开启');
+                if (!trigger.isConnected) return;
+                trigger.focus();
+                if (!confirmed) return;
+              }
+              const before = boardRef.current;
+              const next = autoGrid ? before : arrange(before);
+              commit(next, before, false, autoGrid ? 'off' : 'on');
+              if (!autoGrid) fit(next.items);
+            }}>自动布局 · {autoGrid?'开':'关'}</button>
         </>}
         {!clue && toolButtons}
         <div className="pb-edge-modes" title={clue ? biText('选择连线类型后拖动卡片', 'Choose a thread type, then drag between cards') : '选择连线模式后再拖卡片连线'}>
@@ -1601,27 +1625,27 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             onClick={() => { setEdgeMode('relation'); setTool('link'); }}
             data-testid="edge-mode-relation"
           >
-            {clue ? biText('关联', 'Relation') : '青蓝·两两关联'}
+            {clue ? biText('关联', 'Relation') : '两两关联'}
           </button>
           <button
             className={`pb-mode-pill is-synthesis ${edgeMode === 'synthesis' ? 'on' : ''}`}
             onClick={() => { setEdgeMode('synthesis'); setTool('link'); }}
             data-testid="edge-mode-synthesis"
           >
-            {clue ? biText('综合', 'Synthesis') : '金橙·多点综合'}
+            {clue ? biText('综合', 'Synthesis') : '多点综合'}
           </button>
         </div>
         <span className="pb-sep" />
         {!clue && <>{viewButtons}<span className="pb-sep" /></>}
-        <button className={`btn btn-sm ${drawer ? 'btn-on' : clue ? 'btn-primary' : ''}`} onClick={() => { setDrawer(!drawer); setKbDrawer(false); setDiscoverOpen(false); }} data-testid="board-add-files"><Icon name="plus" size={14} /> {clue ? biText('添加文件', 'Add files') : '添加文件'}</button>
+        <button className={`btn btn-sm ${drawer ? 'btn-on' : clue ? 'btn-primary' : ''}`} aria-expanded={drawer} onClick={toggleFiles} data-testid="board-add-files"><Icon name="plus" size={14} /> {clue ? biText('添加文件', 'Add files') : '添加文件'}</button>
         {kb && <button className={`btn btn-sm ${kbDrawer ? 'btn-on' : ''}`} onClick={() => { setKbDrawer(!kbDrawer); setDrawer(false); setDiscoverOpen(false); }} data-testid="board-add-kb" title={clue ? biText('把知识条目放到线索墙上', 'Pin a knowledge entry') : '把知识库里的条目放到画布上'}><Icon name="book" size={14} /> {clue ? biText('添加知识', 'Add knowledge') : '添加知识'}</button>}
         <span className="pb-sep" />
         <button className="btn btn-sm" onClick={() => setHarvestModal({ scopeKind: 'board' })} data-testid="board-harvest-open" disabled={clue && !clueConfig?.available}
           title={clue && !clueConfig?.available ? biText('请先配置并开启 AI', 'Configure and enable AI first') : '从看板自动梳理提炼知识条目并检查重复与冲突'}>
-          <Icon name="book" size={14} /> {clue ? biText('摘取知识', 'Extract knowledge') : '摘取知识整合'}
+          <Icon name="book" size={14} /> {clue ? biText('摘取知识', 'Extract knowledge') : '摘取知识'}
         </button>
         {!clue && <button className={`btn btn-sm ${discoverOpen ? 'btn-on' : ''}`} onClick={() => (discoverOpen ? setDiscoverOpen(false) : openDiscover())} data-testid="board-discover-open" title="让 AI 在画布卡片中发现未连线的潜在关联与综合簇">
-          <Icon name="ai" size={14} /> {clue ? biText('发现关联', 'Discover links') : '发现隐藏关联'}
+          <Icon name="ai" size={14} /> {clue ? biText('发现关联', 'Discover links') : '发现关联'}
         </button>}
         </>}
         {readOnly && <span className="clue-case-seal" data-testid="clue-read-only">{biText('已结案 · 只读', 'Closed · read-only')}</span>}
@@ -2050,14 +2074,15 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         )}
         {loaded && !items.length && (
           <div className="pb-empty">
-            {clue ? <>
-              <div className="clue-empty-art" aria-hidden="true"><Icon name="board" size={34} /></div>
-              <h3>{biText('把项目资料钉上线索墙', 'Pin project files to the clue wall')}</h3>
-              <p>{biText('把素材库里的文件拖到这里，或点「添加文件」。按 N 写便签，按 L 连线。', 'Drag files here from the library or select Add files. Press N for a note or L to connect cards.')}</p>
-            </> : <>
-              <div className="empty-logo"><Icon name="board" size={30} /></div>
-              <h3>把这个项目的材料放到画布上</h3>
-              <p>点上面的「添加文件」，或从素材库把文件拖到这里；也可以从文件详情、右键菜单「加到项目」。<br />卡片只是引用原文件，不会复制或移动文件。按 N 加便签，F 加框，L 连线。</p>
+            <div className={clue ? 'clue-empty-art' : 'empty-logo'} aria-hidden="true"><Icon name="board" size={32} /></div>
+            {readOnly ? <h3>{biText('暂无卡片', 'No cards')}</h3> : <>
+              <h3>{clue ? biText('把项目资料钉上线索墙', 'Pin project files to the clue wall') : '添加第一张卡片'}</h3>
+              <p>{biText('可从素材库拖入文件，原文件保留在原处。', 'Drag files from the library. Originals stay in place.')}</p>
+              {!drawer && !kbDrawer && !discoverOpen && tool === 'select' &&
+                <div className="pb-start" onMouseDown={e => e.stopPropagation()}>
+                  <button className="btn btn-primary" data-testid="empty-files" onClick={toggleFiles}>{biText('添加文件', 'Add files')}</button>
+                  <button className="btn" data-testid="empty-note" onClick={() => addItem('note', viewCenter())}>{biText('写便签', 'Write a note')}</button>
+                </div>}
             </>}
           </div>
         )}
@@ -2146,12 +2171,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           setHistoryGrid(null);setSel(new Set([id]));centerOn(item);
         }}/>}
       {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds} preserveLayout={layoutMode === 'off'}
-        onClose={()=>setGridIds(null)}
+        onClose={()=>{setGridIds(null); analysisTrigger.current?.focus();}}
         onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);setSel(new Set([id])); centerOn(it);}}}
         onApply={(report, automatic)=>{
           const next = addReport(boardRef.current, report, () => newId('ge'));
-          commit(next, boardRef.current, automatic);
-          changeLayout(automatic ? 'on' : 'off');
+          commit(next, boardRef.current, automatic, automatic ? 'on' : 'off');
           setGridIds(null);
           const card = boardRef.current.items[boardRef.current.items.length - 1];
           setSel(new Set([card.id]));

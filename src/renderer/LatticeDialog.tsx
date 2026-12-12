@@ -89,6 +89,8 @@ export function LatticeDialog({
   const p = preview;
   const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings), [report]);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
+  const primaryCount = sources.filter(s => s.layer === '选中').length;
+  const extraCount = sources.filter(s => s.layer === '关联' || s.layer === '知识库').length;
   const passages = useMemo(() => indexPassages(sources), [sources]);
   const matches = useMemo(() => matchLenses(p?.models ?? [], sources), [p, sources]);
   const materialSize = sources.map((s) => s.text).join('\n').length;
@@ -576,6 +578,11 @@ export function LatticeDialog({
               </button>
             </div>
             <div className="lg-summary">
+              <div data-testid="analysis-scope" aria-live="polite">
+                <b>{p.local ? '本机分析' : '待发送资料'}</b>　起始卡片 {primaryCount} / {ids.length} 张 · 补充资料 {extraCount} 段
+                {sources.some(s => s.layer === '问题') && ' · 问题 1 条'}
+                {custom.length > 0 && ' · 专业模型 ' + custom.length + ' 个'}
+              </div>
               <b>分析视角</b>　
               {[...models, ...p.models.filter((m) => custom.includes(m.id))].map((m) => m.name).join('  ·  ')}
               <div>
@@ -655,7 +662,7 @@ export function LatticeDialog({
                     }}
                   />
                   <b>
-                    {s.id} · {s.layer}
+                    {s.id} · {s.layer === '选中' ? '起始卡片' : s.layer === '关联' ? '关联卡片' : s.layer}
                   </b>
                   {s.entry ? ' #' + s.entry : ''}
                   {s.sensitive && !p.local && <strong>　敏感片段 · 仅本次发送</strong>}

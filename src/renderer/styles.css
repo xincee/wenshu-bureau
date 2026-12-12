@@ -1253,3 +1253,18 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-report .lg-lead {font-size:16px; font-weight:550; line-height:1.75}
 .lg-report .lg-dissent {margin-top:16px; padding-inline-start:12px; border-inline-start:3px solid var(--tone)}
 .lg-report .lg-dissent p {margin-top:3px}
+.pb-wrap {min-width:0}
+.pb-toolbar {flex-wrap:wrap; max-height:35%; overflow:auto; align-content:flex-start}
+.pb-toolbar > button {flex-shrink:0; white-space:nowrap}
+.pb-toolbar button:focus-visible, .pb-start button:focus-visible {outline:2px solid var(--primary); outline-offset:2px}
+.pb-canvas .pb-empty {width:calc(100% - 32px); top:48%}
+.pb-start {display:flex; justify-content:center; gap:10px; margin-top:16px}
+.pb-start button {pointer-events:auto}
+.project {min-width:0}
+.project-head {flex-wrap:wrap; row-gap:4px; column-gap:8px; padding-inline:12px}
+.project-head .project-title {flex:1 0 180px; max-width:100%}
+.project-head .project-title h2 {flex:0 1 auto; min-width:70px}
+.project-head .project-tabs {align-self:center; max-width:100%; overflow-x:auto}
+.project-head .project-tabs button {white-space:nowrap; flex:none}
+.project-head > .spacer {display:none}
+.pb-toolbar[data-empty="true"]:not(.clue-controls) :is(.pb-edge-modes,.pb-edge-filters,[data-testid="board-harvest-open"],[data-testid="board-discover-open"],[data-testid="board-focus-chain"]) {display:none}
