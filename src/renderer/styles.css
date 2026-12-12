@@ -1286,3 +1286,7 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .am-bar i {display:block; background:var(--primary); height:10px; border-radius:4px}
 .am-modes legend {font-size:15px; font-weight:600; margin-bottom:8px}
 .am-value {grid-template-columns:minmax(0,1fr) 30% minmax(5em,auto)}
+.pb-canvas > .pb-selbar {width:max-content; flex-wrap:wrap; justify-content:center; max-height:40%; overflow:auto; row-gap:6px}
+.pb-selbar .pb-align {display:inline-flex; flex-wrap:wrap; justify-content:center}
+.pb-selbar .pb-align .pb-tool {width:27px; height:27px}
+.pb-selbar button:focus-visible {outline:2px solid var(--primary); outline-offset:1px}

@@ -894,7 +894,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         subtitle: '将选中的分析结果与其他卡片综合提炼为高阶洞察卡',
       });
     } else {
-      toast('已画出金橙综合线；多选 3 张以上卡片点「金橙多点综合（生卡）」，或连向已有综合洞察卡', 'info');
+      toast('已画出金橙综合线；多选 3 张以上卡片点「生成综合卡」，或连向已有综合洞察卡', 'info');
     }
   };
 
@@ -1752,25 +1752,15 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           <button className="btn btn-xs" onClick={() => void api.clueCancel(projectId)}>{biText('取消', 'Cancel')}</button>
         </div>}
         {!readOnly && (selItems.length > 0 || edge) && (
-          <div className="pb-selbar" onMouseDown={(e) => e.stopPropagation()} data-testid="board-selbar">
+          <div className="pb-selbar" role="group" aria-label={edge ? "连线操作" : "选中卡片操作"} onMouseDown={(e) => e.stopPropagation()} data-testid="board-selbar">
             {selItems.length > 0 && <b>已选 {selItems.length}</b>}
-            {selItems.length >= 2 && (
-              <>
-                <button className="pb-tool" title="左对齐" onClick={() => align('left')} data-testid="align-left"><Icon name="alignLeft" size={15} /></button>
-                <button className="pb-tool" title="顶端对齐" onClick={() => align('top')} data-testid="align-top"><Icon name="alignTop" size={15} /></button>
-                <button className="pb-tool" title="水平居中" onClick={() => align('cx')}><Icon name="alignCx" size={15} /></button>
-                <button className="pb-tool" title="垂直居中" onClick={() => align('cy')}><Icon name="alignCy" size={15} /></button>
-                {selItems.length >= 3 && <button className="pb-tool" title="水平等距" onClick={() => align('dh')}><Icon name="distH" size={15} /></button>}
-                {selItems.length >= 3 && <button className="pb-tool" title="垂直等距" onClick={() => align('dv')}><Icon name="distV" size={15} /></button>}
-              </>
-            )}
             {canPairAnalyze && (
               <button
                 className="btn btn-xs v5-btn-relation"
                 onClick={() => openPairDialog(selNonFrame[0], selNonFrame[1])}
                 data-testid="board-pair-analyze"
               >
-                <Icon name="ai" size={13} /> 青蓝关联分析（生卡）
+                <Icon name="ai" size={13} /> 生成关联卡
               </button>
             )}
             {canMultiSynthesis && (
@@ -1779,7 +1769,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
                 onClick={() => openSynthesisDialog(selNonFrame)}
                 data-testid="board-multi-synthesis"
               >
-                <Icon name="ai" size={13} /> 金橙多点综合（生卡）
+                <Icon name="ai" size={13} /> 生成综合卡
               </button>
             )}
             {selNonFrame.length >= 1 && (
@@ -1788,7 +1778,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
                 onClick={() => setHarvestModal({ scopeKind: 'selection' })}
                 data-testid="board-harvest-selection"
               >
-                <Icon name="book" size={13} /> 摘取所选入知识库
+                <Icon name="book" size={13} /> 提炼所选知识
               </button>
             )}
             {selItems.some((i) => i.type !== 'frame') && <button className="btn btn-xs" onClick={group} data-testid="board-group"><Icon name="frame" size={13} /> 成组</button>}
@@ -1797,6 +1787,16 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             )}
             {kb && selItems.some((i) => linked(i)) && !selItems.some((i) => i.type !== 'frame' && i.type !== 'knowledge' && !linked(i)) && (
               <button className="btn btn-xs" onClick={() => kb.open(selItems.map(linked).find((c) => c)!.id)} data-testid="board-open-kb"><Icon name="book" size={13} /> 打开已有知识</button>
+            )}
+            {selItems.length >= 2 && (
+              <span role="group" aria-label="对齐与分布" className="pb-align">
+                <button className="pb-tool" title="左对齐" onClick={() => align('left')} data-testid="align-left"><Icon name="alignLeft" size={15} /></button>
+                <button className="pb-tool" title="顶端对齐" onClick={() => align('top')} data-testid="align-top"><Icon name="alignTop" size={15} /></button>
+                <button className="pb-tool" title="水平居中" onClick={() => align('cx')}><Icon name="alignCx" size={15} /></button>
+                <button className="pb-tool" title="垂直居中" onClick={() => align('cy')}><Icon name="alignCy" size={15} /></button>
+                {selItems.length >= 3 && <button className="pb-tool" title="水平等距" onClick={() => align('dh')}><Icon name="distH" size={15} /></button>}
+                {selItems.length >= 3 && <button className="pb-tool" title="垂直等距" onClick={() => align('dv')}><Icon name="distV" size={15} /></button>}
+              </span>
             )}
             {selItems.some((i) => (i.type === 'note' && !i.meta?.derivedKind) || i.type === 'frame') && (
               <span className="pb-colors">
@@ -1829,7 +1829,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
                     </button>
                   );
                 })()}
-                <select className="input input-xs" value={edge.arrow} onChange={(e) => commit({ ...board, edges: board.edges.map((x) => (x.id === edge.id ? { ...x, arrow: e.target.value as BoardEdge['arrow'] } : x)) })} data-testid="edge-arrow">
+                <select aria-label="箭头方向" className="input input-xs" value={edge.arrow} onChange={(e) => commit({ ...board, edges: board.edges.map((x) => (x.id === edge.id ? { ...x, arrow: e.target.value as BoardEdge['arrow'] } : x)) })} data-testid="edge-arrow">
                   <option value="end">单向箭头 →</option>
                   <option value="both">双向 ↔</option>
                   <option value="none">无箭头 —</option>

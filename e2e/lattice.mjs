@@ -167,6 +167,20 @@ try {
   assert(await openAnalysis.isDisabled());
   assert.match(await openAnalysis.innerText(), /请选框内卡片/);
   fixture = null;
+  for (skin of ['clue', 'standard']) {
+    await page.setViewportSize({ width: 420, height: 760 });
+    await page.reload();
+    const bar = page.getByTestId('board-selbar');
+    await page.locator('[data-item="n0"]').click();
+    assert(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.locator('[data-item="n1"]').click({ modifiers:['Shift'] });
+    await bar.getByRole('button', {name:'生成关联卡'}).waitFor();
+    assert(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1));
+    await bar.getByTestId('align-left').focus();
+    await page.keyboard.press('Tab');
+    assert(await bar.getByTestId('align-top').evaluate(el => el === document.activeElement));
+  }
+  await page.setViewportSize({ width:1320, height:860 });
   await page.reload();
   await page.locator('[data-item="n0"]').click();
   assert.match(await openAnalysis.innerText(), /已选 1 张/);
