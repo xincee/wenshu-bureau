@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import {evidenceDependencies,premiseMatches} from '../core/evidence-dependencies';
+import {sourceLocation} from '../core/source-position';
 import { QuoteContext } from './QuoteContext';
 import { reviewFinding } from '../core/lattice-evidence';
 import { usableJudgment } from '../core/lattice-coverage';
@@ -148,6 +150,43 @@ function TaskTrace({ trace, origin }: { origin?: string; trace: NonNullable<Retu
   </>;
 }
 
+function BasisPicker({trace,index,basis,append}:{
+  trace:NonNullable<ReturnType<typeof projectChecks>[number]['trace']>;
+  index:number; basis:string; append:(value:string)=>void;
+}) {
+  const {report}=trace;
+  const number=report.rows.indexOf(trace.task.findings[index])+1;
+  const premises=useMemo(()=>evidenceDependencies(report).premises.filter(p=>p.rows.includes(number)),[report,number]);
+  const [query,setQuery]=useState(premises[0]?.query??'');
+  const [limit,setLimit]=useState(5);
+  const hits=useMemo(()=>premiseMatches(report.sources,query),[report,query]);
+  const search=(value:string)=>{setQuery(value);setLimit(5);};
+  return <section className="basis-picker" data-testid="basis-picker">
+    <details className="check-trace">
+      <summary>从本次资料追加原文 · 第 {number} 条判断</summary>
+      {premises.map(p=><button type="button" key={p.text} className="lg-link" onClick={()=>search(p.query)}>{p.text}</button>)}
+      <label>查找原文片段<input type="search" className="input" maxLength={80} value={query}
+        placeholder="输入至少两个字符" onChange={e=>search(e.target.value)}/></label>
+      {query.trim().length>=2 && <small role="status">匹配 {hits.length} 处 · 仅追加到当前说法的草稿，请核对上下文后保存。</small>}
+      {hits.slice(0,limit).map(hit=>{
+        const source=report.sources.find(s=>s.id===hit.ref)!;
+        const location=sourceLocation(source,hit.start,hit.text);
+        const offset=Array.from(source.text.slice(0,hit.start)).length+1;
+        const version=source.fileVersion?' · 文件版本 '+source.fileVersion.revision:'';
+        const line='【快照 '+hit.ref+version+(location?' · '+location:'')+' · 命中第 '+offset+' 字】'+hit.context;
+        const next=[basis.trimEnd(),line].filter(Boolean).join('\n');
+        const reason=basis.includes(line)?'已追加':next.length>2000?'追加后超过 2000 字，请先精简依据':'';
+        return <blockquote key={hit.ref+':'+hit.start}>
+          {hit.conditional && <strong>含条件词，请核实条件是否成立</strong>}
+          <p>{line}</p>
+          <button type="button" className="btn" disabled={!!reason} onClick={()=>append(next)}>{reason||'追加到核查依据'}</button>
+        </blockquote>;
+      })}
+      {hits.length>limit && <button type="button" className="lg-link" onClick={()=>setLimit(limit+5)}>查看更多匹配</button>}
+    </details>
+  </section>;
+}
+
 function RecordEditor({ task, onSave, onClose }: {
   task: ReturnType<typeof projectChecks>[number];
   onSave: (record?: CheckRecord) => void;
@@ -217,6 +256,8 @@ function RecordEditor({ task, onSave, onClose }: {
           <input type="radio" name="outcome" checked={outcome === value} onChange={() => change({ outcome: value })} />{value}
         </label>)}
       </fieldset>
+      {finding && trace && !task.warning && <BasisPicker key={"basis:"+origin} trace={trace}
+        index={trace.origins.indexOf(origin)} basis={basis} append={value=>change({basis:value})}/>}
       <label>核查依据（可选）
         <textarea className="input" maxLength={2000} rows={4} value={basis} onChange={e => change({ basis: e.target.value })}
           placeholder="记录查看过的资料、日期或尚缺的证据" />

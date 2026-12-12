@@ -280,14 +280,25 @@ try {
   assert.equal(await page.locator('.check-editor blockquote[data-direction="反向"]').count(), 1);
   await page.getByLabel('核查的说法').fill('报告可按期交付');
   await page.getByRole('radio', { name: '反驳' }).check();
+  const picker=page.getByTestId('basis-picker');
+  await picker.locator('summary').click();
+  await picker.getByRole('searchbox').fill('报告延期');
+  const append=picker.getByRole('button',{name:'追加到核查依据'}).first();
+  await page.getByLabel('核查依据').fill('字'.repeat(1999));
+  assert(await picker.getByRole('button',{name:/追加后超过/}).first().isDisabled());
   await page.getByLabel('核查依据').fill('内部回单 PRIVATE_28');
+  await append.click();
+  const savedBasis=await page.getByLabel('核查依据').inputValue();
+  assert.match(savedBasis,/^内部回单 PRIVATE_28\n【快照 S2 .*命中第 \d+ 字】.*报告延期至12月22日/);
+  assert(await picker.getByRole('button',{name:'已追加'}).first().isDisabled());
+  assert(await page.getByRole('radio',{name:'反驳'}).isChecked());
   await origins.nth(2).check();
   assert.equal(await page.getByLabel('核查的说法').inputValue(), '可能采取其他上线安排');
   assert.equal(await page.getByLabel('核查依据').inputValue(), '');
   assert.equal(await page.locator('.check-editor blockquote[data-direction="反向"]').count(), 0);
   await origins.nth(1).check();
   assert.equal(await page.getByLabel('核查的说法').inputValue(), '报告可按期交付');
-  assert.equal(await page.getByLabel('核查依据').inputValue(), '内部回单 PRIVATE_28');
+  assert.equal(await page.getByLabel('核查依据').inputValue(), savedBasis);
   if (process.env.RECORD_CAPTURE) await page.locator('.check-editor').screenshot({ path: process.env.RECORD_CAPTURE });
   await page.getByRole('button', { name: '保存记录' }).click();
   const record = page.getByTestId('check-record');
@@ -316,8 +327,10 @@ try {
     await delay(100);
   }
   const saved = await call('getBoard', id);
-  assert(saved.items.some(it => it.meta?.checkRecord?.basis === '内部回单 PRIVATE_28' && it.meta.taskDone));
-  assert(!JSON.stringify(await call('previewProjectShare', id)).includes('PRIVATE_28'));
+  assert(saved.items.some(it => it.meta?.checkRecord?.basis === savedBasis && it.meta.taskDone));
+  const sharedPreview=JSON.stringify(await call('previewProjectShare', id));
+  assert(!sharedPreview.includes('PRIVATE_28'));
+  assert(!sharedPreview.includes('【快照 S2'));
   assert.equal(saved.items.length, 5);
   assert(saved.items.some((it) => it.meta?.taskDone));
   for (const old of after.items) {
@@ -367,6 +380,10 @@ try {
   await overview.getByText('来源资料已变化，请复查').waitFor();
   assert.match(await overview.locator('.check-state').innerText(), /任务 · 已完成[\s\S]*上次人工判断 · 反驳/);
   assert.match(await overview.getByTestId('check-record').innerText(), /PRIVATE_28/);
+  await overview.getByRole('button',{name:'编辑记录'}).click();
+  assert.equal(await next.page.getByLabel('核查依据').inputValue(),savedBasis);
+  assert.equal(await next.page.getByTestId('basis-picker').count(),0);
+  await next.page.getByRole('button',{name:'取消',exact:true}).click();
   await overview.getByRole('button', { name: '追溯依据 · 2 个视角' }).click();
   assert.equal(await overview.locator('.check-finding').count(), 2);
   assert.match(await overview.locator('[data-direction="反向"]').innerText(), /报告延期至12月22日/);

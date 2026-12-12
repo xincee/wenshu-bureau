@@ -1537,3 +1537,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-followup {border-left:3px solid var(--primary);padding:6px 10px}
 .lg-followup button {margin-left:auto}
 .lg-document select {font:inherit;max-width:100%;color:var(--text);background:var(--panel);border:1px solid var(--line);padding:6px;border-radius:6px}
+.check-editor .basis-picker summary {cursor:pointer;color:var(--primary);font-weight:600;margin-top:12px}
+.check-editor .basis-picker blockquote {margin:8px 0;padding:10px 12px;background:var(--bg);border-radius:8px}
+.check-editor .basis-picker p {white-space:pre-wrap;margin:0 0 6px}
