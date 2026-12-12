@@ -26,8 +26,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   cases.push(data);
-  const answer = data.model === 'lens-fixture' ? {
-    name: '交付核实法', method: '按实际验收记录检查交期', limit: '需要签收记录', ref: 'S1', quote: '核对报告签收记录',
+  const answer = data.model === 'lens-fixture' && cases.length < 4 ? {
+    name: '交付核实法', method: '按签收记录检查交期', limit: '需要签收记录', ref: 'S1', quote: '核对报告签收记录',
   } : {
     summary: '检查计划日期',
     disagreement: '尚无延期决定',
@@ -227,8 +227,30 @@ try {
   await ui.getByRole('button', { name: '确定', exact: true }).click();
   await ui.getByText('交付核实法 · v2', { exact: true }).waitFor();
   await ui.getByText('历史版本 · 交付核实法 · v1').waitFor();
+  const recommended = ui.getByTestId('lens-matches');
+  const option = recommended.getByRole('checkbox');
+  assert(await option.isChecked());
+  assert.match(await recommended.innerText(), /自动选用/);
+  await option.uncheck();
+  const material = ui.locator('.lattice article').filter({ hasText: '修订版' }).getByRole('checkbox');
+  await material.uncheck();
+  assert.equal(await recommended.count(), 0);
+  await material.check();
+  assert(!(await option.isChecked()));
   assert.equal(cases.length, 3);
-  assert(!JSON.stringify(cases[2]).includes('按实际验收记录检查交期'));
+  assert(!JSON.stringify(cases[2]).includes('按签收记录检查交期'));
+  // Updating sources preserves the opt-out until a new analysis session.
+  await ui.getByRole('button', { name: '更新取材' }).click();
+  await ui.getByTestId('lattice-run').waitFor();
+  assert(!(await option.isChecked()));
+  await ui.keyboard.press('Escape');
+  await ui.getByTestId('lattice-open').click();
+  await ui.waitForFunction(() => document.querySelector('[data-testid="lens-matches"] input')?.checked);
+  await ui.getByTestId('lattice-run').click();
+  await ui.getByTestId('lattice-report').waitFor();
+  await ui.locator('.lg-scroll tbody th').filter({ hasText: '交付核实法' }).waitFor();
+  assert.equal(cases.length, 4);
+  assert(JSON.stringify(cases[3]).includes('按签收记录检查交期'));
   assert.deepEqual(errors, []);
   console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');
 } finally {

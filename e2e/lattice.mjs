@@ -39,10 +39,21 @@ try {
   }));
   core.saveBoard(db, id, { items, edges: [] });
   const config = { baseUrl: 'https://example.invalid', model: '测试模型', budgetChars: 12000, enabled: true };
+  const selection = { ids: ['n0'], question: '' };
+  const seed = core.previewLattice(db, null, id, selection, config);
+  const { draft } = await core.runLattice(db, null, id, {
+    ...selection, hash: seed.hash, extract: true, include: ['S1'], grant: true, confirmed: [],
+  }, config, async () => JSON.stringify({
+    name: '报告核验法', method: '按检测报告核实上线资格', limit: '须有签发记录',
+    ref: 'S1', quote: '上线前需检测报告',
+  }));
+  core.reviewLens(db, draft.id, true);
   let calls = 0;
   const chat = async (messages) => {
     calls++;
     assert(!JSON.stringify(messages).includes('6500'));
+    assert(!JSON.stringify(messages).includes('报告核验法'));
+    assert(!JSON.stringify(messages).includes('按检测报告核实上线资格'));
     return JSON.stringify({
       summary: '报告可能影响排期',
       disagreement: '未确定上线日期',
@@ -102,6 +113,19 @@ try {
   const run = page.getByTestId('lattice-run');
   await page.locator('.lg-source').first().waitFor();
   assert(await run.isDisabled());
+  const matches = page.getByTestId('lens-matches');
+  const option = matches.getByRole('checkbox');
+  assert(!(await option.isChecked()));
+  assert.match(await matches.innerText(), /检测报告/);
+  if (process.env.MATCH_CAPTURE) await matches.screenshot({ path: process.env.MATCH_CAPTURE });
+  await option.check();
+  assert.match(await page.locator('.lg-summary').innerText(), /报告核验法/);
+  await option.uncheck();
+  const source = page.locator('.lattice article').filter({ hasText: '上线前需检测报告' }).getByRole('checkbox');
+  await source.uncheck();
+  assert.equal(await matches.count(), 0);
+  await source.check();
+  assert(!(await option.isChecked()));
   assert(!(await page.locator('.lattice article').filter({ hasText: '6500' }).getByRole('checkbox').isChecked()));
   await page.locator('.lg-dates summary').click();
   await page.getByRole('button', { name: '时间轴来源 S1' }).click();

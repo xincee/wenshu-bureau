@@ -1,6 +1,7 @@
+import { matchLenses, selectLenses } from '../core/lattice-match';
 import { EvidenceGrid } from './EvidenceGrid';
 import { citationContexts, type Citation, reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
 import { chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
@@ -52,7 +53,7 @@ export function LatticeDialog({
   const [preserveLayout, setPreserveLayout] = useState(!!initiallyManual);
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<string[]>([]);
-  const [custom, setCustom] = useState<string[]>([]);
+  const [choices, setChoices] = useState(new Map<string, boolean>());
   const [question, setQuestion] = useState('');
   const [query, setQuery] = useState('');
   const [grant, setGrant] = useState(false);
@@ -85,7 +86,7 @@ export function LatticeDialog({
     setPreview(next);
     setQuery(q);
     setGrant(false);
-    setCustom([]);
+    setChoices((prior) => new Map([...prior].filter(([, enabled]) => !enabled)));
     setSelected(next.materials.filter((m) => next.local || !m.sensitive).map((m) => m.id));
     setReport(undefined);
   };
@@ -93,13 +94,13 @@ export function LatticeDialog({
     if (!history) void handle(() => refresh(''));
   }, []);
   const p = preview;
-  const sources = p?.materials.filter((m) => selected.includes(m.id)) ?? [];
-  const size =
-    sources.reduce((n, s) => n + s.text.length, 0) +
-    Math.max(0, sources.length - 1) +
-    (p?.models
-      .filter((m) => custom.includes(m.id))
-      .reduce((n, m) => n + m.name.length + m.method.length + m.limit.length, 0) ?? 0);
+  const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
+  const matches = useMemo(() => matchLenses(p?.models ?? [], sources), [p, sources]);
+  const materialSize = sources.map((s) => s.text).join('\n').length;
+  const selection = selectLenses(p?.models ?? [], matches, !!p?.local, (p?.budget ?? 0) - materialSize, choices);
+  const custom = selection.ids;
+  const size = (p?.budget ?? 0) - selection.remaining;
+  const choose = (id: string, value: boolean) => setChoices((prev) => new Map(prev).set(id, value));
   const models = chooseLenses(sources.map((s) => s.text).join(' '));
   const dates = datedSources(report?.sources ?? sources);
   const sourceEls = useRef(new Map<string, HTMLElement>());
@@ -489,7 +490,7 @@ export function LatticeDialog({
                           <input
                             type="checkbox"
                             checked={custom.includes(m.id)}
-                            onChange={() => setCustom(toggle(custom, m.id))}
+                            onChange={(e) => choose(m.id, e.target.checked)}
                           />{' '}
                           允许本次分析使用模型名称、方法和限制
                         </label>}
@@ -531,6 +532,27 @@ export function LatticeDialog({
                 {p.omitted > 0 ? '未纳入 ' + p.omitted + ' 张卡片（无效或超出关联上限）' : ''}
               </div>
             </div>
+            {matches.length > 0 && (
+              <section className="lg-matches" data-testid="lens-matches">
+                <h4>专业模型推荐</h4>
+                <p>{p.local ? '本机最多自动选用两个本项目的高匹配模型，可取消。' :
+                  '仅在本地匹配。勾选后才会向服务发送该模型的名称、方法和限制。'}</p>
+                {matches.map(({ model, reasons }) => (
+                  <div key={model.id}>
+                    <label>
+                      <input type="checkbox" checked={custom.includes(model.id)}
+                        onChange={(e) => choose(model.id, e.target.checked)} />
+                      <b>{model.name}</b> · v{model.version}
+                      {selection.automatic.includes(model.id) && ' · 自动选用'}
+                      {selection.skipped.includes(model.id) && ' · 剩余预算不足'}
+                    </label>
+                    <small>匹配线索 · {reasons.map((r) => r.ref + '「' + r.term + '」').join('、')}</small>
+                    <p>{model.method}</p>
+                    <p>限制 · {model.limit}</p>
+                  </div>
+                ))}
+              </section>
+            )}
             {!p.local && p.ready && (
               <div className="lg-warning">
                 {p.authorized ? (

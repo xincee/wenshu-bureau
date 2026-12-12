@@ -1,3 +1,4 @@
+import { lensCost } from './lattice-match';
 import { entriesForReview, getEntry, type KbEntry } from './knowledge';
 import { citationContexts, citationKey, verifyCitations } from './lattice-evidence';
 import { aiReady, isLoopback, parseJsonReply, type AiConfig } from './ai';
@@ -254,7 +255,7 @@ export function latticeRequest(pre: Preview, run: Run) {
   if (!pre.local && custom.some((m) => !run.confirmed.includes(m.id))) throw Error('请单独确认自定义模型');
   const rules = active.map(({ id, name, method, limit }) => ({ id, name, method, limit }));
   const data = sources.map((s) => ({ id: s.id, text: s.text }));
-  if (text.length + (target?.name.length ?? 0) + custom.reduce((n, m) => n + m.method.length + m.limit.length + m.name.length, 0) > pre.budget)
+  if (text.length + (target?.name.length ?? 0) + custom.reduce((n, m) => n + lensCost(m), 0) > pre.budget)
     throw Error('资料超过 AI 字数预算，请减少勾选或调整设置');
   const task = run.extract
     ? '从材料提炼一个可复用的思维模型。给出定义和操作方法、适用限制、逐字引文及来源编号。无依据返回 {}。比较其他资料，列出能补充或反驳该方法的不同来源原文。没有则 checks 为空数组。格式 {"name":"","method":"","limit":"","ref":"S1","quote":"","checks":[{"ref":"S2","quote":"","stance":"补充或反例"}]}'
