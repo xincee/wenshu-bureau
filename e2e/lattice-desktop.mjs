@@ -3,7 +3,7 @@ import { _electron as electron } from 'playwright-core';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, utimesSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -558,9 +558,46 @@ try {
   assert.equal(await fileReview.locator('.lg-quote-status').count(),0);
   const updated = (await next.call('boardFileTextState',textProject.id,fileIds[0])).info.revision;
   assert(updated && updated!==revision);
-  writeFileSync(paths[0],'NEW_UNINDEXED_TEXT');
+  const hiddenPath = paths[0]+'.unavailable';
+  renameSync(paths[0],hiddenPath);
+  try {
+    const missing = await next.call('latticeFileRecovery',textProject.id,historical.key,oldSource.id,updated,'update');
+    assert.match(missing.message,/原件/);
+    assert.equal(missing.action,undefined);
+  } finally { renameSync(hiddenPath,paths[0]); }
+  const oldFile = latest.files.find(f=>f.id===fileIds[0]);
+  const revisedText='NEW_UNINDEXED_TEXT'.padEnd(oldFile.size,'X');
+  writeFileSync(paths[0],revisedText);
+  const newTime=new Date(oldFile.mtime+350);
+  utimesSync(paths[0],newTime,newTime);
   assert.equal(await compareFile(textProject.id,updated),null);
   assert.equal(await compareFile(textProject.id,revision),null);
+  const recoverFile=(pid,action)=>next.call('latticeFileRecovery',pid,historical.key,oldSource.id,updated,action);
+  assert.equal((await recoverFile(other.id,'update')).action,undefined);
+  assert.equal((await recoverFile(textProject.id,'retry')).action,'update');
+  assert.equal(await compareFile(textProject.id,updated),null);
+  await next.call('pauseContent',true);
+  assert.match((await recoverFile(textProject.id,'update')).message,/暂停/);
+  await next.call('pauseContent',false);
+  await consent.press('Enter',{timeout:5000});
+  const recovery = fileReview.getByTestId('file-recovery');
+  const updateOne = recovery.getByRole('button',{name:'更新此文件索引'});
+  await updateOne.waitFor({timeout:4000});
+  assert.doesNotMatch(await recovery.innerText(),/NEW_UNINDEXED_TEXT/);
+  if (process.env.RECOVERY_CAPTURE) await ui.getByTestId('source-impact').screenshot({path:process.env.RECOVERY_CAPTURE});
+  await updateOne.press('Enter');
+  await consent.waitFor({timeout:8000});
+  await ui.waitForFunction(async ([pid,fid,prev])=>{
+    const state=await window.suku.call('boardFileTextState',pid,fid);
+    return state?.info?.revision && state.info.revision!==prev;
+  },[textProject.id,fileIds[0],updated],{timeout:8000});
+  assert.equal(await fileReview.locator('.lg-quote-status').count(),0);
+  assert.equal((await next.call('boardFileTextState',textProject.id,fileIds[1])).info.revision,latest.textInfo[fileIds[1]].revision);
+  assert.equal((await next.call('getFileText',fileIds[0])).text,revisedText);
+  assert.equal((await next.call('getBoard',textProject.id)).files.find(f=>f.id===fileIds[0]).mtime,newTime.getTime());
+  await consent.press('Enter',{timeout:5000});
+  await fileReview.locator('.lg-quote-status').first().waitFor({timeout:5000});
+  assert.doesNotMatch(await fileReview.innerText(),/NEW_UNINDEXED_TEXT/);
   const valueSource = recovered.materials.find(m=>m.fileVersion?.id===fileIds[1]);
   const valueRevision = valueSource.fileVersion.revision;
   const oldValue = {...valueSource,text:valueSource.text.replace('16.25万元','15万元').replace('35件','40件'),

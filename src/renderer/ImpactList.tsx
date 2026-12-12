@@ -69,6 +69,30 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
     } catch { setValues(null); }
     finally { setReading(false); }
   };
+  const [recovering,setRecovering] = useState(false);
+  const [recovery,setRecovery] = useState<Awaited<ReturnType<typeof api.latticeFileRecovery>>>();
+  const blocked = !!file && (!!file.unavailable || result===null || values===null);
+  React.useEffect(()=>{
+    if (!blocked) { setRecovery(undefined); return; }
+    let current = true;
+    api.latticeFileRecovery(projectId,reportKey,ref,file?.revision ?? 0).then(info=>{
+      if (current) setRecovery(info);
+    }).catch(()=>{ if (current) setRecovery({message:'暂时无法检查文件，请重试。'}); });
+    return ()=>{current=false;};
+  },[blocked,projectId,reportKey,ref,file?.revision]);
+  const recover = async()=>{
+    if (recovering || !recovery) return;
+    setRecovering(true);
+    try {
+      const info = await api.latticeFileRecovery(projectId,reportKey,ref,file?.revision ?? 0,recovery.action);
+      if (recovery.action==='refresh' && info.action==='refresh') {
+        setResult(undefined);
+        setValues(undefined);
+      }
+      setRecovery(info);
+    } catch { setRecovery({message:'文件状态更新失败，请重新检查。'}); }
+    finally { setRecovering(false); }
+  };
   const check = async()=>{
     if (!file?.revision || busy || result) return;
     setBusy(true);
@@ -83,21 +107,24 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
     <button type="button" className="lg-link" onClick={e=>jump(ref,e.currentTarget)}>{ref} · {group.reason} · 查看历史原文</button>
     {!rows.length && <p>未找到可核实的直接引文。</p>}
     {!!rows.length && file && <div>
-      {file.unavailable ? <p>{file.unavailable}</p> :
+      {blocked ? <div data-testid="file-recovery" className="lg-warning">
+        <div role="status">{recovery?.message ?? '正在检查原件和索引状态…'}</div>
+        {recovery && <button className="lg-link" type="button" disabled={recovering} onClick={recover}>
+          {recovering ? '更新中…' : recovery.action ? {update:'更新此文件索引',retry:'重新提取正文',refresh:'刷新文件状态'}[recovery.action] : '重新检查状态'}
+        </button>}
+      </div> :
         <button type="button" className="lg-link" aria-disabled={busy || !!result} onClick={check}>
           {busy ? '正在比对…' : result ? ref+' 已在本机比对' : '允许本次在本机比对 '+ref+' 文件正文'}
         </button>}
       <div role="status">
-        {result===null && '无法确认索引版本，请刷新文件状态后重试。'}
         {result && '仅核对已提取的文字，可能未覆盖全文。'}
       </div>
-      {result && file.canCompareValues && <div className="lg-file-values">
+      {!blocked && result && file.canCompareValues && <div className="lg-file-values">
         <button type="button" className="lg-link" aria-pressed={!!values} aria-disabled={reading} onClick={compareValues}>
           {reading ? '正在核对数值…' : values ? '撤销本次数值授权 '+ref : '允许本次在本机读取 '+ref+' 的可比数值'}
         </button>
         <div role="status">
-          {values===null ? '版本或范围无法确认，请刷新后重试。' :
-           values && !preview?.charts.size ? '未找到能可靠对照的数值变化，请核对原件。' :
+          {values && !preview?.charts.size ? '未找到能可靠对照的数值变化，请核对原件。' :
            !values ? '仅返回已引用指标的可比数值，关闭后清除。' : null}
         </div>
       </div>}
@@ -114,7 +141,7 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
       ref={el=>{if(el) rowNodes.current.set(row.index,el); else rowNodes.current.delete(row.index);}}>
       <p>{row.active.length>0 && <strong>{row.active.join(' · ')} · </strong>}{row.judgment}</p>
       {row.evidence.map(({quote,direction},j)=>{
-        const status = comparison && !needsConsent ? comparison.check(quote) : result?.[i]?.[j];
+        const status = comparison && !needsConsent ? comparison.check(quote) : blocked ? undefined : result?.[i]?.[j];
         const key = row.index+':'+j;
         const start = preview?.locations.get(key);
         const chart = start===undefined ? undefined : preview?.charts.get(start);

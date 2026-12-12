@@ -397,6 +397,8 @@ export const api = {
   boardHarvestAnalyze: (projectId: number, scope: HarvestScope) => call<HarvestAnalyzeResult>('boardHarvestAnalyze', projectId, scope),
   boardHarvestApply: (projectId: number, items: HarvestApplyItem[]) => call<HarvestApplyResult>('boardHarvestApply', projectId, items),
   boardAnalyzeRelation: (projectId: number, fromId: string, toId: string, opts: AnalyzeRelationOpts = {}) => call<RelationAnalyzeResponse>('boardAnalyzeRelation', projectId, fromId, toId, opts),
+  latticeFileRecovery:(id:number,key:string,ref:string,revision:number,action?:string)=>
+    call<{message:string;action?:'refresh'|'update'|'retry'}>('latticeFileRecovery',id,key,ref,revision,action),
   latticeFileValues:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/analysis-metrics').MetricChange|null)[][]|null>('latticeFileValues',id,key,ref,revision),
   latticeFileCheck:(id:number,key:string,ref:string,revision:number)=>call<string[][]|null>('latticeFileCheck',id,key,ref,revision),
   latticePreview:(id:number,input:GridSelection)=>call<GridPreview>('latticePreview',id,input),

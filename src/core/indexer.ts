@@ -101,8 +101,7 @@ export async function scanRoot(store: Store, root: RootRec, opts: { paths?: stri
         } catch {
           /* locked */
         }
-        store.run("UPDATE files SET size = ?, mtime = ?, hash_partial = ?, hash_full = NULL, thumb = 'none', thumb_frames = 0, text_status = NULL WHERE id = ?", [s.size, s.mtime, hash, ex.id]);
-        store.content?.remove([ex.id]);
+        invalidateChangedFile(store, ex.id, s, hash);
         res.updated++;
         res.updatedIds.push(ex.id);
       }
@@ -154,4 +153,10 @@ export async function scanRoot(store: Store, root: RootRec, opts: { paths?: stri
   res.total = Number(store.get<{ n: number }>('SELECT COUNT(*) AS n FROM files WHERE root_id = ?', [root.id])!.n);
   res.newIds = newIds;
   return res;
+}
+
+// Keep the normal scanner and targeted file review in sync on cache invalidation.
+export function invalidateChangedFile(store: Store, id:number, s:Pick<WalkEntry,'size'|'mtime'>, hash:string|null) {
+  store.run("UPDATE files SET size = ?, mtime = ?, hash_partial = ?, hash_full = NULL, thumb = 'none', thumb_frames = 0, text_status = NULL WHERE id = ?", [s.size, s.mtime, hash, id]);
+  store.content?.remove([id]);
 }

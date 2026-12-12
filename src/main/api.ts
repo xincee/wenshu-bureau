@@ -37,7 +37,7 @@ import { DEFAULT_GEN, generatePassword, passwordStrength, Vault, type EntryInput
 import type { ContentMode, MetaSnapshot } from '../core/store';
 import { CATEGORIES, classify, classifyFromText, DEFAULT_CATEGORY_RULES } from '../core/categories';
 import { FIELD_TYPE_LABEL, extractFieldSuggestions, extractFieldSuggestionsFromText, type NewFieldDef } from '../core/fields';
-import { scanRoot } from '../core/indexer';
+import { scanRoot, invalidateChangedFile } from '../core/indexer';
 import { extOf, KIND_LABEL, kindOf } from '../core/kinds';
 import { BUILTIN_TOKENS, dateTokens, renderFolderTemplate, renderTemplate, SEQ_PLACEHOLDER } from '../core/naming';
 import { DEFAULT_NAMING_RULES, HISTORY_DIR, type NamingRule, type Plan } from '../core/organize';
@@ -2230,7 +2230,7 @@ export class Api {
     this.store.save();
     return res;
   }
-  #reviewFile(id:number, key:string, ref:string, revision:number) {
+  #reviewTarget(id:number,key:string,ref:string) {
     const board = projects.getBoard(this.store,id);
     const reports = board.items.flatMap(it=>{
       const report = it.meta?.latticeSnapshot && readReviewSnapshot(it.meta.latticeSnapshot);
@@ -2241,16 +2241,76 @@ export class Api {
     const sources = report.sources.filter(s=>s.id===ref);
     const source = sources[0];
     const fid = source?.fileVersion?.id;
-    if (!fid || sources.length!==1 || !Number.isSafeInteger(revision) || revision<=0 ||
+    if (!fid || sources.length!==1 ||
       !board.items.some(i=>i.id===source.card && i.type==='file' && i.fileId===fid)) return null;
     const file = board.files.find(f=>f.id===fid);
-    if (!file || file.textStatus!=='ok') return null;
+    if (!file) return null;
     const root = this.store.getRoot(file.rootId);
-    if (!root?.online || root.contentMode==='off') return null;
+    if (!root || !isInside(root.path,file.path)) return null;
+    return {board,report,source,fid,file,root};
+  }
+
+  #reviewStat(rootPath:string, filePath:string) {
     try {
-      const st = fs.statSync(file.path);
-      if (st.size!==file.size || Math.round(st.mtimeMs)!==file.mtime) return null;
+      const st = fs.lstatSync(filePath);
+      if (!st.isFile() || !isInside(fs.realpathSync(rootPath),fs.realpathSync(filePath))) return null;
+      return {size:st.size,mtime:Math.round(st.mtimeMs)};
     } catch { return null; }
+  }
+
+  async latticeFileRecovery(id:number,key:string,ref:string,revision:number,action?:string) {
+    const target = this.#reviewTarget(id,key,ref);
+    if (!target) return {message:'来源已变化，请重新打开项目。'};
+    const {fid,file,root} = target;
+    const stat = this.#reviewStat(root.path,file.path);
+    if (!stat) return {message:root.online ? '找不到可用原件，请检查文件位置和读取权限。' : '文件夹离线，请连接原文件夹。'};
+    if (!root.online) return {message:'文件夹已连接，请在文件夹设置中重新扫描以恢复索引。'};
+    if (!this.content || !contentJobKind(file.ext,root.contentMode)) return {message:'请检查文件夹的正文索引设置和文件格式。'};
+    const latest = file.textStatus==='ok' ? this.content.textRevisions([fid]).get(fid) ?? 0 : 0;
+    const changed = file.size!==stat.size || file.mtime!==stat.mtime;
+    if (revision!==latest || (!changed && latest)) {
+      if (action==='refresh') this.emit({type:'file-text-updated',fileId:fid});
+      return {message:'请刷新当前版本并重新确认比对。',action:'refresh'};
+    }
+    const project = projects.getProject(this.store,id);
+    if (project?.status!=='active' || project.decisionClosedAt!==undefined) return {message:'只读项目不能更新索引。'};
+    if (this.contentPaused) return {message:'索引已暂停，请先恢复索引。'};
+    if (this.scanning.has(root.id) || this.busyRoots.has(root.id) || this.contentRunning.has(fid) || file.textStatus===null)
+      return {message:'正在扫描或等待正文提取，完成后请重新确认。'};
+    if (!changed && !this.boardFileTextState(id,fid)?.info.canRetry) return {message:'当前文件暂时无法提取，请检查格式或大小。'};
+    if (action!==(changed ? 'update' : 'retry')) return changed ?
+      {message:'原件与索引版本不一致。只更新这份文件的索引，并按现有规则处理。',action:'update'} :
+      {message:'缺少可用正文，重试只处理这份文件。',action:'retry'};
+    if (changed) {
+      const store = this.store;
+      const hash = await partialHash(file.path,stat.size);
+      if (store!==this.store) return {message:'工作区已切换，请重新打开项目。'};
+      const again = this.#reviewTarget(id,key,ref);
+      const now = this.#reviewStat(root.path,file.path);
+      if (projects.getProject(store,id)?.status!=='active' || !again || again.fid!==fid || again.file.path!==file.path ||
+        again.root.id!==root.id || again.root.path!==root.path || again.file.mtime!==file.mtime || again.file.size!==file.size || again.file.textStatus!==file.textStatus ||
+        (file.textStatus==='ok' && (this.content?.textRevisions([fid]).get(fid) ?? 0)!==revision) ||
+        !again.root.online || again.root.contentMode!==root.contentMode || this.contentPaused ||
+        this.scanning.has(root.id) || this.busyRoots.has(root.id) || this.contentRunning.has(fid) ||
+        !now || now.size!==stat.size || now.mtime!==stat.mtime)
+        return {message:'文件状态再次变化，请重新检查。'};
+      projects.assertBoardWritable(store,id);
+      invalidateChangedFile(store,fid,stat,hash);
+      store.save();
+      this.emit({type:'index-changed',updated:1});
+      this.afterScan([], [fid]);
+    } else if (!this.retryBoardText(id,fid)) return {message:'提取状态已变化，请重新检查。'};
+    this.emit({type:'file-text-updated',fileId:fid});
+    return {message:'已提交正文提取，完成后请重新确认。'};
+  }
+
+  #reviewFile(id:number, key:string, ref:string, revision:number) {
+    const target = this.#reviewTarget(id,key,ref);
+    if (!target || !Number.isSafeInteger(revision) || revision<=0) return null;
+    const {board,report,source,fid,file,root} = target;
+    if (file.textStatus!=='ok' || !root.online || root.contentMode==='off') return null;
+    const st = this.#reviewStat(root.path,file.path);
+    if (!st || st.size!==file.size || st.mtime!==file.mtime) return null;
     const body = this.content?.get(fid);
     if (!body?.text.trim() || body.updatedAt!==revision) return null;
     const group = sourceImpacts(report,board,[],{[fid]:{revision}},{[fid]:'ok'}).find(g=>g.ref===ref);
