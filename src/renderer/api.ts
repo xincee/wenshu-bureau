@@ -379,7 +379,7 @@ export const api = {
   noteFiles: (id: number) => call<FileRow[]>('noteFiles', id),
   searchProjects: (q: string) => call<ProjectHit[]>('searchProjects', q),
   fileIdsByPaths: (paths: string[], clueProjectId?: number) => call<{ ids: number[]; missing: string[] }>('fileIdsByPaths', paths, clueProjectId),
-  previewProjectShare: (id: number,acceptedOnly=false) => call<SharePreview>('previewProjectShare', id,acceptedOnly),
+  previewProjectShare: (id: number,acceptedOnly=false,showBudget=false) => call<SharePreview>('previewProjectShare', id,acceptedOnly,showBudget),
   previewShareDiagram: (id: number, choice: ShareChoice) => call<{ token: string; pages: string[] }>('previewShareDiagram', id, choice),
   discardShareDiagram: (token: string) => call<void>('discardShareDiagram', token),
   saveProjectShare: (id: number, choice: ShareChoice) => call<string | null>('saveProjectShare', id, choice),

@@ -54,9 +54,11 @@ export type FindingReview={index:number;action:'采纳'|'修改'|'驳回';text:s
 export interface BoardItemMeta {
   /** Versioned, local-only JSON for reviewing an applied lattice without another model call. */
   latticeSnapshot?: string;
+  revisionOf?:string;
   findingReviews?:{digest:string;entries:FindingReview[]};
   taskSource?: string;
   taskDone?: boolean;
+  checkedVersion?:string;
   risk?: {deadlines?:string[];issue:string;facts:string;breach:string;over:boolean};
   /** Private user assessment. Never append to card text, AI context or sharing inputs. */
   checkRecord?: CheckRecord;
@@ -323,6 +325,7 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   const out: BoardItemMeta = {};
   if (typeof r.latticeSnapshot === 'string' && r.latticeSnapshot.length <= 400000 && r.derivedKind === 'synthesis') {
     out.latticeSnapshot = r.latticeSnapshot;
+    if(typeof r.revisionOf==='string' && ID_RE.test(r.revisionOf)) out.revisionOf=r.revisionOf;
     const saved=r.findingReviews as BoardItemMeta['findingReviews'];
     if (saved && Array.isArray(saved.entries) && saved.entries.length<=100 &&
         saved.digest===sha256Hex(r.latticeSnapshot)) {
@@ -340,6 +343,7 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   if (typeof r.taskSource === 'string' && ID_RE.test(r.taskSource) && !r.derivedKind) {
     out.taskSource = r.taskSource;
     out.taskDone = r.taskDone === true;
+    if(typeof r.checkedVersion==='string' && /^[a-f0-9]{64}$/.test(r.checkedVersion)) out.checkedVersion=r.checkedVersion;
     const risk=r.risk as BoardItemMeta['risk'];
     if (risk && typeof risk.over==='boolean' && [risk.issue,risk.facts,risk.breach].every(v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)))
       out.risk={issue:risk.issue,facts:risk.facts,breach:risk.breach,over:risk.over};

@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import {searchSnapshots} from "../core/snapshot-search";
+import type {MetricLocation} from "../core/analysis-metrics";
+import React, { useMemo, useEffect, useRef, useState } from 'react';
 import { evidenceGrid } from '../core/lattice-evidence';
 import type { Report } from '../core/lattice';
 
@@ -81,7 +83,9 @@ export function EvidenceGrid({ report, jump, grid }: { grid:ReturnType<typeof ev
 }
 
 
-export function SourceRoles({grid,jump}:{grid:ReturnType<typeof evidenceGrid>;jump:(ref:string,trigger:HTMLButtonElement)=>void}){
+type SearchProps={sources:Report['sources'];jump:(ref:string,trigger:HTMLButtonElement,location?:MetricLocation)=>void};
+
+export function SourceRoles({grid,jump,sources}:SearchProps & {grid:ReturnType<typeof evidenceGrid>}){
   const [selected,setSelected]=useState('');
   const group=grid.groups.find(g=>g.role===selected);
   if(!grid.materials.length) return null;
@@ -99,6 +103,39 @@ export function SourceRoles({grid,jump}:{grid:ReturnType<typeof evidenceGrid>;ju
         group.role==='无可用正文'?'没有取得可核对的正文，请更新资料。':'方向按原始判断统计。引文匹配不能证明判断成立。'}</p>
       <div className="lg-review-links">{group.refs.map(ref=><button key={ref} type="button" className="lg-link"
         aria-label={'打开'+group.role+'资料 '+ref} onClick={e=>jump(ref,e.currentTarget)}>{ref}</button>)}</div>
+      {group.role==='未引用' && <UnusedSearch sources={sources} refs={group.refs} jump={jump}/>}
     </>}
+  </div>;
+}
+
+function UnusedSearch({sources,refs,jump}:SearchProps & {refs:string[]}){
+  const [query,setQuery]=useState('');
+  const [limit,setLimit]=useState(6);
+  const terms=new Set(query.trim().split(/\s+/u));
+  const warning=!query.trim()?'':terms.size>6?'最多输入六个关键词。':[...terms].join('').length<2?'请至少输入两个字符。':'';
+  const result=useMemo(()=>query.trim() && !warning?searchSnapshots(sources,refs,query):null,[sources,refs,query,warning]);
+  const matches=result?.rows.flatMap(row=>row.hits.map((hit,i)=>({row,hit,i})))??[];
+  const missing=result?.rows.filter(r=>!r.hits.length)??[];
+  const partial=result?.rows.filter(r=>r.partial)??[];
+  return <div className="lg-unused">
+    <label>查找未引用资料<input type="search" className="input" maxLength={100} value={query}
+      placeholder="例如，预算 审批" onChange={e=>{setQuery(e.target.value);setLimit(6);}}/></label>
+    <p>只查本地快照。用空格分隔关键词，同一句须包含全部词。</p>
+    <p role="status">{result?'已查 '+result.rows.length+' 个编号 · '+(result.rows.length-missing.length)+' 个匹配 · 共 '+matches.length+' 句':warning}</p>
+    {!!result?.skipped.length && <p>未能检索：{result.skipped.join('、')}</p>}
+    {!!missing.length && <p>未匹配：{missing.map(r=>r.id).join('、')}</p>}
+    {!!partial.length && <p>收录有限：{partial.map(r=>r.id).join('、')}。未匹配不能排除原文另有说明。</p>}
+    {matches.slice(0,limit).map(({row,hit,i})=>{
+      const first=hit.matches[0],last=hit.matches.at(-1)!;
+      const raw=row.source.text;
+      const end=last.start+last.text.length;
+      const start=Math.max(hit.start,first.start-16);
+      const stop=Math.min(hit.end,first.start+54);
+      return <button type="button" key={row.id+'-'+i} className="lg-link"
+        onClick={e=>jump(row.id,e.currentTarget,{start:first.start,text:raw.slice(first.start,end)})}>
+        {row.id} · 第 {i+1} 句匹配 · {start>hit.start?'…':''}{raw.slice(start,stop)}{stop<hit.end?'…':''}
+      </button>;
+    })}
+    {matches.length>limit && <button type="button" className="btn btn-sm" onClick={()=>setLimit(limit+6)}>更多匹配句</button>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import {officeFlows} from './office-workflows';
 import {assertBoardWritable,getProject} from './projects';
 import type {Store} from './store';
 
@@ -5,7 +6,8 @@ export const documentTemplates=[
   {name:'合同',roles:['签约主体与范围','双方义务','付款条件','例外及免责','终止和违约风险']},
   {name:'报价',roles:['供应商与批次','数量与单价','币种及税费','有效期限','交付和付款']},
   {name:'会议纪要',roles:['已决事项','分歧','负责人','截止日期','后续行动']},
-  {name:'项目周报',roles:['进展','依赖','预算变动','延误风险','需决策事项']}
+  {name:'项目周报',roles:['进展','依赖','预算变动','延误风险','需决策事项']},
+  ...officeFlows.map(({name,roles})=>({name,roles}))
 ];
 export type TemplateChange={name:string;roles:string[]|null};
 export function projectTemplates(store:Store,id:number,change?:TemplateChange) {

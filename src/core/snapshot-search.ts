@@ -46,3 +46,19 @@ export function* snapshotSentences(source:Material,start:number){
     start=parts.lastIndex;
   }
 }
+
+export function searchSnapshots(sources:Material[],refs:string[],query:string){
+  const rows=[];
+  const skipped:string[]=[];
+  for(const id of new Set(refs)){
+    const candidates=sources.filter(s=>s.id===id);
+    const source=candidates[0];
+    if(candidates.length!==1 || source.layer==='自定义模型' || !snapshotScope(source).available){
+      skipped.push(id);
+      continue;
+    }
+    const hits=searchSnapshot(source,query);
+    rows.push({id,source,partial:snapshotScope(source).partial,hits});
+  }
+  return {rows,skipped};
+}

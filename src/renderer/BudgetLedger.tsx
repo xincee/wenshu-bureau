@@ -1,3 +1,4 @@
+import {CostScenario} from './DecisionFocus';
 import {LineRulesEditor} from './LineRulesEditor';
 import type {Omission} from '../core/budget-conflicts';
 import {ledgerVersions} from '../core/ledger-version';
@@ -78,7 +79,7 @@ export function BudgetLedger({projectId,sources,jump}:{projectId:number;sources:
     <p>只统计本次资料中可识别的独立预算句。合计行和待确认项不计入。保存后可复用分类和计入方式，文件版本变化后重新确认。</p>
     {ledger.length>0 && <p>项目总额和分类上限仅在此提示，不会自动建任务。已保存的设置在关闭报告后仍有效。</p>}
     {!ledger.length?null:editable===undefined?<p>正在读取项目设置…</p>:<fieldset style={{border:0,padding:0,margin:0,minWidth:0}} disabled={saving}
-      onChange={()=>{if(editable)setMessage('有未保存的修改');}}>
+      onChange={e=>{if((e.target as HTMLElement).closest('[data-testid=cost-scenario]'))return;if(editable)setMessage('有未保存的修改');}}>
     {editable?<button type="button" className="lg-link" onClick={save}>保存试算设置</button>:<small>仅临时试算</small>}
     <span role="status">{message}</span>
     <label>分类模板 <select value={template} onChange={e=>setTemplate(e.target.value as Template)}>
@@ -92,6 +93,7 @@ export function BudgetLedger({projectId,sources,jump}:{projectId:number;sources:
     {ledger.map(({project,lines,breakdown,total,pending})=><section className="lg-conflict-group" key={project}>
       <strong role="status">{project} · 已计入 {total} 元{pending>0 && ' · 待确认 '+pending+' 项'}</strong>
       {pending>0 && <p>仍有未确认的明细，上限仅对比已计入部分。</p>}
+      {breakdown.length>0 && <CostScenario base={total}/> }
       {breakdown.length>0 && limit(project,total)}
       {breakdown.map(b=><div key={b.category}><span>{b.category} · {b.amount} 元</span>
         {b.category!=='待分类' && limit(project,b.amount,b.category)}</div>)}

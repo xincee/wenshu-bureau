@@ -293,3 +293,12 @@ it('历史统计文案仍能识别为分析卡，人工改写不被图表替代'
   expect(matchesReportText(report,reportText(report))).toBe(true);
   expect(matchesReportText(report,previous+'人工备注')).toBe(false);
 });
+
+import {searchSnapshots} from '../src/core/snapshot-search';
+it('批量补查只搜索指定快照，区分截取、缺失和重复编号',()=>{
+  const {rows,skipped}=searchSnapshots([a,{...a,id:'S2',text:'预算。采购',truncated:true},
+    {...a,id:'S3'},{...a,id:'S3'},{...a,id:'S4'},{...a,id:'S5',layer:'问题'}],
+    ['S1','S1','S2','S3','S5','S6'],'预算 采购');
+  expect(rows.map(r=>[r.id,r.hits.length,r.partial])).toEqual([['S1',1,false],['S2',0,true]]);
+  expect(skipped).toEqual(['S3','S5','S6']);
+});

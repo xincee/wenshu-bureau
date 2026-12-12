@@ -1,3 +1,4 @@
+import {shareStats} from '../core/share-stats';
 import React, { useEffect, useState } from 'react';
 import type { SharePreview } from '../core/project-share';
 import { api, type ProjectRec } from './api';
@@ -11,6 +12,7 @@ export function ExportModal({ project, onClose, snapshot }: {
   useEffect(() => () => {
     if (diagram) void api.discardShareDiagram(diagram.token);
   }, [diagram]);
+  const [showBudget,setShowBudget]=useState(false);
   const [acceptedOnly,setAcceptedOnly]=useState(false);
   const [archive, setArchive] = useState(false);
   const [thumbs, setThumbs] = useState(true);
@@ -27,19 +29,21 @@ export function ExportModal({ project, onClose, snapshot }: {
     setPreview(undefined);
     setFinal(false);
     setError('');
-    api.previewProjectShare(project.id,acceptedOnly).then(data => {
+    api.previewProjectShare(project.id,acceptedOnly,showBudget).then(data => {
       if (!live) return;
-      setInclude(data.parts.filter(p => !p.sensitive).map(p => p.id));
+      setInclude(data.parts.filter(p => !p.sensitive && !p.pending).map(p => p.id));
       setPreview(data);
     }).catch(e => { if (live) setError(String(e)); });
     return () => { live = false; };
-  }, [project.id, archive, reload,acceptedOnly]);
+  }, [project.id, archive, reload,acceptedOnly,showBudget]);
   const chosen = new Set(include);
   const allowed = (p: SharePreview['parts'][number]) => !p.endpoints || p.endpoints.every(id => chosen.has(id));
   const selected = preview?.parts.filter(p => chosen.has(p.id) && allowed(p)) ?? [];
+  const stats=acceptedOnly && showBudget?shareStats(selected):undefined;
+  const excluded=preview?.parts.filter(p=>p.pending && !chosen.has(p.id)).length??0;
   const go = async () => {
     const choice = {
-      acceptedOnly,hash: preview?.hash ?? '', include: selected.map(p => p.id),
+      acceptedOnly,showBudget,pendingConfirmed:selected.filter(p=>p.pending).map(p=>p.id),hash: preview?.hash ?? '', include: selected.map(p => p.id),
       confirmed: selected.filter(p => p.sensitive).map(p => p.id),
     };
     setBusy(true);
@@ -81,7 +85,7 @@ export function ExportModal({ project, onClose, snapshot }: {
           {[false, true].map(personal => <label key={String(personal)}>
             <input type="radio" name="export-mode" checked={archive === personal}
               data-testid={personal ? 'export-archive' : 'export-share'}
-              onChange={() => { setDiagram(undefined); setWithDiagram(false); setArchive(personal); setError(''); setFinal(false); setPreview(undefined); }} />
+              onChange={() => { setDiagram(undefined); setWithDiagram(false); setShowBudget(false); setArchive(personal); setError(''); setFinal(false); setPreview(undefined); }} />
             {personal ? '个人归档' : '对外分享'}
           </label>)}
           <p>{archive ? '保留原始文字、路径、字段和标签，仅供个人保存。' : '本地生成文字副本，原项目保持不变。'}</p>
@@ -97,8 +101,12 @@ export function ExportModal({ project, onClose, snapshot }: {
         {!final && <label className="form-row checkbox">
           <input type="checkbox" checked={acceptedOnly} onChange={e=>{
             setPreview(undefined);setInclude([]);setWithDiagram(false);setDiagram(undefined);
-            setAcceptedOnly(e.target.checked);
-          }}/>只导出已采纳判断（跳过来源已变化的分析卡，不含原报告、便签和连线）
+            setShowBudget(false);setAcceptedOnly(e.target.checked);
+          }}/>只导出已采纳判断（默认排除待复查内容，不含原报告、便签和连线）
+        </label>}
+        {!final && acceptedOnly && <label className="form-row checkbox">
+          <input type="checkbox" checked={showBudget} onChange={e=>{setPreview(undefined);setInclude([]);setShowBudget(e.target.checked);}}/>
+          公开已选预算明细的金额、小计与占比（切换后需重新勾选，其他内容仍脱敏）
         </label>}
         {!final && !acceptedOnly && <label className="form-row checkbox">
           <input type="checkbox" data-testid="share-diagram" checked={withDiagram} onChange={e => setWithDiagram(e.target.checked)} />
@@ -108,6 +116,9 @@ export function ExportModal({ project, onClose, snapshot }: {
         {!preview && !error && <p role="status">正在检查资料…</p>}
         {preview && <section key={String(final)} data-testid={final ? 'share-final' : 'share-selection'}>
           <h3>{final ? preview.title : '选择分享内容'} · {selected.length} 项</h3>
+          {excluded>0 && <p className="notice" role="status">已排除 {excluded} 项待复查内容。可在选择列表中逐项选回。</p>}
+          {stats?.warning && <p className="notice">{stats.warning}</p>}
+          {stats?.heading && <div className="lg-focus"><strong>{stats.heading}</strong>{stats.bars.map(bar=><p key={bar}>{bar}</p>)}</div>}
           {diagram?.pages.map((src, i) => <img key={i} className="share-diagram" src={src}
             alt={`分享关系图，第 ${i + 1} 页，共 ${diagram.pages.length} 页`} />)}
           {acceptedOnly && !!preview.parts.length && <p className="notice">核查提示仅供本地确认，不写入分享文档。</p>}
@@ -119,6 +130,7 @@ export function ExportModal({ project, onClose, snapshot }: {
               {p.label}{p.sensitive && <b>　敏感内容 · 单独确认</b>}{!allowed(p) && ' · 已排除关联卡片'}
             </label>}
             <p>{p.text}</p>
+            {!final && p.budget?.yuan && <small>勾选后将公开 {p.budget.yuan} 元</small>}
             {preview.reviewNotes?.[p.id] && <small className="warn-text">{preview.reviewNotes[p.id]}</small>}
           </article>)}
         </section>}

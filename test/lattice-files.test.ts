@@ -341,7 +341,7 @@ it('页码跟随索引版本，重复引文可区分，分享过滤重建前的�
   const before=projectShare(store,id,true,content);
   expect(before.parts).toHaveLength(1);
   const after=projectShare(store,id,true,{textRevisions:()=>new Map([[f.id,s.fileVersion!.revision+1]])});
-  expect(after.parts).toHaveLength(0);
+  expect(after.parts.map(p=>p.pending)).toEqual([true]);
   expect(after.hash).not.toBe(before.hash);
 });
 
@@ -352,4 +352,32 @@ it('旧快照含越界位置时移除提示，保留可复核原文',async()=>{
   const saved=readSnapshot(JSON.stringify({schema:1,report}));
   expect(saved?.sources[0].text).toBe('旧正文');
   expect(saved?.sources[0].position).toBeUndefined();
+});
+
+it('分享仅在明确选择时展示可拆分的已采纳原文预算金额',async()=>{
+  const {store,content,root,rescan,file}=await demoLibrary();
+  const name='项目预算.txt';
+  const claims=['设备预算8万元','安装预算2万元','维护预算1万元'];
+  fs.writeFileSync(path.join(root,name),'项目编号：P-11，'+claims.join('。')+'。');
+  await rescan();
+  const id=createProject(store,'本地演示').id;
+  const ids=addFilesToProject(store,id,[file(name).id]).itemIds;
+  const cfg={baseUrl:'http://localhost:8080',model:'demo',enabled:true,budgetChars:12000};
+  const input={ids,question:''};
+  const pre=previewLattice(store,content,id,input,cfg);
+  const run={...input,hash:pre.hash,mode:'ordinary' as const,include:['S1'],grant:false,confirmed:[]};
+  const {report}=await runLattice(store,content,id,run,cfg,async()=>JSON.stringify({rows:claims.map(quote=>({category:'数据',quote,judgment:quote,ref:'S1'}))}));
+  const {saveBoard,sha256Hex}=await import('../src/core/projects');
+  const {projectShare}=await import('../src/core/project-share');
+  const {shareStats}=await import('../src/core/share-stats');
+  const board=addReport(getBoard(store,id),report!,()=> 'edge-pay');
+  const meta=board.items.at(-1)!.meta!;
+  meta.findingReviews={digest:sha256Hex(meta.latticeSnapshot!),entries:claims.map((_,index)=>({index,action:'采纳',text:''}))};
+  saveBoard(store,id,board);
+  const masked=projectShare(store,id,true,content);
+  expect(JSON.stringify(masked)).not.toMatch(/80000|8万元/);
+  const optIn=projectShare(store,id,true,content,true);
+  expect(optIn.hash).not.toBe(masked.hash);
+  expect(shareStats(optIn.parts.slice(0,2))?.heading).toContain('100000 元');
+  expect(shareStats(optIn.parts)?.heading).toContain('110000 元');
 });

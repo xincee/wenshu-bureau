@@ -2,6 +2,8 @@ import type {Material} from './lattice';
 import {budgetRows,type Omission,type BudgetRow} from './budget-conflicts';
 
 export const templates={
+  '财务费用':['采购','差旅','招待','办公','运费','租金','服务费','手续费'],
+  '人事成本':['招聘','培训','薪酬','福利','社保','公积金','团建'],
   '通用办公':['采购','物流','营销','研发','办公','差旅','人力'],
   '跨境电商':['采购','物流','关税','仓储','广告','包装','平台费用'],
   '产品研发':['设计','打样','模具','测试','认证','采购'],
@@ -9,7 +11,7 @@ export const templates={
 };
 export type Template=keyof typeof templates;
 const aliases:Record<string,RegExp>={
-  采购:/采购|进货/,物流:/物流|运费|运输|快递/,广告:/广告|投放/,营销:/营销|推广|广告/,
+  薪酬:/薪资|工资|奖金|薪酬/,差旅:/住宿|出差|差旅/,采购:/采购|进货/,物流:/物流|运费|运输|快递/,广告:/广告|投放/,营销:/营销|推广|广告/,
   仓储:/仓储|仓租/,人力:/人力|工资|薪资/,研发:/研发|打样|模具|测试|认证/,
 };
 export function categoryFor(subject:string,categories:string[]) {

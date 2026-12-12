@@ -1,3 +1,4 @@
+import {officeQuestion} from '../core/office-workflows';
 import {evidenceDependencies,premiseMatches} from '../core/evidence-dependencies';
 import {sourceLocation} from '../core/source-position';
 import {confirmDialog} from './ui';
@@ -26,7 +27,7 @@ export function TemplatePicker({projectId,apply}:{projectId:number;apply:(q:stri
     } catch(e){setNotice(String(e));} finally {setBusy(false);}
   }
   const [roles,setRoles]=useState(documentTemplates[0].roles.join('、'));
-  return <details className="lg-plan lg-document" data-testid="document-template"><summary>文档模板 · 按事项提取</summary>
+  return <details className="lg-plan lg-document" data-testid="document-template"><summary>文档模板 · 通用、财务与人事</summary>
     <div className="lg-review-links">{documentTemplates.map(t=><button type="button" key={t.name}
       onClick={()=>setRoles(t.roles.join('、'))}>{t.name}</button>)}</div>
     {custom.map(t=><div className="lg-review-links" key={t.name}>
@@ -35,7 +36,7 @@ export function TemplatePicker({projectId,apply}:{projectId:number;apply:(q:stri
     </div>)}
     <label>自定义事项<textarea style={{width:'100%',boxSizing:'border-box'}} maxLength={260}
       value={roles} onChange={e=>setRoles(e.target.value)}/></label>
-    <button type="button" disabled={!roles.trim()} onClick={()=>apply('逐项检查'+roles.trim()+'。每项附原文依据，未找到的事项列入未决问题。')}>填入分析问题</button>
+    <button type="button" disabled={!roles.trim()} onClick={()=>apply(officeQuestion(roles.trim()))}>填入分析问题</button>
     <small>替换问题草稿，更新资料后生效。</small>
     <div className="lg-review-links"><input aria-label="模板名称" maxLength={32} value={name} placeholder="新模板名称" onChange={e=>setName(e.target.value)}/>
       <button type="button" disabled={busy||!name.trim()||!roles.trim()} onClick={()=>save({name:name.trim(),roles:roles.split(/[、，,；;\n]/).map(r=>r.trim()).filter(Boolean)})}>保存为项目模板</button>

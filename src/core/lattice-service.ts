@@ -338,8 +338,8 @@ export function latticeRequest(pre: Preview, run: Run) {
   const task = ordinary
     ? '做普通资料分析，回答问题并按重要性提炼 1 至 12 条有原文依据的信息，不进行多视角推演。提取关键事实、数据、时间、风险和行动，保留数值单位、主体与时间，区分计划与实际。无依据不要填充。每条 category 选事实、数据、时间、风险、行动之一。ref 是材料编号。' +
       (passages ? '直接选择原句编号，保留点号和序号。' : 'quote 复制对应材料的连续原文。') +
-      'check 只写具体的下一步。summary 是摘要，disagreement 是未决问题。格式 ' +
-      JSON.stringify({summary:'',disagreement:'',rows:[{category:'',judgment:'',ref:'',...(passages ? {} : {quote:''}),check:''}]})
+      'counter 说明什么有据可查的条件会改变判断，无依据时写待核实，不虚构数值。check 只写具体的下一步。summary 是摘要，disagreement 是未决问题。格式 ' +
+      JSON.stringify({summary:'',disagreement:'',rows:[{category:'',judgment:'',counter:'',ref:'',...(passages ? {} : {quote:''}),check:''}]})
     : run.extract
     ? '从材料提炼一个可复用的思维模型。给出定义和操作方法、适用限制、逐字引文及来源编号。无依据返回 {}。比较其他资料，列出能补充或反驳该方法的不同来源原文。没有则 checks 为空数组。格式 {"name":"","method":"","limit":"","ref":"S1","quote":"","checks":[{"ref":"S2","quote":"","stance":"补充或反例"}]}'
     : passages && pre.local

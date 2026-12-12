@@ -1,3 +1,5 @@
+import {revisionQueue,revisionRun,refreshRevisionTasks} from '../core/report-revision';
+import {checkRisks} from '../core/risk-facts';
 import {sha256Hex as reviewDigest} from '../core/projects';
 import { indexChanged, sourceImpacts } from '../core/lattice-impact';
 import type { FileTextInfo } from '../core/content';
@@ -1501,6 +1503,62 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     return map;
   }, [items, fileSnapshotList, kbSnapshotList, kbWarnings,textInfo]);
 
+  const revisionParent=historyGrid && items.find(i=>i.id===historyGrid.source)?.meta?.revisionOf;
+  const attemptedRevisions=useRef(new Set<string>());
+  const refreshedChecks=useRef(new Set<string>());
+  useEffect(()=>{
+    if(!loaded || archived || readOnly || clue || editing || saving!=='saved' || gridIds || historyGrid || showChecks) return;
+    const queue=revisionQueue({items,files:fileSnapshotList,kb:kbSnapshotList},staleById,textInfo);
+    if(!queue.length) return;
+    let stopped=false;
+    let running='';
+    let inFlight='';
+    const timer=setTimeout(async()=>{
+      for(const job of queue){
+        if(stopped || boardRef.current!==board || drag.current) return;
+        if(!refreshedChecks.current.has(job.key)){
+          refreshedChecks.current.add(job.key);
+          try{
+            const next=refreshRevisionTasks(board,job,()=>newId('ge'));
+            if(next!==board){
+              commit(next,board,false);
+              toast('来源已变化，关联核查任务已更新。可撤销。','info');
+              return;
+            }
+          }catch{toast('未能更新核查任务，请检查画布容量。','info');}
+        }
+        if(!job.selection || attemptedRevisions.current.has(job.key)) continue;
+        try{
+          const pre=await api.latticePreview(projectId,job.selection);
+          if(stopped) return;
+          const input=revisionRun(job.report,pre);
+          if(!input) continue;
+          attemptedRevisions.current.add(job.key);
+          inFlight=job.key;
+          running=newId('revision');
+          const {report}=await api.latticeRun(projectId,input,running);
+          running='';
+          if(stopped || !report || report.key===job.report.key) continue;
+          const risks=await checkRisks(report,(kind,scope)=>kind==='budget'?
+            api.projectBudgetLimit(projectId,scope):api.projectDeadlineLimit(projectId,scope));
+          const current=await api.latticePreview(projectId,job.selection);
+          if(stopped || boardRef.current!==board || drag.current || current.hash!==pre.hash){attemptedRevisions.current.delete(job.key);return;}
+          if(board.items.some(i=>i.meta?.latticeSnapshot && readSnapshot(i.meta.latticeSnapshot)?.key===report.key)) continue;
+          const next=addReport(board,report,()=>newId('ge'));
+          const draft=next.items.at(-1)!;
+          draft.meta={...draft.meta,revisionOf:job.id};
+          const result=followRisks(next,draft.id,risks,()=>newId('ge'));
+          inFlight='';
+          commit(result.board,board,false);
+          toast('资料已变化，已生成修订建议。请逐条审核。','ok');
+          return;
+        }catch{
+          if(!stopped) toast('自动复查未完成，请从原分析卡复核来源。','info');
+        }
+      }
+    },1500);
+    return ()=>{stopped=true;clearTimeout(timer);if(running){attemptedRevisions.current.delete(inFlight);void api.aiCancel(running).catch(()=>{});}};
+  },[loaded,projectId,archived,readOnly,clue,editing,saving,gridIds,historyGrid,showChecks,board,staleById,textInfo]);
   const notices=useRiskDeadlines(projectId,items,staleById,!!(archived || readOnly || gridIds || historyGrid));
   const impacts = useMemo(()=>historyGrid && staleById.get(historyGrid.source) ?
     sourceImpacts(historyGrid.report,{items,files:fileSnapshotList,kb:kbSnapshotList},kbWarnings.get(historyGrid.source),textInfo,fileState) : [],
@@ -2656,7 +2714,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           setQuoteTrigger(undefined);
           quoteTrigger.focus({preventScroll:true});
         }} />}
-      {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={{ ...historyGrid, impacts, stale: !!staleById.get(historyGrid.source), warnings: kbWarnings.get(historyGrid.source) }}
+      {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={{ ...historyGrid, impacts, previous:revisionParent?items.find(i=>i.id===revisionParent)?.meta??undefined:undefined, stale: !!staleById.get(historyGrid.source), warnings: kbWarnings.get(historyGrid.source) }}
         findingReview={{
           entries:items.find(i=>i.id===historyGrid.source)?.meta?.findingReviews?.entries??[],
           save:readOnly || archived || staleById.get(historyGrid.source)?undefined:(index,entry)=>{
@@ -2694,7 +2752,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           const next = addReport(boardRef.current, report, () => newId('ge'));
           const reportId=next.items[next.items.length-1].id;
           const result=followRisks(next,reportId,risks,()=>newId('ge'));
-          commit(result.board, boardRef.current, automatic, automatic ? 'on' : 'off');
+          const balanceTasks=checkTasks(result.board,reportId,report).filter(t=>t.automatic && t.status==='待创建');
+          const applied=balanceTasks.length?addCheckTasks(result.board,reportId,balanceTasks.map(t=>t.id),()=>newId('ge')):result.board;
+          commit(applied, boardRef.current, automatic, automatic ? 'on' : 'off');
           setGridIds(null);
           if(reviewKey){
             setReviewResult({id:reportId,key:reviewKey,card:gridIds[0]});
@@ -2704,7 +2764,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           const card=boardRef.current.items.find(i=>i.id===reportId)!;
           setSel(new Set([card.id]));
           centerOn(card);
-          const notices=[result.created && '新增 '+result.created+' 项核实任务',result.changed && result.changed+' 项风险变化'].filter(Boolean);
+          const notices=[(balanceTasks.length+result.created) && '新增 '+(balanceTasks.length+result.created)+' 项核实任务',result.changed && result.changed+' 项风险变化'].filter(Boolean);
           toast(['已生成分析卡',...notices,'整批操作可撤销'].join('，'),'ok');
         }}/>}
       {harvestModal && (
@@ -2894,7 +2954,7 @@ function BoardItemView({
       <div className={`pb-derived-inner is-${derivedKind} ${collapsed ? 'is-collapsed' : ''}`}>
         <div className={`pb-derived-head is-${derivedKind}`}>
           {insight ? <>
-            <span className="pb-derived-kind">{insight.report.mode === 'ordinary' ? '普通分析' : '思维格栅'}</span>
+            <span className="pb-derived-kind">{m.revisionOf?'修订建议':insight.report.mode === 'ordinary' ? '普通分析' : '思维格栅'}</span>
             {collapsed && insight.question && !insight.review.accepted && <b className="pb-review-state">待复核</b>}
           </> : <>
           <span className="pb-derived-kind">{derivedKind === 'relation' ? '关联分析卡' : '综合洞察卡'}</span>

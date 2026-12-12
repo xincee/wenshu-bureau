@@ -702,7 +702,7 @@ it('按便签正文比对引文，不推断重复、节选或脱敏内容',async
   expect(noteQuoteStatus('[便签]\n联系[邮箱]','联系张三','联系[邮箱]')).toBe('原文需人工核对');
 });
 
-it('仅分享已采纳判断时隔离被驳回的内容、原稿和关系图，资料更新后排除',async()=>{
+it('仅分享已采纳判断时隔离被驳回的内容、原稿和关系图，资料更新后须显式确认',async()=>{
   const {store,id,run}=await setup();
   const {report}=await runLattice(store,null,id,run,cfg,reply);
   const {projectShare,shareDocx}=await import('../src/core/project-share');
@@ -723,7 +723,14 @@ it('仅分享已采纳判断时隔离被驳回的内容、原稿和关系图，�
   expect(xml).toContain('核查延期');
   expect(xml).not.toMatch(/1200元|PRIVATE_REASON|时间风险|已经开售|无关便签|尚无核查记录|数值未在支持引文/);
   store.run("UPDATE project_items SET text='修订' WHERE id='c28'");
-  expect(projectShare(store,id,true).parts).toEqual([]);
+  const pending=projectShare(store,id,true);
+  expect(pending.parts[0].pending).toBe(true);
+  const choice={hash:pending.hash,include:[0],confirmed:[0],acceptedOnly:true};
+  await expect(shareDocx(pending,choice)).rejects.toThrow(/待复查/);
+  const selected=await shareDocx(pending,{...choice,pendingConfirmed:[0]});
+  const revised=Buffer.from(unzipSync(selected)['word/document.xml']).toString();
+  expect(revised).toContain('待复查');
+  expect(revised).not.toContain('1200元');
 });
 
 it('审核与核查任务联动，驳回不删除已有任务和共享建议',async()=>{

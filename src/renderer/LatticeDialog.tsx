@@ -1,3 +1,4 @@
+import {DecisionFocus} from './DecisionFocus';
 import {scopeWarnings,materialScope,fileCountLabel,fileGroups} from '../core/material-scope';
 import {reviewSourceKey} from '../core/pin-comparison';
 import {sourceLocation} from '../core/source-position';
@@ -21,7 +22,7 @@ import { evidenceGrid, reviewFinding, citationOverview, timelineGroups, datedSou
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
-import { usableMaterial, chooseLenses, type FileChoice, type CheckTask, type SynthesisIssue, type Synthesis, type Finding, type Preview, type Report, type Run } from '../core/lattice';
+import { readSnapshot, usableMaterial, chooseLenses, type FileChoice, type CheckTask, type SynthesisIssue, type Synthesis, type Finding, type Preview, type Report, type Run } from '../core/lattice';
 
 import { localFileLabels, previewScope } from './fileChanges';
 
@@ -50,7 +51,7 @@ export function LatticeDialog({
   reviewKey?:string;
   batchMode?: 'ordinary' | 'grid';
   preserveLayout?: boolean;
-  history?: { impacts?:ReturnType<typeof import('../core/lattice-impact').sourceImpacts>; report: Report; citation?: import('../core/lattice-evidence').FindingQuote; fromList?: boolean; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
+  history?: { previous?:import('../core/projects').BoardItemMeta; impacts?:ReturnType<typeof import('../core/lattice-impact').sourceImpacts>; report: Report; citation?: import('../core/lattice-evidence').FindingQuote; fromList?: boolean; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
@@ -161,6 +162,7 @@ export function LatticeDialog({
   useEffect(() => {
     if (!history) void handle(() => refresh(''));
   }, []);
+  const previousReport=useMemo(()=>readSnapshot(history?.previous?.latticeSnapshot??''),[history?.previous?.latticeSnapshot]);
   const p = preview;
   const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources), [report]);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
@@ -512,6 +514,12 @@ export function LatticeDialog({
           {history?.stale && history.impacts && <ImpactList reportKey={report.key} expanded={!history.ref} key={projectId} items={history.impacts} projectId={projectId} jump={jump} />}
           <div className="lg-summary">
             <h3 ref={title} tabIndex={-1}>{report.question}</h3>
+            {history?.previous && <details className="lg-focus" open>
+              <summary>修订建议 · 对照上次采纳的判断</summary>
+              <p>通过逐条审核确认新版。原报告和当时的人工记录保留在看板中。</p>
+              {history.previous.findingReviews?.entries.filter(e=>e.action!=='驳回').map(e=>
+                <p key={e.index}>{e.action==='修改'?e.text:previousReport?.rows[e.index]?.judgment}</p>)}
+            </details>}
             {findingReview?.entries.some(e=>e.action!=='采纳') && <p className="lg-warning">已有人工作出修改或驳回。以下摘要保留分析时的判断，查看「逐条审核」了解修订。</p>}
             {review && (
               <section data-testid="analysis-coverage"  className="lg-verdict" data-review={!review.accepted}>
@@ -526,6 +534,8 @@ export function LatticeDialog({
                   })}
                 </div>}
                 <p className="lg-lead">{review.summary}</p>
+                <DecisionFocus report={report} entries={findingReview?.entries} tasks={tasks} jump={jumpQuote} locate={jump}
+                  stale={history?.stale} affected={history?.impacts?.flatMap(i=>i.rows.map(r=>r.index))}/>
                 {review.accepted
                   ? <div className="lg-dissent"><strong>{ordinary ? '待确认' : '分歧与盲区'}</strong><p>{review.disagreement}</p></div>
                   : <ul>{review.issues.map(({ note, indices }, index) => {
@@ -602,7 +612,7 @@ export function LatticeDialog({
                   }}>{report.models.find(m => m.id === row.model)?.name} · {row.citations.length} 支持 · {row.counterCitations?.length ?? 0} 反向</button>)}
                 </div>}
                 <footer>{review.coverage.line}
-                  {grid && <SourceRoles key={report.key} grid={grid} jump={jump}/>}
+                  {grid && <SourceRoles sources={report.sources} key={report.key} grid={grid} jump={jump}/>}
                   <div data-testid="citation-counts">{citationLine}</div>
                   {repeatedFiles.map(group=><div key={group[0].id} className="lg-review-links">
                     <span>同一文件{new Set(group.map(s=>s.fileVersion?.revision)).size>1?' · 版本不同':''}</span>

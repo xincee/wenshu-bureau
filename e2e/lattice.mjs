@@ -227,8 +227,8 @@ try {
             citations: [{ ref: mockPair.id, quote }],
           }));
           return { report: { mode: 'ordinary', rows, sources: [{...mockPair,fileVersion:{id:19,revision:2}},
-            {id:'S9',layer:'关联',fileScope:'indexed',fileVersion:{id:19,revision:1},sensitive:true,text:'此前发布的旧版文件'}], key:'pair', sourceHash:'pair',
-            question:'版本', summary:'核对撤回对象', disagreement:'生效日待核对',
+            {id:'S9',layer:'关联',fileScope:'indexed',fileVersion:{id:19,revision:1},sensitive:true,text:'此前发布的旧版文件。应付100元，已付60元，未付30元。'}], key:'pair', sourceHash:'pair',
+            question:'【财务付款】版本', summary:'核对撤回对象', disagreement:'生效日待核对',
             models: rows.map(r => ({ id:r.model, name:'事实', version:1, method:'', limit:'' })) } };
         }
         if (args[1].mode === 'ordinary') return core.runLattice(db, null, id, args[1], config, async messages => {
@@ -627,6 +627,11 @@ try {
   await verdict.getByText('待复核', { exact: true }).waitFor();
   assert.match(await verdict.innerText(), /撤回对象待核对/);
   assert.match(await verdict.innerText(),/同一文件 · 版本不同/);
+  const payReview=verdict.getByTestId('office-balances');
+  await payReview.getByRole('button',{name:/差额 10.00 元/}).click();
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(),'应付100元，已付60元，未付30元');
+  await page.getByRole('button',{name:'返回引用处'}).click();
+  assert.match(await verdict.getByTestId('office-checks').innerText(),/核对应付、已付和未结余额/);
   const roles132=verdict.getByTestId('source-roles');
   await roles132.getByRole('button',{name:'未引用 1'}).click();
   const unused132=roles132.getByRole('button',{name:'打开未引用资料 S9'});
@@ -634,6 +639,15 @@ try {
   assert.match(await page.locator('.lg-report > details[open] summary:focus').innerText(),/此前发布的旧版文件/);
   await page.getByRole('button',{name:'返回引用处'}).click();
   assert(await unused132.evaluate(el=>el===document.activeElement));
+  const search133=roles132.getByRole('searchbox');
+  await search133.fill('未收录');
+  assert.match(await roles132.innerText(),/未匹配：S9/);
+  await search133.fill('文件 旧版');
+  const hit133=roles132.getByRole('button',{name:/S9 · 第 1 句/});
+  await hit133.click();
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(),'旧版文件');
+  await page.getByRole('button',{name:'返回引用处'}).click();
+  assert(await hit133.evaluate(el=>el===document.activeElement));
   assert(await roles132.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await roles132.getByRole('button',{name:'仅支持 1'}).click();
   assert.equal(await unused132.count(),0);
@@ -803,6 +817,13 @@ try {
     await page.getByRole('button',{name:'返回引用处'}).click();
     await ledger98.getByLabel('打样计入方式').selectOption({label:'仅计 S1 · 12 元'});
     assert.match(await ledger98.innerText(),/已计入 12 元/);
+    const scenario=ledger98.getByTestId('cost-scenario').first();
+    await scenario.locator('summary').click();
+    await scenario.getByLabel('每年新增维护费（元）').fill('2.25');
+    await scenario.getByLabel('使用年限').fill('3');
+    assert.match(await scenario.innerText(),/推演小计 18.75 元/);
+    await scenario.getByRole('button',{name:'清除假设'}).click();
+    assert.match(await ledger98.innerText(),/已计入 12 元/);
     await ledger98.getByLabel('打样计入方式').selectOption('');
     await ledger98.getByLabel('甲采购计入方式').selectOption('S2');
     assert.match(await ledger98.innerText(),/已计入 162500.25 元/);
@@ -918,6 +939,11 @@ try {
   assert(await run.isDisabled());
   const templates108=page.getByTestId('document-template');
   await templates108.locator('summary').click();
+  for(const name of ['财务报销','财务付款','人事入职','人事转正','离职交接','薪酬对账']){
+    await templates108.getByRole('button',{name,exact:true}).click();
+    await templates108.getByText('填入分析问题').click();
+    assert((await page.getByLabel('分析问题').inputValue()).startsWith('【'+name+'】'));
+  }
   await templates108.getByRole('button',{name:'报价',exact:true}).click();
   await templates108.getByLabel('模板名称').fill('供应商复核');
   await templates108.getByText('保存为项目模板').click();
