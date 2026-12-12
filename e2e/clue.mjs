@@ -242,6 +242,8 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
     await open(perf.name);
     const drag = page.locator('[data-item="n0"]');
     await drag.waitFor();
+    assert.equal(await page.locator('[data-thread-overview] .clue-string').count(), 300);
+    assert.equal(await page.locator('.clue-string').first().evaluate(el => getComputedStyle(el).filter), 'none');
     const bench = await drag.evaluate(async (node) => {
       const wall = node.closest('.skin-clue');
       const positions = () => [...wall.querySelectorAll('[data-clue-edge] .clue-string')].map((line) => line.getAttribute('d'));

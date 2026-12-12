@@ -1809,7 +1809,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           </div>
         )}
 
-        <div className="pb-world" style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
+        <div className="pb-world" data-thread-overview={clue && vp.zoom <= 0.5 && board.edges.length >= 100 ? true : undefined} style={{ transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` }}>
           {clue && <ClueNoteGroups groups={noteGroups} />}
           <svg className="pb-edges" width="1" height="1" overflow="visible"
             onMouseDown={clue ? onClueThreadDown : undefined}

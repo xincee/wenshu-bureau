@@ -437,6 +437,10 @@
   filter: url(#clue-thread-shadow);
   pointer-events: none;
 }
+/* Isolate the changing paths from the cards and cork texture at overview scale. */
+.pb-board.skin-clue [data-thread-overview] > .pb-edges { will-change: transform; }
+/* Subpixel thread shadows are expensive when hundreds of SVG paths are visible. */
+.pb-board.skin-clue [data-thread-overview] .clue-string,
 .pb-board.skin-clue .clue-string.flat { filter: none; }
 .pb-board.skin-clue .clue-thread.on .clue-string { stroke: var(--clue-accent); }
 .pb-board.skin-clue .clue-grip-layer { z-index: 6; }
