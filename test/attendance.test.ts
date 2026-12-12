@@ -152,3 +152,16 @@ it('计件与绩效单按列名匹配，禁止跳过币种核验',()=>{
     expect(previewVariable(data,table,0,map,true,kind).total).toBe('170.00');
   }
 });
+
+it('工作台台账独立于项目，删除项目不影响工作台记录',async()=>{
+  const db=await Store.open(null,WASM);
+  const start=attendanceMonth(db,null,'2025-03');
+  start.data.people.push({code:'WB-01',days:{}});
+  attendanceMonth(db,null,'2025-03',start);
+  const id=createProject(db,'临时').id;
+  expect(attendanceMonth(db,id,'2025-03').data.people).toEqual([]);
+  deleteProject(db,id);
+  expect(attendanceMonth(db,null,'2025-03').data.people[0].code).toBe('WB-01');
+  expect(attendanceMonth(db,null,'2025-04').data.people[0].days).toEqual({});
+  expect(()=>attendanceMonth(db,0,'2025-03')).toThrow();
+});

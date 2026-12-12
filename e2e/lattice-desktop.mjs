@@ -87,6 +87,32 @@ async function enter(page) {
 try {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { page, call } = await open();
+  await page.getByTestId('nav-workbench').click();
+  const ops=page.getByTestId('wb-group-ops');
+  await ops.getByTestId('wb-card-attendance').click();
+  const hr=page.locator('.att-modal');
+  await hr.getByLabel('考勤月份').fill('2025-02');
+  await hr.getByRole('button',{name:'导入考勤表'}).click();
+  const staffFile=path.join(root,'考勤.csv');
+  writeFileSync(staffFile,'工号,日期,上班,下班\nWB-009,2025-02-03,09:00,18:00');
+  await app.evaluate(({dialog},file)=>{
+    const original=dialog.showOpenDialog;
+    dialog.showOpenDialog=async()=>{dialog.showOpenDialog=original;return {canceled:false,filePaths:[file]};};
+  },staffFile);
+  await hr.getByRole('button',{name:'选择本机表格'}).click();
+  await hr.getByRole('button',{name:'将 1 条加入草稿'}).click();
+  assert.equal(await hr.getByLabel('2025-02-03 上班').inputValue(),'09:00');
+  await hr.getByRole('button',{name:'财务薪资',exact:true}).click();
+  await hr.getByLabel('月工资（元）').fill('4200');
+  await hr.getByRole('button',{name:'保存本月'}).click();
+  await hr.getByText('本月考勤已保存到本机').waitFor();
+  await page.keyboard.press('Escape');
+  await ops.getByTestId('wb-card-payroll').click();
+  await hr.getByLabel('考勤月份').fill('2025-02');
+  await hr.getByTestId('payroll').getByText('预计实发 4200.00 元',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal((await call('listProjects')).length,0);
+  console.log('PASS: workbench attendance and payroll without a project, local file import and saved values');
   const sample = path.join(root, 'library');
   mkdirSync(sample);
   await call('addRoot', sample, 'readonly', 'off');
@@ -377,6 +403,7 @@ try {
   await app.close();
   app = undefined;
   const next = await open();
+  assert.equal((await next.call('attendanceMonth',null,'2025-02')).data.people[0].code,'WB-009');
   const payrollAfter=await next.call('attendanceMonth',id,'2025-02');
   assert.equal(payrollAfter.data.people[0].pay.salary,'8400');
   assert.equal(payrollAfter.data.people[0].days['2025-02-03'].mark,'无薪缺勤');

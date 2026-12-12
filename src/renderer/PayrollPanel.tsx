@@ -2,7 +2,7 @@ import React from 'react';
 import {attendanceRows,type Month,type Person} from '../core/attendance';
 import {lineAmount,payKinds,money,type VariablePay,bases,blankPayroll,insurance,payroll,type Payroll} from '../core/payroll';
 
-export function PayrollPanel({data,person,today,change}:{data:Month;person:Person;today:string;change:(p:Payroll)=>void}){
+export function PayrollPanel({data,person,today,change,expanded}:{expanded?:boolean;data:Month;person:Person;today:string;change:(p:Payroll)=>void}){
   const p=person.pay??blankPayroll();
   const result=payroll(p,attendanceRows(data,person,today),today);
   const field=(label:string,value:string,set:(s:string)=>void)=><label>{label}
@@ -12,7 +12,7 @@ export function PayrollPanel({data,person,today,change}:{data:Month;person:Perso
   const changeLine=(index:number,patch:Partial<VariablePay>)=>change({...p,lines:lines.map((l,i)=>i===index?{...l,...patch}:l)});
   const contribution=(side:'personal'|'company',i:number)=>field(insurance[i]+(side==='personal'?'个人':'单位'),p[side][i],
     value=>change({...p,[side]:p[side].map((s,j)=>j===i?value:s)}));
-  return <details className="att-pay" data-testid="payroll">
+  return <details open={expanded} className="att-pay" data-testid="payroll">
     <summary>工资试算 · 计件、绩效、提成与五险一金 · {person.code}</summary>
     <p>按元填写。只有截至今天已手动标为「无薪缺勤」的工作日才扣款。带薪假、休息日、缺卡和冲突记录不扣。</p>
     <div className="att-fields">
@@ -57,6 +57,6 @@ export function PayrollPanel({data,person,today,change}:{data:Month;person:Perso
         {result.negative && <b className="warn-text">扣款超过应发金额，请复核。</b>}
       </div>}
     </div>
-    <p className="muted">工资数据仅随本月考勤在项目内保存，不写入看板便签或对外分享。试算不执行发薪。</p>
+    <p className="muted">工资数据仅随本月考勤在当前台账保存，不写入看板便签或对外分享。试算不执行发薪。</p>
   </details>;
 }

@@ -1,3 +1,4 @@
+import {Attendance} from './Attendance';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type AppState, type ContentStatus, type FileRow, type KbEntry, type ProjectHit, type ProjectRec, type QueryFilter, type FieldDef, type UnfinishedKind } from './api';
 import { Detail } from './Detail';
@@ -136,7 +137,7 @@ export function App() {
   const [focusId, setFocusId] = useState<number | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [view, setView] = useState<'grid' | 'list'>('grid');
-  const [modal, setModal] = useState<null | { type: 'settings'; tab?: any } | { type: 'organize'; rootId?: number; fromQueue?: boolean } | { type: 'add'; path?: string } | { type: 'batchField' } | { type: 'onboarding' } | { type: 'fileai'; ids: number[] } | { type: 'seal'; file?: FileRow | null; sealId?: number | null }>(null);
+  const [modal, setModal] = useState<null | {type:'attendance'|'payroll'} | { type: 'settings'; tab?: any } | { type: 'organize'; rootId?: number; fromQueue?: boolean } | { type: 'add'; path?: string } | { type: 'batchField' } | { type: 'onboarding' } | { type: 'fileai'; ids: number[] } | { type: 'seal'; file?: FileRow | null; sealId?: number | null }>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [archived, setArchived] = useState<ProjectRec[]>([]);
   const [projectHits, setProjectHits] = useState<ProjectHit[]>([]);
@@ -602,7 +603,8 @@ export function App() {
     else go({ kind: 'projects' });
   };
   const onWorkbenchGo = (target: WorkbenchTarget) => {
-    if (target === 'projects') openProjectsNav();
+    if(target==='attendance'||target==='payroll')setModal({type:target});
+    else if (target === 'projects') openProjectsNav();
     else if (target === 'knowledge') openKb();
     else go({ kind: target });
   };
@@ -795,6 +797,10 @@ export function App() {
               badge={state.admin.lowStockCount > 0 || (state.admin.expiringSoonCount ?? 0) > 0 || state.reminderBadge > 0}
             >
               <SideItem icon="box" label={bi('行政台账', 'Admin Registry')} count={(state.admin.openLoanCount + state.admin.lowStockCount + (state.admin.expiringSoonCount ?? 0)) || undefined} badge={state.admin.lowStockCount > 0 || (state.admin.expiringSoonCount ?? 0) > 0} on={nav.kind === 'admin'} onClick={() => go({ kind: 'admin' })} testid="nav-admin" title={bi('公章软件盖章、物料登记领用、工作手机号及名下社媒账号矩阵', 'In-app seal stamping, supplies ledger, work SIMs & social account matrix')} />
+              {!privacyMode && <>
+                <SideItem icon="clock" label={bi('人事考勤','Attendance')} on={modal?.type==='attendance'} onClick={()=>onWorkbenchGo('attendance')} testid="nav-attendance"/>
+                <SideItem icon="list" label={bi('财务薪资','Payroll')} on={modal?.type==='payroll'} onClick={()=>onWorkbenchGo('payroll')} testid="nav-payroll"/>
+              </>}
               <SideItem icon="share" label={bi('社媒素材', 'Social Media')} on={nav.kind === 'social'} onClick={() => go({ kind: 'social' })} testid="nav-social" />
               <SideItem icon="bell" label={bi('到期提醒', 'Reminders')} count={state.reminderBadge} badge={state.reminderBadge > 0} on={nav.kind === 'reminders'} onClick={() => go({ kind: 'reminders' })} testid="nav-reminders" />
             </SideSection>
@@ -1056,6 +1062,10 @@ export function App() {
               { id: 'go-all', group: bi('页面导航', 'Navigation'), icon: 'folder', label: bi('全部文件', 'All Files'), hint: bi(`${c.all} 个`, `${c.all}`), keywords: '全部文件 all files library', run: () => go({ kind: 'all' }) },
               { id: 'go-kb', group: bi('页面导航', 'Navigation'), icon: 'book', label: bi('知识库', 'Knowledge Base'), hint: `${state.kb.total}`, keywords: '知识库 knowledge wiki qa', run: () => openKb() },
               { id: 'go-worklog', group: bi('页面导航', 'Navigation'), icon: 'clock', label: bi('工作日志', 'Work Log'), keywords: '工作日志 worklog report', run: () => go({ kind: 'worklog' }) },
+              ...(!privacyMode?[
+                {id:'go-attendance',group:bi('页面导航','Navigation'),icon:'clock',label:bi('人事考勤','Attendance'),keywords:'人事 考勤 排班 大小周 打卡 attendance',run:()=>onWorkbenchGo('attendance')},
+                {id:'go-payroll',group:bi('页面导航','Navigation'),icon:'list',label:bi('财务薪资','Payroll'),keywords:'工资 财务 薪酬 绩效 提成 计件 payroll',run:()=>onWorkbenchGo('payroll')},
+              ]:[]),
               { id: 'go-admin', group: bi('页面导航', 'Navigation'), icon: 'box', label: bi('行政台账', 'Admin Registry'), keywords: '行政 物料 手机 社媒 admin supplies phone', run: () => go({ kind: 'admin' }) },
               { id: 'open-seal', group: bi('页面导航', 'Navigation'), icon: 'review', label: bi('软件内盖章工作室', 'In-App Seal Studio'), keywords: '公章 盖章 seal stamp pdf', run: () => setModal({ type: 'seal' }) },
               { id: 'go-social', group: bi('页面导航', 'Navigation'), icon: 'share', label: bi('社媒素材', 'Social Media'), keywords: '社媒 social media publish', run: () => go({ kind: 'social' }) },
@@ -1117,6 +1127,8 @@ export function App() {
             onOpenOrganize={(rootId) => setModal({ type: 'organize', rootId, fromQueue: true })}
           />
         )}
+        {(modal?.type==='attendance'||modal?.type==='payroll') && <Attendance project={null} files={[]} workspace={modal.type}
+          projects={state.projects.filter(p=>p.boardSkin!=='clue'&&p.decisionClosedAt===undefined)} onClose={()=>setModal(null)}/>}
         {modal?.type === 'seal' && (
           <SealStudioModal
             initialFile={modal.file}

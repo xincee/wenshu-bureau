@@ -13,9 +13,10 @@ function localDay(){
   const now=new Date();
   return new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
 }
-function ImportAttendance({project,files,data,apply,review,variable}:{variable?:boolean;review?:ReturnType<typeof payrollSummary>;project:number;files:FileOption[];data:Month;apply:(data:Month)=>void}){
+function ImportAttendance({project,files,data,apply,review,variable}:{variable?:boolean;review?:ReturnType<typeof payrollSummary>;project:number|null;files:FileOption[];data:Month;apply:(data:Month)=>void}){
   const [kind,setKind]=useState<VariablePay['kind']>('计件');
   const [yuan,setYuan]=useState(false);
+  const [localFile,setLocalFile]=useState('');
   const [tables,setTables]=useState<Table[]>([]);
   const [index,setIndex]=useState(0);
   const [header,setHeader]=useState(0);
@@ -40,9 +41,19 @@ function ImportAttendance({project,files,data,apply,review,variable}:{variable?:
       if(table)setMap(suggestVariable(table.rows[header],next));
     }}>{payKinds.map(k=><option key={k}>{k}</option>)}</select></label>
     <p>每次选择一种计薪类型。每行一个业务单号，按员工和月份核对。{kind!=='计件'?'比例按百分数填写，2.5 和 2.5% 均按 2.5% 计算。':''}请核对已有手填明细，避免重复计入。</p></>:review?<p>仅核对本月实发清单，使用员工代号和工资月份匹配。差额为清单金额减预计实发。不会写回工资或触发付款。</p>:<p>仅在本机读取。请用每人每天一行的表格。第一列可用工号，日期用 YYYY-MM-DD，时间用 HH:mm。隐藏的工作表和行不读取。</p>}
-    {!options.length?<p>先把 Excel、CSV 或 TSV 文件放到当前看板。</p>:<label>看板表格 <select disabled={busy} defaultValue="" onChange={async e=>{
+    <button className="btn btn-sm" disabled={busy} onClick={async()=>{
+      setBusy(true);setError('');
+      try{
+        const picked=await api.chooseOfficeSheet();
+        if(!picked)return;
+        setTables([]);setLocalFile('');
+        if(!picked.sheets[0]?.rows.length)throw Error('没有可用工作表');
+        setLocalFile(picked.name);setTables(picked.sheets);select(picked.sheets[0],0);
+      }catch(err){setTables([]);setLocalFile('');setError(String(err));}finally{setBusy(false);}
+    }}>选择本机表格</button> {localFile||'支持 Excel、CSV、TSV'}
+    {project!==null && options.length>0 && <label>看板表格 <select key={localFile} disabled={busy} defaultValue="" onChange={async e=>{
       const id=Number(e.target.value);
-      setTables([]);setError('');
+      setTables([]);setLocalFile('');setError('');
       if(!id)return;
       setBusy(true);
       try{
@@ -85,7 +96,11 @@ function ImportAttendance({project,files,data,apply,review,variable}:{variable?:
   </section>;
 }
 
-export function Attendance({project,files,onClose}:{project:number;files:FileOption[];onClose:()=>void}){
+export function Attendance({project:initial,files,onClose,workspace,projects=[]}:{project:number|null;files:FileOption[];onClose:()=>void;
+  workspace?:'attendance'|'payroll';projects?:{id:number;name:string}[]}){
+  const [project,setProject]=useState(initial);
+  const [view,setView]=useState(workspace);
+  const finance=view==='payroll';
   const today=localDay();
   const [month,setMonth]=useState(today.slice(0,7));
   const [saved,setSaved]=useState<SavedMonth>();
@@ -103,7 +118,7 @@ export function Attendance({project,files,onClose}:{project:number;files:FileOpt
   const rows=draft?attendanceRows(draft,person??{code:'',days:{}},today):[];
   React.useEffect(()=>{
     let live=true;
-    setSaved(undefined);setDraft(undefined);setMessage('读取中…');setUpload(false);setOverview(false);setName('');setFilter(false);
+    setSaved(undefined);setDraft(undefined);setMessage('读取中…');setUpload(false);setOverview(finance);setName('');setFilter(false);
     api.attendanceMonth(project,month).then(result=>{
       if(!live)return;
       setSaved(result);setDraft(result.data);setCode(result.data.people[0]?.code??'');
@@ -132,15 +147,25 @@ export function Attendance({project,files,onClose}:{project:number;files:FileOpt
       setSaved(result);setDraft(result.data);setMessage('本月考勤已保存到本机');
     }catch(e){setMessage(String(e));}finally{setBusy(false);}
   }
-  return <Modal title="考勤与工资" className="att-modal" width={940} onClose={close} footer={<>
+  return <Modal title={workspace?(finance?'财务薪资':'人事考勤'):'考勤与工资'} className="att-modal" width={940} onClose={close} footer={<>
     <span role="status">{message}</span><button className="btn" onClick={close}>关闭</button>
     <button className="btn btn-primary" disabled={busy||!draft||(!dirty && !!saved?.revision)} onClick={save}>保存本月</button>
   </>}>
     <fieldset disabled={busy} className="att-body">
+      {workspace && <div className="att-fields att-switch">
+        <button className={'btn '+(!finance?'btn-primary':'')} aria-pressed={!finance} onClick={()=>{setView('attendance');setOverview(false);setUpload(false);}}>人事考勤</button>
+        <button className={'btn '+(finance?'btn-primary':'')} aria-pressed={finance} onClick={()=>{setView('payroll');setOverview(true);setUpload(false);}}>财务薪资</button>
+        <label>记录范围<select value={project??''} onChange={async e=>{
+          const next=e.target.value?Number(e.target.value):null;
+          if(await canLeave())setProject(next);
+        }}><option value="">工作台 · 独立台账</option>
+          {projects.map(p=><option value={p.id} key={p.id}>项目 · {p.name}</option>)}
+        </select></label>
+      </div>}
       <div className="att-fields"><label>考勤月份<input type="month" value={month} min="1900-01" max="2199-12" onChange={async e=>{
         const next=e.target.value;if(next && await canLeave())setMonth(next);
       }}/></label>
-      {draft && <>
+      {draft && !finance && <>
         <label>班制<select value={draft.mode} onChange={e=>update({...draft,mode:e.target.value as Month['mode']})}>{modes.map(m=><option key={m}>{m}</option>)}</select></label>
         {draft.mode==='大小周' && <>
           <label>基准周内任一天<input type="date" value={draft.anchor} onChange={e=>{if(e.target.value)update({...draft,anchor:e.target.value});}}/></label>
@@ -149,7 +174,7 @@ export function Attendance({project,files,onClose}:{project:number;files:FileOpt
         </>}
       </>}</div>
       {draft && <>
-        <p className="muted">{draft.mode==='大小周'?monday(draft.anchor)+' 起每周交替，跨月延续。':''}周日默认休息。排班调整应用于本月全员，节假日请手动设置。</p>
+        {finance?<p className="muted">按当前台账的考勤记录试算。切换到人事考勤可核对排班和缺勤。</p>:<p className="muted">{draft.mode==='大小周'?monday(draft.anchor)+' 起每周交替，跨月延续。':''}周日默认休息。排班调整应用于本月全员，节假日请手动设置。</p>}
         <div className="att-fields">
           <label>当前员工<select value={code} disabled={!draft.people.length} onChange={e=>{setCode(e.target.value);setFilter(false);}}>
             {!draft.people.length && <option value="">未添加</option>}{draft.people.map(p=><option key={p.code}>{p.code}</option>)}</select></label>
@@ -165,11 +190,11 @@ export function Attendance({project,files,onClose}:{project:number;files:FileOpt
               if(update({...draft,people})){setCode(people[0]?.code??'');setFilter(false);}
             }
           }}>移出本月</button>}
-          <button className="btn" aria-expanded={upload==='attendance'} onClick={()=>{setOverview(false);setUpload(upload==='attendance'?false:'attendance');}}>{upload==='attendance'?'收起导入':'导入考勤表'}</button>
-          <button className="btn" disabled={!draft.people.length} aria-expanded={upload==='pay'} onClick={()=>{setOverview(false);setUpload(upload==='pay'?false:'pay');}}>{upload==='pay'?'收起计薪导入':'导入计件、绩效、提成'}</button>
-          <button className="btn" disabled={!draft.people.length} aria-expanded={overview} onClick={()=>{setUpload(false);setOverview(!overview);}}>{overview?'收起工资表':'全员工资表'}</button>
+          {!finance && <button className="btn" aria-expanded={upload==='attendance'} onClick={()=>{setOverview(false);setUpload(upload==='attendance'?false:'attendance');}}>{upload==='attendance'?'收起导入':'导入考勤表'}</button>}
+          {view!=='attendance' && <button className="btn" disabled={!draft.people.length} aria-expanded={upload==='pay'} onClick={()=>{setOverview(false);setUpload(upload==='pay'?false:'pay');}}>{upload==='pay'?'收起计薪导入':'导入计件、绩效、提成'}</button>}
+          {view!=='attendance' && <button className="btn" disabled={!draft.people.length} aria-expanded={overview} onClick={()=>{setUpload(false);setOverview(!overview);}}>{overview?'收起工资表':'全员工资表'}</button>}
         </div>
-        {totals && <section className="att-pay" data-testid="payroll-summary">
+        {totals && draft.people.length>0 && <section className="att-pay" data-testid="payroll-summary">
           <b>本月试算 · 已计入 {totals.count}/{totals.entries.length} 人 · 预计实发 {totals.net} 元</b>
           <p>计件 {totals.piece} 元 · 绩效 {totals.performance} 元 · 提成 {totals.commission} 元</p>
           <p>应发 {totals.gross} 元 · 个人五险一金 {totals.personal} 元 · 单位五险一金 {totals.company} 元 · 单位成本 {totals.cost} 元</p>
@@ -184,13 +209,13 @@ export function Attendance({project,files,onClose}:{project:number;files:FileOpt
         }}/>}
         <div className="att-summary"><b>应出勤 {rows.filter(r=>r.expected).length} 天</b>
           {person && <> · 工作日出勤 {rows.filter(r=>r.expected&&r.attended).length} 天 · 请假 {rows.filter(r=>r.expected&&['请假','带薪假','无薪缺勤'].includes(r.status)).length} 天
-            <label><input type="checkbox" checked={filter} onChange={e=>setFilter(e.target.checked)}/>只看待核实 {rows.filter(r=>r.pending).length} 天</label></>}
+            {!finance && <label><input type="checkbox" checked={filter} onChange={e=>setFilter(e.target.checked)}/>只看待核实 {rows.filter(r=>r.pending).length} 天</label>}</>}
         </div>
-        {person && <PayrollPanel key={code} data={draft} person={person} today={today} change={pay=>{
+        {view!=='attendance' && person && <PayrollPanel expanded={finance} key={code} data={draft} person={person} today={today} change={pay=>{
           setDraft({...draft,people:draft.people.map(p=>p===person?{...p,pay}:p)});setMessage('尚未保存');
         }}/>}
-        {!person && <p>添加员工或导入考勤表后即可登记。当前可预览全员排班。</p>}
-        {rows.filter(r=>!person||!filter||r.pending).map(r=>{
+        {!person && <p>{finance?'请先添加员工，或切换至人事考勤导入考勤表。':'添加员工或导入考勤表后即可登记。当前可预览全员排班。'}</p>}
+        {!finance && rows.filter(r=>!person||!filter||r.pending).map(r=>{
           const prefix=r.date+' ';
           return <div className="att-day" key={r.date} data-rest={!r.work}>
             <b>{r.date.slice(5)} 周{'日一二三四五六'[r.weekday]}</b>

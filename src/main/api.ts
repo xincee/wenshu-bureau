@@ -1,5 +1,5 @@
 import {attendanceMonth} from '../core/attendance-store';
-import {officeSheets} from '../core/office-sheets';
+import {officeSheets,readTables} from '../core/office-sheets';
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
@@ -2327,8 +2327,19 @@ export class Api {
     return {group,source,indexed};
   }
 
-  attendanceMonth(id:number,month:string,write?:import('../core/attendance').SavedMonth){
+  attendanceMonth(id:number|null,month:string,write?:import('../core/attendance').SavedMonth){
     return attendanceMonth(this.store,id,month,write);
+  }
+
+  async chooseOfficeSheet(){
+    const win=BrowserWindow.getFocusedWindow()??BrowserWindow.getAllWindows()[0];
+    const result=await dialog.showOpenDialog(win,{title:'在本机读取表格',properties:['openFile'],
+      filters:[{name:'考勤与工资表',extensions:['xlsx','xlsm','csv','tsv']}]});
+    if(result.canceled||!result.filePaths.length)return null;
+    const file=result.filePaths[0];
+    if((await fsp.stat(file)).size>8*1024*1024)throw Error('请选用 8 MB 以内的表格');
+    const sheets=await readTables(await fsp.readFile(file),path.extname(file).slice(1).toLowerCase());
+    return {name:path.basename(file),sheets};
   }
 
   officeSheets(id:number,fileId:number){return officeSheets(this.store,id,fileId);}

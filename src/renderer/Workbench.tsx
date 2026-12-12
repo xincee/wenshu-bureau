@@ -7,6 +7,8 @@ export type WorkbenchTarget =
   | 'projects'
   | 'knowledge'
   | 'worklog'
+  | 'attendance'
+  | 'payroll'
   | 'admin'
   | 'social'
   | 'reminders'
@@ -115,6 +117,12 @@ export function WorkbenchView({
           warn: adminAlerts > 0,
           onClick: () => onGo('admin'),
         },
+        ...(!privacyMode ? [
+          {id:'attendance' as const,icon:'clock',title:bi('人事考勤','Attendance'),
+            desc:bi('员工登记、大小周排班与打卡核对','Staff, rotating weeks and time records'),onClick:()=>onGo('attendance')},
+          {id:'payroll' as const,icon:'list',title:bi('财务薪资','Payroll'),
+            desc:bi('计件、绩效、提成与实发对账','Piecework, bonuses and payroll reconciliation'),onClick:()=>onGo('payroll')},
+        ] : []),
         {
           id: 'seal-studio',
           icon: 'review',
