@@ -38,11 +38,21 @@ export type RelationType = (typeof RELATION_TYPES)[number];
 export const BOARD_PERSPECTIVES = ['通用洞察', '找商业机会', '复盘找原因', '对比优劣', '提炼成SOP', '给以后自己生意复用'] as const;
 export type BoardPerspective = (typeof BOARD_PERSPECTIVES)[number] | (string & {});
 
+export const CHECK_OUTCOMES = ['支持', '反驳', '仍无法判断'] as const;
+export interface CheckRecord {
+  outcome: typeof CHECK_OUTCOMES[number];
+  claim: string;
+  basis: string;
+  recordedAt: number;
+}
+
 export interface BoardItemMeta {
   /** Versioned, local-only JSON for reviewing an applied lattice without another model call. */
   latticeSnapshot?: string;
   taskSource?: string;
   taskDone?: boolean;
+  /** Private user assessment. Never append to card text, AI context or sharing inputs. */
+  checkRecord?: CheckRecord;
   role?: ClueRole;
   premise?: DecisionPremise;
   aiConfidence?: number;
@@ -302,6 +312,15 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   if (typeof r.taskSource === 'string' && ID_RE.test(r.taskSource) && !r.derivedKind) {
     out.taskSource = r.taskSource;
     out.taskDone = r.taskDone === true;
+    const record = r.checkRecord as Partial<CheckRecord> | undefined;
+    if (record && member(CHECK_OUTCOMES, record.outcome) &&
+      typeof record.claim === 'string' && record.claim.trim() && record.claim.length <= 400 &&
+      typeof record.basis === 'string' && record.basis.length <= 2000 &&
+      typeof record.recordedAt === 'number' && Number.isSafeInteger(record.recordedAt) &&
+      record.recordedAt > 0 && record.recordedAt <= 8640000000000000) {
+      out.checkRecord = { outcome: record.outcome, claim: record.claim.trim(),
+        basis: record.basis.trim(), recordedAt: record.recordedAt };
+    }
   }
   if (member(CLUE_ROLES, r.role)) out.role = r.role;
   const premise = cleanPremise(r.premise);

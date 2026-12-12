@@ -1,7 +1,7 @@
 import { saveEntry, deleteEntry } from "../src/core/knowledge";
 import { expect, it, vi } from 'vitest';
 import { Store } from '../src/core/store';
-import { createProject, getBoard, saveBoard, isDerivedCardStale } from '../src/core/projects';
+import { sanitizeItemMeta, createProject, getBoard, saveBoard, isDerivedCardStale } from '../src/core/projects';
 import { projectChecks, addCheckTasks, checkTasks, readSnapshot, addReport, arrange, protect, type Run } from '../src/core/lattice';
 import {
   resetLatticeGrants,
@@ -424,4 +424,43 @@ it.each([false, true])('withholds unsupported certainty even with full coverage,
   expect(restored.rows).toHaveLength(3);
   expect(restored.consistencyWarnings).toEqual([expect.stringContaining('否定结论')]);
   expect(addReport(board, restored, () => 'again').items.at(-1)!.text).toEqual(card.text);
+});
+
+it('keeps personal check records out of model requests and shared Word content', async () => {
+  const { store, id, run } = await setup();
+  const { report } = await runLattice(store, null, id, run, cfg, reply);
+  report!.rows[0].check = '确认日期';
+  const base = addReport(getBoard(store, id), report!, () => 'proof');
+  const parent = base.items.at(-1)!;
+  const taskId = checkTasks(base, parent.id, report!)[0].id;
+  const next = addCheckTasks(base, parent.id, [taskId], () => 'link');
+  const task = next.items.at(-1)!;
+  const record = { outcome: '反驳' as const, claim: 'PRIVATE_CLAIM', basis: 'PRIVATE_BASIS', recordedAt: 1770000000000 };
+  task.meta!.checkRecord = record;
+  saveBoard(store, id, next);
+  const board = getBoard(store, id);
+  expect(projectChecks(board.items, new Map())[0]).toMatchObject({ done: false, record });
+  expect(board.items.find(item => item.id === parent.id)?.meta?.latticeSnapshot).toBe(parent.meta!.latticeSnapshot);
+  const selection = { ids: [taskId], question: '' };
+  const pre = previewLattice(store, null, id, selection, cfg);
+  const request = latticeRequest(pre, { ...run, ...selection, include: ['S1'], hash: pre.hash });
+  expect(JSON.stringify(request.messages)).toContain('确认日期');
+  expect(JSON.stringify(request)).not.toContain('PRIVATE_');
+  const { projectShare, shareDocx } = await import('../src/core/project-share');
+  const preview = projectShare(store, id);
+  expect(JSON.stringify(preview)).not.toContain('PRIVATE_');
+  const include = preview.parts.map(p => p.id);
+  const data = await shareDocx(preview, { hash: preview.hash, include, confirmed: include });
+  const { unzipSync } = await import('fflate');
+  const xml = Buffer.from(unzipSync(data)['word/document.xml']).toString();
+  expect(xml).toContain('确认日期');
+  expect(xml).not.toContain('PRIVATE_');
+});
+it('drops malformed records without losing the task or progress', () => {
+  const valid = { outcome: '支持', claim: '已收货', basis: '', recordedAt: 1770000000000 };
+  const meta = { taskSource: 'grid_123', taskDone: true };
+  for (const patch of [{ outcome: '已完成' }, { claim: ' ' }, { basis: 'x'.repeat(2001) }, { recordedAt: NaN }]) {
+    expect(sanitizeItemMeta({ ...meta, checkRecord: { ...valid, ...patch } })).toEqual(meta);
+  }
+  expect(sanitizeItemMeta({ checkRecord: valid })?.checkRecord).toBeUndefined();
 });

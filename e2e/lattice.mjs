@@ -316,6 +316,10 @@ try {
   assert(await overview.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await page.setViewportSize({ width: 1320, height: 860 });
   if (process.env.TRACE_CAPTURE) await overview.screenshot({ path: process.env.TRACE_CAPTURE });
+  await overview.getByRole('button', { name: '记录核查' }).click();
+  await page.getByLabel('核查的说法').fill('报告能否按时收到');
+  await page.getByRole('button', { name: '保存记录' }).click();
+  assert.match(await overview.getByTestId('check-record').innerText(), /仍无法判断/);
   await overview.getByRole('button', { name: '重新打开' }).click();
   await overview.getByRole('button', { name: '全部 2' }).click();
   await overview.getByRole('button', { name: '定位分析卡' }).click();
@@ -338,6 +342,8 @@ try {
   await page.reload();
   await openChecks.click();
   await overview.getByText('只读').waitFor();
+  assert.equal(await overview.getByRole('button', { name: /记录核查|编辑记录/ }).count(), 0);
+  assert.match(await overview.getByTestId('check-record').innerText(), /报告能否按时收到/);
   await traceToggle.click();
   assert.equal(await findingsForTask.count(), 2);
   await overview.getByRole('button', { name: '追溯依据 · 1 个视角' }).click();

@@ -245,7 +245,43 @@ try {
     if ((await call('getBoard', id)).items.some((it) => it.meta?.taskDone)) break;
     await delay(100);
   }
+  await page.getByTestId('open-checks').click();
+  await page.getByRole('button', { name: '记录核查' }).click();
+  assert(await page.getByRole('radio', { name: '仍无法判断' }).isChecked());
+  assert(await page.getByRole('button', { name: '保存记录' }).isDisabled());
+  await page.getByLabel('核查的说法').fill('报告可按期交付');
+  await page.getByRole('radio', { name: '反驳' }).check();
+  await page.getByLabel('核查依据').fill('内部回单 PRIVATE_28');
+  if (process.env.RECORD_CAPTURE) await page.locator('.check-editor').screenshot({ path: process.env.RECORD_CAPTURE });
+  await page.getByRole('button', { name: '保存记录' }).click();
+  const record = page.getByTestId('check-record');
+  assert.match(await record.innerText(), /反驳/);
+  await page.getByRole('button', { name: '编辑记录' }).click();
+  await page.getByLabel('核查依据').fill('未保存的修改');
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改', exact: true }).click();
+  assert.match(await record.innerText(), /PRIVATE_28/);
+  await page.getByRole('button', { name: '编辑记录' }).click();
+  await page.getByRole('button', { name: '清除记录' }).click();
+  await page.locator('.modal .btn-danger').filter({ hasText: '清除记录' }).click();
+  assert.equal(await record.count(), 0);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('board-undo').click();
+  await page.getByTestId('open-checks').click();
+  assert.match(await record.innerText(), /PRIVATE_28/);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('board-undo').click();
+  await page.getByTestId('open-checks').click();
+  assert.equal(await record.count(), 0);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('board-redo').click();
+  for (let i = 0; i < 60; i++) {
+    if ((await call('getBoard', id)).items.some(it => it.meta?.checkRecord)) break;
+    await delay(100);
+  }
   const saved = await call('getBoard', id);
+  assert(saved.items.some(it => it.meta?.checkRecord?.basis === '内部回单 PRIVATE_28' && it.meta.taskDone));
+  assert(!JSON.stringify(await call('previewProjectShare', id)).includes('PRIVATE_28'));
   assert.equal(saved.items.length, 5);
   assert(saved.items.some((it) => it.meta?.taskDone));
   for (const old of after.items) {
@@ -284,6 +320,7 @@ try {
   const overview = next.page.getByTestId('check-overview');
   await overview.getByRole('button', { name: '需复查 1' }).click();
   await overview.getByText('来源资料已变化，请复查').waitFor();
+  assert.match(await overview.getByTestId('check-record').innerText(), /PRIVATE_28/);
   await overview.getByRole('button', { name: '追溯依据 · 2 个视角' }).click();
   assert.equal(await overview.locator('.check-finding').count(), 2);
   assert.match(await overview.locator('[data-direction="反向"]').innerText(), /报告延期至12月22日/);

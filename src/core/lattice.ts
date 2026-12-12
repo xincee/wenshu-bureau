@@ -401,7 +401,7 @@ export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boo
       stale.get(source) ? '来源资料已变化' : '';
     return [{
       id: item.id, text: item.text, done: !!item.meta?.taskDone, perspective: trace?.task.perspectives.join('、') ?? item.meta?.perspective,
-      source: parent?.id, original, warning, trace,
+      source: parent?.id, original, warning, trace, record: item.meta?.checkRecord,
     }];
   });
 }

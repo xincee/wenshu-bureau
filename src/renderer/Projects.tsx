@@ -2114,6 +2114,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
       {showChecks && <CheckOverview items={items} stale={staleById}
+        onRecord={readOnly || archived ? undefined : (id, record) => {
+          const current = boardRef.current;
+          commit({ ...current, items: current.items.map(item => item.id === id && item.meta?.taskSource
+            ? { ...item, meta: { ...item.meta, checkRecord: record } } : item) });
+        }}
         onToggle={readOnly || archived ? undefined : toggleTask}
         onClose={() => setShowChecks(false)}
         onLocate={(id) => {
