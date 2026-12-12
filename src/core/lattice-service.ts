@@ -187,14 +187,16 @@ export function latticeRequest(pre: Preview, run: Run) {
     throw Error('资料超过 AI 字数预算，请减少勾选或调整设置');
   const task = run.extract
     ? '从材料提炼一个可复用的思维模型。给出定义和操作方法、适用限制、逐字引文及来源编号。无依据返回 {}。比较其他资料，列出能补充或反驳该方法的不同来源原文。没有则 checks 为空数组。格式 {"name":"","method":"","limit":"","ref":"S1","quote":"","checks":[{"ref":"S2","quote":"","stance":"补充或反例"}]}'
-    : '使用每个给定模型各分析一次。只根据资料，区分事实和假设，同日不意味着因果或冲突。每行只引用一个非问题资料编号和一段逐字连续原文，无法证明就留空。列出反证或替代解释和核查行动。汇总各模型的共识和分歧，不能按票数判真。judgment 必须写明具体事件、依据和影响，不要只写“假设”“事实”等分类标签。各模型给出不同的判断。引文不能添加括号。严格填写此模板，不要重复或改变 model 字段：' +
+    : '使用每个给定模型各分析一次。只根据资料，区分事实和假设，同日不意味着因果或冲突。计划不等于已执行，前置条件延误只表示风险。每行用 ref 和 quote 引用支持判断的非问题资料编号和逐字连续原文。主动查找与判断相反的原文，填入 counterRef 和 counterQuote，两者均无则留空。没有证据时留空并说明缺口。列出反证或替代解释和核查行动。汇总各模型的共识和分歧，不能按票数判真。judgment 必须写明具体事件、依据和影响，不要只写“假设”“事实”等分类标签。各模型给出不同的判断。引文不能添加括号。严格填写此模板，不要重复或改变 model 字段：' +
       JSON.stringify({
         rows: active.map((m) => ({
           model: m.id,
           judgment: '针对该视角写一条具体、可验证的完整判断，至少十字',
           ref: '资料编号',
           quote: '连续原文',
-          counter: '反证',
+          counter: '反例如何影响判断或可能的替代解释',
+          counterRef: '',
+          counterQuote: '',
           check: '核查',
         })),
         summary: '综合判断',
@@ -215,13 +217,18 @@ export function verifyRows(raw: unknown, models: Lens[], sources: Material[]): F
   return models.map((m) => {
     const row = raw.find((x) => x?.model === m.id);
     const { citations, invalid } = verifyCitations(row?.ref, row?.quote, sources);
+    const opposing = verifyCitations(row?.counterRef, row?.counterQuote, sources);
+    const counterCitations = opposing.citations.filter((c) =>
+      !citations.some((s) => s.quote.replace(/\s/g, '') === c.quote.replace(/\s/g, '')),
+    );
     const judgment = str(row?.judgment);
     const usable = judgment && !/^(假设|事实|判断|待核对|推断|推测|不确定|未知|证据不足|暂无|无)[。.]?$/.test(judgment);
     return {
       model: m.id,
       judgment: usable ? judgment : '模型未返回判断',
       citations,
-      counter: str(row?.counter) || '暂无反证',
+      counterCitations,
+      counter: str(row?.counter) || '未提供解释',
       check: str(row?.check) || '需人工复核',
       evidence: !citations.length ? '证据不足' : invalid ? '部分匹配' : '原文匹配',
     };
@@ -320,7 +327,9 @@ export async function runLattice(
       rows,
       key: sig([sources, models, sourceHash]),
       question: sources.find((s) => s.layer === '问题')?.text || '思维格栅',
-      summary: str(raw?.summary, 400) || '暂无综合判断',
+      summary: rows.some((r) => r.citations.length && r.judgment !== '模型未返回判断')
+        ? str(raw?.summary, 400) || '暂无综合判断'
+        : '缺少可核对的支持引文，暂不采纳综合判断。',
       disagreement: str(raw?.disagreement, 400) || '仍需核对原始资料',
     },
   };

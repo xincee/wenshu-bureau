@@ -174,3 +174,9 @@ it('invalidates stored grants and outstanding previews on workspace or credentia
   await expect(runLattice(store, null, id, run, cfg, send)).rejects.toThrow(/重新预览/);
   expect(send).not.toHaveBeenCalled();
 });
+it('withholds an unsupported synthesis even when different judgments are returned', async () => {
+  const { store, id, run } = await setup();
+  const send = async () => (await reply()).replaceAll('检测报告推迟', '缺乏依据的引文');
+  const { report } = await runLattice(store, null, id, run, cfg, send);
+  expect(report?.summary).toContain('暂不采纳');
+});

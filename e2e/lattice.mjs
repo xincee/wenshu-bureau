@@ -47,7 +47,7 @@ try {
       summary: '报告可能影响排期',
       disagreement: '未确定上线日期',
       rows: [
-        { model: 'dependency', judgment: '报告是上线的前置条件', ref: 'S1', quote: '上线前需检测报告' },
+        { model: 'dependency', judgment: '上线可以如期进行', counterRef: 'S2', counterQuote: '报告延期四天', ref: 'S1', quote: '上线前需检测报告' },
         { model: 'alternatives', judgment: '存在调整排期的可能', ref: 'S2', quote: '报告延期四天' },
         { model: 'premortem', judgment: '需核实客户要求', ref: 'S3', quote: '编造内容' },
       ],
@@ -111,6 +111,9 @@ try {
   await page.locator('.lg-dates summary').click();
   assert.equal(await page.locator('.lg-dates div').count(), 2);
   assert.equal(await page.locator('.lattice td b').filter({ hasText: '原文匹配' }).count(), 2);
+  await page.getByText('正反引文并存，请核对时间和适用条件。').waitFor();
+  await page.getByRole('button', { name: '查看反向来源 S2' }).click();
+  assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
   if (process.env.LATTICE_CAPTURE) await page.screenshot({ path: process.env.LATTICE_CAPTURE });
   await page.getByRole('button', { name: '查看来源 S2', exact: true }).click();
   assert((await page.locator('.lattice details[open]').filter({ hasText: '报告延期四天' }).count()) >= 1);
@@ -127,6 +130,7 @@ try {
   assert.equal(core.getBoard(db, id).edges.length, 2);
   await page.getByTestId('lattice-history').click();
   await page.getByTestId('lattice-report').waitFor();
+  assert.equal(await page.getByRole('button', { name: '查看反向来源 S2' }).count(), 1);
   assert.equal(await page.getByTestId('lattice-apply').count(), 0);
   await page.keyboard.press('Escape');
   await page.getByTestId('board-undo').click();

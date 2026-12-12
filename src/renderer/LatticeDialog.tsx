@@ -1,4 +1,4 @@
-import { citationOverview, datedSources } from '../core/lattice-evidence';
+import { reviewFinding, citationOverview, datedSources } from '../core/lattice-evidence';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
@@ -202,7 +202,7 @@ export function LatticeDialog({
           )}
           <div className="lg-summary">
             <strong>{report.question}</strong>
-            <p>{report.summary}</p>
+            <p>综合推断 · {report.summary}</p>
             <b>分歧与盲区</b>　{report.disagreement}
           </div>
           {timeline}
@@ -246,8 +246,20 @@ export function LatticeDialog({
                         </p>
                       ))}
                     </td>
-                    <td>{r.counter}</td>
-                    <td>{r.check}</td>
+                    <td>
+                      {r.counter}
+                      {r.counterCitations?.map((c, i) => (
+                        <p key={i}>
+                          <button className="lg-link" type="button" aria-label={'查看反向来源 ' + c.ref}
+                            onClick={() => jump(c.ref)}>{c.ref}</button>{' '}“{c.quote}”
+                        </p>
+                      ))}
+                      {!r.counterCitations?.length && <p>无可核对的反向引文</p>}
+                    </td>
+                    <td>
+                      {reviewFinding(r).map((note) => <p key={note} style={{ color: 'var(--warn)' }}>{note}</p>)}
+                      {r.check}
+                    </td>
                   </tr>
                 ))}
               </tbody>

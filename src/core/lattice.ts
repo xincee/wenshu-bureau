@@ -1,4 +1,4 @@
-import { citationOverview, type Citation } from './lattice-evidence';
+import { reviewFinding, citationOverview, type Citation } from './lattice-evidence';
 import { MAX_ITEMS, frameOf, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
 
 export interface LensProof {
@@ -77,6 +77,7 @@ export interface Finding {
   model: string;
   judgment: string;
   citations: Citation[];
+  counterCitations?: Citation[];
   counter: string;
   check: string;
   evidence: '原文匹配' | '部分匹配' | '证据不足';
@@ -183,7 +184,9 @@ export function reportText(report: Report) {
         '【' + model.name + ' v' + model.version + '】' + row.evidence,
         row.judgment,
         row.citations.map((c) => '[' + c.ref + '] “' + c.quote + '”').join('\n') || '未找到可核实引文',
-        '反证 ' + row.counter,
+        '其他解释或反例（推论） ' + row.counter,
+        ...(row.counterCitations ?? []).map((c) => '反向引文 [' + c.ref + '] “' + c.quote + '”'),
+        ...reviewFinding(row),
         '核查 ' + row.check,
       ].join('\n');
     }),
@@ -262,6 +265,8 @@ export function readSnapshot(raw: string): Report | null {
       !r.rows.every(
         (f: Finding) =>
           [f.model, f.judgment, f.counter, f.check, f.evidence].every(text) &&
+          (f.counterCitations === undefined ||
+            (Array.isArray(f.counterCitations) && f.counterCitations.every((c) => text(c.ref) && text(c.quote)))) &&
           Array.isArray(f.citations) &&
           f.citations.every((c) => text(c.ref) && text(c.quote)),
       )

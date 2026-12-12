@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
+import { reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
 import { verifyRows } from '../src/core/lattice-service';
 import { lenses, type Material } from '../src/core/lattice';
 const sources: Material[] = [
@@ -39,4 +39,25 @@ it('separates unknown years, preserves same-day evidence and excludes questions 
     { ...sources[1], text: '2026-02-29、2024-02-29、13月1日、2月31日、2026年2月29日' },
   ]);
   expect(dates.map((d) => d.date)).toEqual(['12月14日', '12月18日', '12月18日', '12月22日', '2024-02-29']);
+});
+it('keeps opposing quotations separate and asks for actual launch evidence', () => {
+  const row = {
+    model: lenses[0].id, judgment: '新品已经上线', ref: 'S2', quote: '新品原计划12月18日上线',
+    counterRef: 'S3', counterQuote: '报告推迟至12月22日',
+  };
+  const analyze = (change = {}) => verifyRows([{ ...row, ...change }], lenses.slice(0, 1), sources)[0];
+  expect(analyze().counterCitations).toEqual([{ ref: 'S3', quote: row.counterQuote }]);
+  expect(reviewFinding(analyze()).join('')).toMatch(/正反引文并存.*实际执行/);
+  expect(analyze({ counterQuote: '虚构的反例' }).counterCitations).toEqual([]);
+  expect(analyze({ counterRef: 'S2', counterQuote: row.quote }).counterCitations).toEqual([]);
+  expect(reviewFinding(analyze({ quote: '' })).join('')).toContain('缺少支持引文');
+  expect(reviewFinding(analyze({ counterRef: 'S2', counterQuote: '必须先拿到检测报告' })).join('')).toContain('同一资料');
+});
+it('prompts for dependencies when a judgment infers conflict from the same day', () => {
+  const [row] = verifyRows([{
+    model: lenses[0].id, judgment: '广告与上线同日导致冲突', ref: 'S2,S4',
+    quote: '新品原计划12月18日上线\n推广广告预订12月18日',
+  }], lenses.slice(0, 1), sources);
+  expect(reviewFinding(row).join('')).toContain('核对依赖关系');
+  expect(reviewFinding({ ...row, judgment: '广告与上线同日' })).toEqual([]);
 });

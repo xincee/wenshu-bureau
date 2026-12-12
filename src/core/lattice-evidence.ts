@@ -31,10 +31,28 @@ export function verifyCitations(ref: unknown, quote: unknown, sources: Material[
   return { citations, invalid };
 }
 
+export function reviewFinding(row: Finding): string[] {
+  const warnings: string[] = [];
+  const opposing = row.counterCitations ?? [];
+  if (!row.citations.length) warnings.push('缺少支持引文，判断待确认。');
+  if (opposing.length) {
+    warnings.push(row.citations.length ? '正反引文并存，请核对时间和适用条件。' : '存在反向引文，请重新评估判断。');
+    if (opposing.some((c) => row.citations.some((s) => s.ref === c.ref)))
+      warnings.push('正反引文来自同一资料，需检查上下文。');
+  }
+  const quotes = row.citations.map((c) => c.quote).join(' ');
+  if (/已(?:经)?(?:正式)?(?:上线|发布|延期|推迟|完成)/.test(row.judgment) &&
+      /计划|预计|预订|拟于|原定/.test(quotes) && !/已(?:经)?(?:正式)?(?:上线|发布|延期|推迟|完成)/.test(quotes))
+    warnings.push('引文涉及计划，请补充实际执行记录。');
+  if (/同日|同一天|当天/.test(row.judgment) && /导致|造成|冲突/.test(row.judgment))
+    warnings.push('同日发生不足以确认冲突或因果，请核对依赖关系。');
+  return warnings;
+}
+
 export function citationOverview(rows: Finding[]) {
   const refs = new Map<string, Set<string>>();
   for (const row of rows)
-    for (const { ref } of row.citations) {
+    for (const { ref } of [...row.citations, ...(row.counterCitations ?? [])]) {
       const models = refs.get(ref) ?? new Set<string>();
       models.add(row.model);
       refs.set(ref, models);
