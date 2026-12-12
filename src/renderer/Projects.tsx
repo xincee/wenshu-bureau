@@ -6,7 +6,7 @@ import { FileLabel } from './FileLabel';
 import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
 import { reviewedSummary } from '../core/lattice-coverage';
-import {findingLinks,analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
+import {visualSourceEdges,findingLinks,analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, fmtDate, fmtSize, isDerivedCardStale, thumbUrl,
@@ -298,6 +298,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [tool, setTool] = useState<Tool>('select');
   const [edgeMode, setEdgeMode] = useState<EdgeKind>('normal');
   const [edgeFilter, setEdgeFilter] = useState<'all' | 'relation' | 'synthesis'>('all');
+  const [visual,setVisual] = useState<{id:string;ref:string;snapshot:string;button:HTMLButtonElement;kind:string;quote:string}>();
   const [trace, setTrace] = useState<{ id: string; model: string; snapshot: string }>();
   const [focusChain, setFocusChain] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -1181,6 +1182,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('.modal-mask, .palette-mask')) return;
+      if (visual && e.key === 'Escape' && !drag.current) {
+        setVisual(undefined);
+        e.preventDefault();
+        return;
+      }
       if (textPeek && e.key === 'Escape' && !drag.current) {
         returnFromText();
         e.preventDefault();
@@ -1518,6 +1524,21 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const visibleEdges = useMemo(() => traced ? availableEdges.filter(e => traced.links.has(e.id)) :
     edgeFilter === 'all' ? availableEdges :
     availableEdges.filter(e => e.kind === edgeFilter), [availableEdges, edgeFilter, traced]);
+  const visualEdges = useMemo(() => {
+    if (!visual || trace || historyGrid || staleById.get(visual.id) || pendingResynthId === visual.id || editing === visual.id) return [];
+    const target = items.find(it=>it.id === visual.id);
+    if (!target || target.meta?.collapsed || target.meta?.latticeSnapshot !== visual.snapshot) return [];
+    return visualSourceEdges(target,availableEdges,visual.ref);
+  },[visual,trace,historyGrid,staleById,pendingResynthId,editing,items,availableEdges]);
+  const visualCard = byId.get(visualEdges[0]?.from);
+  const origin = visualCard?.id;
+  const visualName = visualCard?.type === 'file' ? visualCard.fileName :
+    visualCard?.type === 'knowledge' ? '知识卡' : visualCard?.meta?.latticeSnapshot ? '分析卡' : '便签';
+  React.useLayoutEffect(() => {
+    if (visual && (!visual.button.isConnected || !origin)) setVisual(undefined);
+  });
+  // Temporarily reveal only the verified source without changing the saved filter or selection.
+  const displayEdges = origin ? [...visibleEdges, ...visualEdges.filter(e=>!visibleEdges.includes(e))] : visibleEdges;
   const previousEdges = useRef(board.edges);
   React.useLayoutEffect(() => {
     const before = previousEdges.current;
@@ -1981,6 +2002,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         }}
         data-testid="board-canvas"
       >
+        {visual && visualCard && <div role="status" className="pb-visual-hint" data-testid="visual-source-hint">
+          <b>{visual.ref} · {visual.kind}来源</b>
+          <span>{visualName} · {visual.quote}</span>
+        </div>}
         {textPeek && byId.has(textPeek.id) && <button type="button" className="btn btn-sm pb-text-return"
           autoFocus title="返回原视图（Esc）" onMouseDown={e=>e.stopPropagation()} onClick={returnFromText}>返回原视图</button>}
         {clue && clueJob.status === 'running' && <div className="clue-worker-status" role="status" onMouseDown={(e) => e.stopPropagation()}>
@@ -2121,23 +2146,24 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               <marker id="pb-arrow-synthesis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style={{ fill: 'var(--edge-synthesis)' }} /></marker>
               {clue && <ClueDefs />}
             </defs>
-            {visibleEdges.map((e) => {
+            {displayEdges.map((e) => {
               const a = byId.get(e.from);
               const b = byId.get(e.to);
               if (!a || !b) return null;
               const kind: EdgeKind = e.kind ?? 'normal';
               const on = e.id === selEdge;
+              const highlighted = visualEdges.includes(e);
               const direction = traced?.links.get(e.id);
-              const label = direction ? direction.invalid ? '复核' : direction.support && direction.counter ? '正反'
+              const label = highlighted ? visual!.ref + ' · ' + visual!.kind : direction ? direction.invalid ? '复核' : direction.support && direction.counter ? '正反'
                 : direction.support ? '支持' : direction.counter ? '反向' : '未引' : e.label === '依据' && kind === 'synthesis' && b.meta?.latticeSnapshot &&
                 e.meta?.cardId === b.id && e.meta.groupId === b.id ? '来源' : e.label;
-              const dimmed = !!focusActiveIds && !(focusActiveIds.has(e.from) && focusActiveIds.has(e.to)) && (!!traced || !on);
+              const dimmed = !highlighted && !!focusActiveIds && !(focusActiveIds.has(e.from) && focusActiveIds.has(e.to)) && (!!traced || !on);
               const showInlineAnalyze = kind === 'relation' && !e.meta?.cardId && a.type !== 'frame' && b.type !== 'frame' &&
                 (!clue || !!clueConfig?.available && !e.meta?.quotes?.length);
               if (clue) return <ClueEdge key={e.id} edge={label === e.label ? e : { ...e, label }} from={a} to={b} selected={on} dimmed={dimmed} analyze={showInlineAnalyze} />;
               const p1 = edgePoint(a, center(b));
               const p2 = edgePoint(b, center(a));
-              const mk = on
+              const mk = on || highlighted
                 ? 'url(#pb-arrow-sel)'
                 : kind === 'relation'
                   ? 'url(#pb-arrow-relation)'
@@ -2154,6 +2180,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
                   data-testid="board-edge"
                   data-edge-kind={kind}
                   data-direction={direction?.label}
+                  data-visual-source={highlighted ? visual?.ref : undefined}
+                  style={highlighted && !visibleEdges.includes(e) ? {pointerEvents:'none'} : undefined}
                   onMouseDown={(ev) => { ev.stopPropagation(); setSelEdge(e.id); setSel(new Set()); }}
                   onDoubleClick={readOnly ? undefined : async () => { const l = await promptDialog('连线上的文字', '例如：依据、改版、发给客户', e.label); if (l !== null) commit({ ...boardRef.current, edges: boardRef.current.edges.map((x) => (x.id === e.id ? { ...x, label: l } : x)) }); }}
                 >
@@ -2262,8 +2290,14 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               single={!readOnly && single?.id === it.id}
               editing={!readOnly && editing === it.id}
               textLocated={textPeek?.id === it.id}
-              dimmed={textPeek?.id !== it.id && isItemDimmed(it)}
-              traceBadge={traced?.badges.get(it.id)}
+              dimmed={origin !== it.id && !(origin && visual?.id === it.id) && textPeek?.id !== it.id && isItemDimmed(it)}
+              visualOrigin={origin === it.id}
+              onVisual={(button,ref,kind,quote) => {
+                const snapshot = it.meta?.latticeSnapshot;
+                if (ref && snapshot && !trace) setVisual({id:it.id,ref,snapshot,button,kind,quote});
+                else setVisual(prev => prev?.button === button ? undefined : prev);
+              }}
+              traceBadge={origin === it.id && visual ? visual.ref + ' · ' + visual.kind + '来源' : traced?.badges.get(it.id)}
               traceModel={traced?.target === it.id ? traced.model : undefined}
               onTrace={model => {
                 const snapshot = it.meta?.latticeSnapshot;
@@ -2577,7 +2611,7 @@ function CardSummary({ text, lead }: { text: string; lead: boolean }) {
 function BoardItemView({
   it, file, fstate, textInfo, textLocated, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
   clue, clueNumberValue, clueOptionNumber, clueArchived, clueClosed, frozen, premiseWarning, clueEvidence, onOpenSource, onClueInspect,
-  onToggleTask, onHistory, traceBadge, traceModel, onTrace, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
+  onToggleTask, onHistory, onVisual, visualOrigin, traceBadge, traceModel, onTrace, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
   it: BoardItem; file?: FileRow; fstate?: string; textInfo?: FileTextInfo; textLocated:boolean; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
@@ -2585,6 +2619,7 @@ function BoardItemView({
   premiseWarning: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
+  visualOrigin:boolean; onVisual:(button:HTMLButtonElement,ref:string|undefined,kind:string,quote:string)=>void;
   traceBadge?: string; traceModel?: string; onTrace: (model: string) => void;
   onToggleTask: () => void; onHistory: (metric?: string, date?: string) => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
   onMenu: (e: React.MouseEvent) => void;
@@ -2626,6 +2661,17 @@ function BoardItemView({
   const group = insight?.views.includes(view) ? view : insight?.views[0];
   const points = insight?.charts.find(([name]) => name === group)?.[1];
   const timeline = group === '引文时间轴';
+  const previewSource = (ref:string,quote:string) => {
+    const kind = timeline ? '日期' : '数值';
+    return {
+      onMouseEnter:(e:React.MouseEvent<HTMLButtonElement>) => onVisual(e.currentTarget,ref,kind,quote),
+      onMouseLeave:(e:React.MouseEvent<HTMLButtonElement>) => {
+        if (!e.currentTarget.matches(':focus-visible')) onVisual(e.currentTarget,undefined,kind,quote);
+      },
+      onFocus:(e:React.FocusEvent<HTMLButtonElement>) => onVisual(e.currentTarget,ref,kind,quote),
+      onBlur:(e:React.FocusEvent<HTMLButtonElement>) => onVisual(e.currentTarget,undefined,kind,quote),
+    };
+  };
   const showVisual = !!group && !stale && !pendingResynth;
   const count = points?.length ?? insight?.events.length ?? 0;
   const limit = showAll ? count : 4;
@@ -2764,14 +2810,14 @@ function BoardItemView({
                       {timeline && insight.events.slice(from + 4).some(e => !e.year) && ' · 展开可看年份未明的记录'}
                     </small>}
                     {points ? points.slice(0, limit).map((point, i) => (
-                      <button type="button" key={i} onMouseDown={stop} onDoubleClick={stop}
+                      <button type="button" key={group + ':' + i} {...previewSource(point.ref,point.quote)} onMouseDown={stop} onDoubleClick={stop}
                         title={'查看原文数值 · ' + point.quote}
                         onClick={e => { e.stopPropagation(); onHistory(point.ref + ':' + point.location.start); }}>
                         <span>{point.ref}</span><span>{point.quote}</span>
                         <span aria-hidden="true"><i style={{ width: (max ? point.value / max * 100 : 0) + '%' }} /></span>
                       </button>
                     )) : insight.events.slice(from, from + limit).map(event => (
-                      <button type="button" data-undated={!event.year} key={event.ref + ':' + event.start} onMouseDown={stop} onDoubleClick={stop}
+                      <button type="button" {...previewSource(event.ref,event.clause || event.date)} data-undated={!event.year} key={event.ref + ':' + event.start} onMouseDown={stop} onDoubleClick={stop}
                         title={event.context} onClick={e => {
                           e.stopPropagation();
                           onHistory(undefined, event.ref + ':' + event.start);
@@ -2950,6 +2996,7 @@ function BoardItemView({
       style={style}
       data-item={it.id}
       data-text-located={textLocated || undefined}
+      data-visual-origin={visualOrigin || undefined}
       data-clue-role={clue ? it.meta?.role : undefined}
       data-clue-fact={clue && it.meta?.clueFact ? true : undefined}
       data-clue-tape={clue && it.type === 'note' && !derivedKind ? clueTape(it.id) : undefined}

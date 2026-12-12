@@ -1120,6 +1120,35 @@ try {
       return el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= pane.getBoundingClientRect().bottom + 1;
     }));
   }
+  const highlight = page.locator('[data-visual-source]');
+  const origin = page.locator('[data-visual-origin]');
+  const cardPositions = () => page.locator('.pb-item').evaluateAll(els=>els.map(el=>[el.dataset.item,el.style.top,el.style.left]));
+  const fixedPositions = await cardPositions();
+  await miniBars.first().hover();
+  await highlight.waitFor();
+  assert.equal(await highlight.getAttribute('data-visual-source'),'S1');
+  assert.equal(await origin.getAttribute('data-item'),'n0');
+  assert.match(await origin.getByTestId('trace-source').innerText(),/S1 · 数值来源/);
+  assert.equal(await highlight.locator('.pb-edge-line').evaluate(el=>getComputedStyle(el).strokeWidth),'4px');
+  assert.match(await page.getByTestId('visual-source-hint').innerText(),/便签 · 甲报价120元/);
+  if (process.env.VISUAL_CAPTURE) await page.screenshot({path:process.env.VISUAL_CAPTURE});
+  await page.mouse.move(1,1);
+  await highlight.waitFor({state:'detached'});
+  await filterRelations.click();
+  assert.equal(await sourceLines.count(),0);
+  await miniBars.nth(2).focus();
+  await highlight.waitFor();
+  assert.equal(await highlight.getAttribute('data-visual-source'),'S2');
+  assert.equal(await origin.getAttribute('data-item'),'n1');
+  assert.match(await page.getByTestId('visual-source-hint').innerText(),/便签 · 丙报价90元/);
+  assert.equal(await sourceLines.count(),1);
+  await page.keyboard.press('Escape');
+  assert.equal(await highlight.count(),0);
+  assert.equal(await page.getByTestId('visual-source-hint').count(),0);
+  assert.equal(await sourceLines.count(),0);
+  assert.equal(await filterRelations.getAttribute('aria-pressed'),'true');
+  assert.deepEqual(await cardPositions(),fixedPositions);
+  await filterAll.click();
   await groupMenu.press('2');
   assert.equal(await groupMenu.inputValue(), '库存 · 件');
   assert.match(await metricCard.locator('.pb-insight-row').first().innerText(), /甲库存80件/);
@@ -1187,6 +1216,9 @@ try {
     assert.equal(await page.getByTestId('board-edge').count(), remaining);
   }
   assert.equal(await filterAll.count(), 0);
+  await miniBars.first().focus();
+  assert.equal(await highlight.count(),0);
+  assert.equal(await origin.count(),0);
   await page.getByTestId('board-undo').click();
   assert.equal(await filterAll.getAttribute('aria-pressed'), 'true');
   const beforeUpdate = core.getBoard(db, id);
@@ -1239,6 +1271,10 @@ try {
   assert.doesNotMatch(await datesCard.innerText(), /2月3日/);
   assert(await datesCard.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   if (process.env.DATES_CAPTURE) await metricCard.screenshot({ path:process.env.DATES_CAPTURE });
+  await datesCard.getByRole('button').nth(2).focus();
+  await highlight.waitFor();
+  assert.match(await highlight.textContent(),/S1 · 日期/);
+  assert.equal(await origin.getAttribute('data-item'),'n0');
   await datesCard.getByRole('button').nth(2).press('Enter');
   const dateTarget = page.locator('.lg-event button:focus');
   await dateTarget.waitFor();

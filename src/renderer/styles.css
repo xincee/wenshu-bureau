@@ -1410,4 +1410,12 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-text-review .pb-text-retry {margin:6px 0 2px}
 .pb-text-filter {display:flex; gap:7px; align-items:center; margin:10px 0; cursor:pointer}
 .pb-text-return {position:absolute; z-index:16; bottom:12px; left:12px; box-shadow:0 2px 8px var(--shadow-float)}
-.pb-item[data-text-located] {outline:3px solid var(--primary); outline-offset:5px; border-radius:8px}
+.pb-visual-hint {position:absolute;z-index:16;left:12px;bottom:12px;display:flex;align-items:center;gap:10px;
+  max-width:min(420px,calc(100% - 24px));border:1px solid var(--primary);border-radius:8px;background:var(--panel);
+  color:var(--text);font-size:13px;padding:8px 12px;box-shadow:0 2px 8px var(--shadow-float);pointer-events:none}
+.pb-visual-hint b {flex:none;color:var(--primary)}
+.pb-visual-hint span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pb-visual-hint:has(+ .pb-text-return) {bottom:56px}
+.pb-edge.kind-synthesis[data-visual-source] .pb-edge-line {stroke:var(--primary);stroke-width:4}
+.pb-edge.kind-synthesis[data-visual-source] .pb-edge-label {background:var(--primary-fill);color:var(--on-primary);font-weight:600}
+.pb-item[data-visual-origin], .pb-item[data-text-located] {outline:3px solid var(--primary); outline-offset:5px; border-radius:8px}

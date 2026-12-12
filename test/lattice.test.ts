@@ -522,7 +522,7 @@ it('distinguishes source membership from citation direction and rejects mismatch
 });
 
 it('traces a single finding through existing verified edges without counting duplicate links', async () => {
-  const { findingLinks } = await import('../src/core/lattice');
+  const { findingLinks,visualSourceEdges } = await import('../src/core/lattice');
   const { store, id, run } = await setup();
   const { report } = await runLattice(store, null, id, run, cfg, reply);
   const r = report!;
@@ -537,6 +537,11 @@ it('traces a single finding through existing verified edges without counting dup
   const target = next.items.at(-1)!;
   const edge = next.edges.at(-1)!;
   const edges = [...next.edges, { ...edge, id:'copy' }, { ...edge, id:'wrong', from:'c2' }];
+  expect(visualSourceEdges(target,edges,quote.ref).map(e=>e.id)).toEqual([edge.id,'copy']);
+  expect(visualSourceEdges(target,[],quote.ref)).toEqual([]);
+  expect(visualSourceEdges(target,edges,'unknown')).toEqual([]);
+  expect(visualSourceEdges(target,[{...edge,meta:{...edge.meta,status:'rejected'}}],quote.ref)).toEqual([]);
+  expect(visualSourceEdges({...target,id:'wrong'},edges,quote.ref)).toEqual([]);
   const trace = findingLinks(target, edges, first.model)!;
   expect(trace).toMatchObject({ support:1, counter:1, unused:0 });
   expect(trace.links.get(edge.id)?.label).toBe('正反均有');
@@ -650,4 +655,16 @@ it('rechecks consent and exact evidence before synthesis, sends no full document
     revokeLattice(store,id);
     return send();
   })).rejects.toThrow(/授权发生变化/);
+});
+
+it('identifies identical chart values by report reference and card, never by text', async () => {
+  const { visualSourceEdges } = await import('../src/core/lattice');
+  const {store,id,run} = await setup();
+  const {report} = await runLattice(store,null,id,run,cfg,reply);
+  const sources = ['a','b'].map((card,i)=>({...report!.sources[0],card,id:'S'+(i+1),text:'报价80元'}));
+  const board = getBoard(store,id);
+  const result = addReport({...board,edges:[]},{...report!,sources},()=>crypto.randomUUID());
+  const target = result.items.at(-1)!;
+  expect(visualSourceEdges(target,result.edges,'S2').map(edge=>edge.from)).toEqual(['b']);
+  expect(visualSourceEdges(target,result.edges.slice(0,1),'S2')).toEqual([]);
 });

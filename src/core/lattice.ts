@@ -316,6 +316,13 @@ export function analysisLink(edge: BoardEdge, target?: BoardItem) {
   if (source) return { report, source, ...sourceUsage(report, source) };
 }
 
+// A visual point carries a report reference, never a value-based match.
+export function visualSourceEdges(target: BoardItem, edges: BoardEdge[], ref: string) {
+  const report = readSnapshot(target.meta?.latticeSnapshot ?? '');
+  if (!report || reportCardId(report) !== target.id) return [];
+  return edges.filter(edge => edge.meta?.status !== 'rejected' && linkSource(edge,target,report)?.id === ref);
+}
+
 // Temporary view of one judgment. Never create edges from citation text.
 export function findingLinks(target: BoardItem, edges: BoardEdge[], model: string) {
   const report = readSnapshot(target.meta?.latticeSnapshot ?? '');
