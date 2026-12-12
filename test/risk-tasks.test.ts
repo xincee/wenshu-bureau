@@ -74,3 +74,21 @@ it('仅展示有效来源且尚未完成的核实任务的近期最晚日期',as
   expect(deadlineNotice('2027-01-01',['2027-01-01'])?.label).toBe('今天是最晚日期');
   expect(deadlineNotice('2027-01-02',['2027-01-01'])?.days).toBe(-1);
 });
+it('人工判断绑定保存时的分析卡，事实变化后展示旧依据，删除来源后保留警告',async()=>{
+  const {board}=await apply(empty,report());
+  const item=board.items[1];
+  const source=item.meta!.taskSource!;
+  item.meta!.checkRecord={riskSource:source,outcome:'支持',claim:'核对过原预算',basis:'原始记录',recordedAt:100};
+  item.meta=sanitizeItemMeta(item.meta)!;
+  const same=await apply(board,report('16.00万元'));
+  expect(projectChecks(same.board.items,new Map())[0].warning).toBe('');
+  const update=await apply(same.board,report('18万元'));
+  const task=projectChecks(update.board.items,new Map())[0];
+  expect(task.recordWarning).toContain('已变化');
+  expect(task.previous?.rows[1].quote).toContain('16万元');
+  expect(task.evidence?.rows[1].quote).toContain('18万元');
+  expect(task.record?.basis).toBe('原始记录');
+  const missing=projectChecks(update.board.items.filter(i=>i.id!==source),new Map())[0];
+  expect(missing.previous).toBeUndefined();
+  expect(missing.recordWarning).toContain('无法核对');
+});

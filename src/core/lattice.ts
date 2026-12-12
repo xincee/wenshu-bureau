@@ -550,9 +550,18 @@ export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boo
     const original = trace?.task.text;
     const risk=item.meta?.risk;
     const evidence=risk && risks.get(source)?.find(f=>f.issue===risk.issue && f.facts===risk.facts);
+    const recordSource=risk && record?.riskSource;
+    if (recordSource && !risks.has(recordSource)) {
+      const snapshot=readSnapshot(byId.get(recordSource)?.meta?.latticeSnapshot??'');
+      risks.set(recordSource,snapshot && reportCardId(snapshot)===recordSource ? riskFacts(snapshot) : []);
+    }
+    const previous=recordSource ? risks.get(recordSource)?.find(f=>f.issue===risk?.issue) : undefined;
+    const recordWarning=risk && record && (!previous || previous.facts!==risk.facts)
+      ? previous?'人工记录后，原文中的金额或日期已变化':'人工记录的原始依据无法核对' : '';
     const warning = !parent ? '原分析卡已移除' : candidate && !trace ? '原视角快照无法匹配' : !original && !evidence ? '无法匹配原始建议' :
-      stale.get(source) ? '来源资料已变化' : '';
+      stale.get(source) ? '来源资料已变化' : recordWarning;
     return [{
+      previous, recordWarning,
       id: item.id, text: item.text, done: !!item.meta?.taskDone, perspective: trace?.task.perspectives.join('、') ?? item.meta?.perspective,
       source: parent?.id, original, warning, trace, record, originLabel, evidence, risk,
     }];

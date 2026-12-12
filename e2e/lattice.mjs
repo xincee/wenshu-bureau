@@ -804,11 +804,17 @@ try {
       }
       if(process.env.RISK_CAPTURE) await page.locator('.toast').last().waitFor({state:'hidden'});
       if(process.env.RISK_CAPTURE) await page.getByTestId('check-overview').screenshot({path:process.env.RISK_CAPTURE});
+      await page.getByTestId('check-overview').getByRole('button',{name:'记录核查'}).first().click();
+      assert.match(await page.locator('.check-editor .risk-evidence').innerText(),/甲采购预算162500.25元/);
+      await page.getByLabel('核查的说法').fill('采购金额待确认');
+      await page.getByRole('button',{name:'保存记录'}).click();
+      await page.getByTestId('check-record').waitFor();
       await dueFilter.click();
       await page.getByTestId("check-overview").getByRole("button",{name:"标记完成"}).click();
       await page.getByTestId("risk-due").waitFor({state:"detached"});
       assert.doesNotMatch(await page.getByTestId("open-checks").innerText(),/期限提醒/);
       await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+z');
       await page.keyboard.press('Control+z');
       await page.keyboard.press('Control+z');
       assert.equal(await page.getByTestId('open-checks').count(),0);

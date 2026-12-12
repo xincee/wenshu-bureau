@@ -106,6 +106,8 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
             </div>
             {t.record && <section className="check-record" data-testid="check-record">
               <small>人工核查 · {t.record.outcome} · {t.originLabel}　{new Date(t.record.recordedAt).toLocaleString('zh-CN')}</small>
+              {t.previous && t.record.riskSource && t.record.riskSource!==t.source &&
+                <button className="lg-link" onClick={()=>onLocate(t.record!.riskSource!)}>定位记录时的分析卡</button>}
               <strong>{t.record.claim}</strong>
               <p>{t.record.basis || '未填写依据'}</p>
             </section>}
@@ -173,7 +175,7 @@ function RecordEditor({ task, onSave, onClose }: {
   const save = async () => {
     const other = [...drafts.keys()].some(key => key !== origin);
     if (other && !await confirmDialog('只保存当前说法？', '其他说法的未保存修改将丢失。', '只保存当前说法', true)) return;
-    onSave({ ...(origin ? { origin } : {}), outcome, claim: claim.trim(), basis: basis.trim(), recordedAt: Date.now() });
+    onSave({ ...(task.evidence && task.source && {riskSource:task.source}), ...(origin ? { origin } : {}), outcome, claim: claim.trim(), basis: basis.trim(), recordedAt: Date.now() });
   };
   const cancel = async () => {
     if (!drafts.size || await confirmDialog('放弃修改？', '尚未保存的核查记录将丢失。', '放弃修改', true)) onClose();
@@ -183,11 +185,19 @@ function RecordEditor({ task, onSave, onClose }: {
       if (await confirmDialog('清除核查记录？', '保留任务进度和原始分析。', '清除记录', true)) onSave();
     }}>清除记录</button>}
     <button className="btn" onClick={cancel}>取消</button>
-    <button className="btn btn-primary" disabled={!claim.trim() || (origin === saved && !drafts.has(origin))} onClick={save}>保存记录</button>
+    <button className="btn btn-primary" disabled={!claim.trim() || (origin === saved && !drafts.has(origin) && !(task.recordWarning && task.warning===task.recordWarning && task.evidence))} onClick={save}>{task.recordWarning && task.warning===task.recordWarning?'按当前依据重新确认':'保存记录'}</button>
   </>}>
     <section className="check-editor">
       <strong>{task.text}</strong>
       {task.warning && <p role="alert">{task.warning}，请先核对最新资料。</p>}
+      {task.evidence && <section className="risk-evidence">
+        <strong>{task.evidence.title} · 当前分析</strong>
+        {task.evidence.rows.map(row=><blockquote key={row.ref}>{row.ref} · {row.quote}</blockquote>)}
+        {task.previous && task.recordWarning && <details>
+          <summary>对照上次记录的依据</summary>
+          {task.previous.rows.map(row=><blockquote key={row.ref}>{row.ref} · {row.quote}</blockquote>)}
+        </details>}
+      </section>}
       {trace && <fieldset><legend>说法来源</legend>
         <label><input type="radio" name="origin" checked={!origin} onChange={() => select('')} />手动填写</label>
         {trace.task.findings.map((row, i) => usableJudgment(row.judgment) && row.judgment.length <= 400 &&
