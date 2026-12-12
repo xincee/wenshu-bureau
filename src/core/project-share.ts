@@ -1,7 +1,8 @@
+import {auditFinding} from './finding-audit';
 import {knowledgeWarnings} from './lattice-service';
 import { createHash } from 'node:crypto';
 import { Document, HeadingLevel, ImageRun, Packer, Paragraph, TextRun } from 'docx';
-import { protect,readSnapshot } from './lattice';
+import { protect,readSnapshot,checkTasks,findingFollowup } from './lattice';
 import { isDerivedCardStale,getBoard, getProject, getNote, noteFiles } from './projects';
 import type { Store } from './store';
 
@@ -15,6 +16,8 @@ export interface SharePart {
   link?: string;
 }
 export interface SharePreview {
+  // Local guidance only. Never attach review notes to the document or diagram.
+  reviewNotes?:Record<number,string>;
   hash: string;
   title: string;
   parts: SharePart[];
@@ -87,6 +90,7 @@ export function projectShare(store: Store, id:number,acceptedOnly=false,
     return part.id;
   };
   if (acceptedOnly) {
+    const reviewNotes:Record<number,string>={};
     const kbWarnings=knowledgeWarnings(store,items);
     const revisions=content?.textRevisions(files.filter(f=>f.textStatus==='ok').map(f=>f.id));
     for (const item of items) {
@@ -95,14 +99,24 @@ export function projectShare(store: Store, id:number,acceptedOnly=false,
       const report=readSnapshot(item.meta?.latticeSnapshot??'');
       if (!report || report.sources.some(s=>s.fileVersion &&
         (!s.fileVersion.revision || revisions?.get(s.fileVersion.id)!==s.fileVersion.revision))) continue;
+      const tasks=checkTasks(board,item.id,report);
       for (const entry of [...review.entries].sort((a,b)=>a.index-b.index)) {
         const row=report.rows[entry.index];
         if (!row || entry.action==='驳回') continue;
         const value=entry.action==='修改'?entry.text:row.judgment;
-        if(value.trim()) add('已采纳判断 '+(parts.length+1)+(entry.action==='修改'?' · 人工修订':''),value);
+        if(!value.trim()) continue;
+        const partId=add('已采纳判断 '+(parts.length+1)+(entry.action==='修改'?' · 人工修订':''),value);
+        const task=tasks.find(t=>t.findings.includes(row));
+        const followup=findingFollowup(task,row,value,false);
+        const warnings=auditFinding(row,report.sources,value);
+        const notes=[followup.label];
+        if(followup.basis!==undefined && !followup.basis.trim()) notes.push('未填写核查依据');
+        if(warnings.some(w=>w.startsWith('数值未核实'))) notes.push('有数值未在支持引文中找到');
+        if(warnings.some(w=>!w.startsWith('数值未核实'))) notes.push('引文或资料范围需复核');
+        reviewNotes[partId]=notes.join(' · ');
       }
     }
-    return {title:'已采纳判断',hash:createHash('sha256').update(JSON.stringify([hash,parts])).digest('hex'),parts};
+    return {title:'已采纳判断',reviewNotes,hash:createHash('sha256').update(JSON.stringify([hash,parts])).digest('hex'),parts};
   }
   if (project.description?.trim()) add('项目说明', project.description);
   if (note.trim()) add('项目笔记', note);

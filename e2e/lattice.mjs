@@ -1142,7 +1142,9 @@ try {
   const review104=page.getByTestId('finding-review');
   await review104.locator('summary').click({timeout:4000});
   const first104=review104.getByTestId('finding-entry').first();
+  assert.match(await first104.getByTestId('finding-followup').innerText(),/2 个视角共用/);
   await first104.getByText('修改判断').click();
+  assert(await first104.getByText('创建这项核查').isDisabled());
   await first104.locator('textarea').fill('人工核实后再决定');
   await first104.getByText('确认修改').click();
   assert.match(await first104.innerText(),/人工修订 · 人工核实后再决定/);
@@ -1190,6 +1192,15 @@ try {
   await tasks.waitFor();
   assert.equal(await tasks.getByRole('checkbox').count(), 2);
   assert.match(await tasks.innerText(), /前置条件、竞争性假设/);
+  await review104.locator('summary').click();
+  await first104.getByText('创建这项核查').click({timeout:4000});
+  await first104.getByText('定位任务').waitFor({timeout:4000});
+  assert.equal(await review104.getByText('定位任务',{exact:true}).count(),2);
+  assert.match(await first104.innerText(),/尚无核查记录/);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('board-undo').click();
+  await waitCount(4);
+  await page.getByTestId('lattice-history').click();
   for (const checkbox of await tasks.getByRole('checkbox').all()) await checkbox.check();
   if (process.env.CHECK_CAPTURE) await tasks.screenshot({ path: process.env.CHECK_CAPTURE });
   await page.getByTestId('create-checks').click();

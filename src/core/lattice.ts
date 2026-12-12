@@ -482,12 +482,17 @@ export interface CheckTask {
   perspectives: string[];
   findings: Finding[];
   status: '待创建' | '待核查' | '已完成';
+  currentText?:string;
+  record?:import('./projects').CheckRecord;
+  snapshotDigest?:string;
 }
 
 export function checkTasks(board: Snap, source: string, report: Report): CheckTask[] {
   const existing = new Map(board.items.map((it) => [it.id, it]));
   const tasks = new Map<string, CheckTask>();
-  const reviews=existing.get(source)?.meta?.findingReviews?.entries;
+  const owner=existing.get(source)?.meta;
+  const reviews=owner?.findingReviews?.entries;
+  const snapshotDigest=owner?.latticeSnapshot && sha256Hex(owner.latticeSnapshot);
   for (const [index,row] of report.rows.entries()) {
     const text = row.check.trim();
     const key = text.normalize('NFKC').replace(/\s+/gu, ' ').replace(/[。.!！]+$/u, '').trim();
@@ -499,6 +504,7 @@ export function checkTasks(board: Snap, source: string, report: Report): CheckTa
     if (!saved && review?.action==='驳回') continue;
     const task: CheckTask = tasks.get(id) ?? {
       id, text, perspectives: [], findings: [],
+      ...(saved?.meta?.taskSource===source && {currentText:saved.text,record:saved.meta.checkRecord,snapshotDigest}),
       status: !saved ? '待创建' : saved.meta?.taskDone ? '已完成' : '待核查',
     };
     const name = report.models.find((m) => m.id === row.model)?.name ?? row.model;
@@ -508,6 +514,23 @@ export function checkTasks(board: Snap, source: string, report: Report): CheckTa
     tasks.set(id, task);
   }
   return [...tasks.values()];
+}
+
+function checkOrigin(digest:string,id:string,model:string,index:number) {
+  return sha256Hex(JSON.stringify([digest,id,model,index]));
+}
+
+// A shared task can have one recorded outcome for just one of its original claims.
+export function findingFollowup(task:CheckTask|undefined,row:Finding,claim:string,stale:boolean) {
+  const record=task?.record;
+  if(stale) return {label:'来源变化，需复核'};
+  if(!task || !record) return {label:'尚无核查记录'};
+  const index=task.findings.indexOf(row);
+  if(index<0 || !task.snapshotDigest || !record.origin ||
+     record.origin!==checkOrigin(task.snapshotDigest,task.id,row.model,index))
+    return {label:'任务有其他说法的记录'};
+  if(record.claim.trim()!==claim.trim()) return {label:'说法已变化，需重新核查'};
+  return {label:'人工核查 · '+record.outcome,basis:record.basis};
 }
 
 export function addCheckTasks(board: Snap, source: string, selected: string[], newId: () => string): Snap {
@@ -550,7 +573,7 @@ export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boo
         if (items.some(i=>i.meta?.taskSource===source && i.meta.risk)) risks.set(source,riskFacts(report));
         const digest = sha256Hex(snapshot);
         for (const task of checkTasks({ items: [], edges: [] }, source, report)) {
-          const origins = task.findings.map((row, i) => sha256Hex(JSON.stringify([digest, task.id, row.model, i])));
+          const origins = task.findings.map((row, i) => checkOrigin(digest,task.id,row.model,i));
           matches.set(task.id, { task, report, origins });
         }
       }

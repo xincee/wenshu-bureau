@@ -714,12 +714,14 @@ it('仅分享已采纳判断时隔离被驳回的内容、原稿和关系图，�
   saveBoard(store,id,board);
   const preview=projectShare(store,id,true);
   expect(preview.parts.map(p=>p.text)).toEqual(['核查延期,金额[金额]']);
+  expect(preview.reviewNotes?.[0]).toMatch(/尚无核查记录.*数值未在支持引文/);
+  expect(JSON.stringify(preview)).not.toContain('1200元');
   expect(preview.hash).not.toBe(projectShare(store,id).hash);
   const data=await shareDocx(preview,{hash:preview.hash,include:[0],confirmed:[0],acceptedOnly:true});
   const {unzipSync}=await import('fflate');
   const xml=Buffer.from(unzipSync(data)['word/document.xml']).toString();
   expect(xml).toContain('核查延期');
-  expect(xml).not.toMatch(/1200元|PRIVATE_REASON|时间风险|已经开售|无关便签/);
+  expect(xml).not.toMatch(/1200元|PRIVATE_REASON|时间风险|已经开售|无关便签|尚无核查记录|数值未在支持引文/);
   store.run("UPDATE project_items SET text='修订' WHERE id='c28'");
   expect(projectShare(store,id,true).parts).toEqual([]);
 });
@@ -741,4 +743,28 @@ it('审核与核查任务联动，驳回不删除已有任务和共享建议',as
   expect(checkTasks(base,parent.id,report!)).toHaveLength(0);
   expect(checkTasks(saved,parent.id,report!)[0].status).toBe('待核查');
   expect(projectChecks(saved.items,new Map())[0].trace).toBeDefined();
+});
+
+it('共用任务的完成状态与人工结论分开，依据只属于核对过的原句',async()=>{
+  const {findingFollowup}=await import('../src/core/lattice');
+  const {store,id,run}=await setup();
+  const {report}=await runLattice(store,null,id,run,cfg,reply);
+  const [a,b]=report!.rows;
+  a.check=b.check='核实检测报告';
+  const base=addReport(getBoard(store,id),report!,()=> 'proof114');
+  const source=base.items.at(-1)!.id;
+  const task=checkTasks(base,source,report!)[0];
+  const next=addCheckTasks(base,source,[task.id],()=> 'edge114');
+  const card=next.items.at(-1)!;
+  card.meta!.taskDone=true;
+  card.text='已联系检测机构';
+  const read=()=>checkTasks(next,source,report!)[0];
+  expect(read().currentText).toBe(card.text);
+  expect(findingFollowup(read(),a,a.judgment,false).label).toBe('尚无核查记录');
+  const origin=projectChecks(next.items,new Map())[0].trace!.origins[0];
+  card.meta!.checkRecord={origin,claim:a.judgment,basis:'签收回执',outcome:'反驳',recordedAt:1};
+  expect(findingFollowup(read(),a,a.judgment,false)).toEqual({label:'人工核查 · 反驳',basis:'签收回执'});
+  expect(findingFollowup(read(),b,b.judgment,false).basis).toBeUndefined();
+  expect(findingFollowup(read(),a,'修订金额',false).label).toContain('重新核查');
+  expect(findingFollowup(read(),a,a.judgment,true).basis).toBeUndefined();
 });

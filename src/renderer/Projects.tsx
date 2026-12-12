@@ -2652,9 +2652,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           }
         }}
         tasks={checkTasks(board, historyGrid.source, historyGrid.report)}
-        onCreateTasks={readOnly || archived ? undefined : (ids) => {
+        onCreateTasks={readOnly || archived ? undefined : (ids,keepOpen) => {
           const next = addCheckTasks(boardRef.current, historyGrid.source, ids, () => newId('ge'));
           commit(next);
+          if(keepOpen) return;
           const created = boardRef.current.items.filter((item) => ids.includes(item.id));
           setHistoryGrid(null);
           setQuoteTrigger(undefined);

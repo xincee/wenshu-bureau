@@ -1,13 +1,16 @@
 import {auditFinding} from '../core/finding-audit';
 import React,{useState} from 'react';
 import type {FindingReview} from '../core/projects';
-import type {Report} from '../core/lattice';
+import {findingFollowup,type CheckTask,type Report} from '../core/lattice';
 
 export type ReviewProps={
   entries:FindingReview[];
   save?:(index:number,entry?:FindingReview)=>void;
 };
-export function FindingReviewPanel({report,entries,save,stale,jump}:ReviewProps & {
+export function FindingReviewPanel({report,entries,save,stale,jump,tasks,onCreate,onLocate}:ReviewProps & {
+  tasks?:CheckTask[];
+  onCreate?:(id:string)=>void;
+  onLocate:(id:string)=>void;
   report:Report;stale:boolean;jump:(ref:string,quote:string,trigger:HTMLButtonElement)=>void
 }) {
   const [draft,setDraft]=useState<FindingReview>();
@@ -21,16 +24,32 @@ export function FindingReviewPanel({report,entries,save,stale,jump}:ReviewProps 
       const entry=entries.find(e=>e.index===index);
       if (only && (!entry || entry.action==='驳回')) return null;
       const editing=draft?.index===index;
-      const warnings=auditFinding(row,report.sources,entry?.action==='修改'?entry.text:row.judgment);
+      const claim=entry?.action==='修改'?entry.text:row.judgment;
+      const warnings=auditFinding(row,report.sources,claim);
+      const task=tasks?.find(t=>t.findings.includes(row));
+      const followup=findingFollowup(task,row,claim,stale);
       return <section key={index} className="lg-plan" data-testid="finding-entry">
         <b>{index+1} · {report.models.find(m=>m.id===row.model)?.name} · {entry?.action??'待审核'}</b>
         {entry?.action==='修改' && <p>人工修订 · {entry.text}</p>}
         <p>AI 原稿 · {row.judgment}</p>
         {entry?.action==='驳回' && entry.text && <p>驳回原因 · {entry.text}</p>}
         {!!warnings.length && <p className="lg-warning">{warnings.join('；')}</p>}
-        <small>{row.evidence}</small>
+        <div className="lg-finding-state">
+          <span>引文 · {row.evidence}</span>
+          <span>{followup.label}</span>
+          {task && <span>任务 · {task.status}</span>}
+        </div>
+        {followup.basis && <p>核查依据 · {followup.basis}</p>}
+        {row.counter && <p>其他解释 · {row.counter}</p>}
         {[...row.citations,...(row.counterCitations??[])].map((c,i)=><button key={i} className="lg-link" type="button"
           onClick={e=>jump(c.ref,c.quote,e.currentTarget)}>{i<row.citations.length?'依据':'反证'} {c.ref}</button>)}
+        {task && <div className="lg-followup" data-testid="finding-followup">
+          <b>{task.currentText||task.text}</b>
+          {task.findings.length>1 && <small> · {task.findings.length} 个视角共用</small>}
+          {task.status==='待创建'
+            ? onCreate && !stale && <button type="button" disabled={!!draft} onClick={()=>onCreate(task.id)}>创建这项核查</button>
+            : <button type="button" disabled={!!draft} onClick={()=>onLocate(task.id)}>定位任务</button>}
+        </div>}
         {save && !stale && (editing?<div>
           <label>{draft.action==='修改'?'修改后的判断':'驳回原因（选填）'}
             <textarea autoFocus maxLength={2000} rows={4} style={{width:'100%',boxSizing:'border-box'}} value={draft.text}

@@ -53,7 +53,7 @@ export function LatticeDialog({
   onApply: (r: Report, automatic: boolean, risks:RiskCheck[]) => void;
   tasks?: CheckTask[];
   findingReview?:ReviewProps;
-  onCreateTasks?: (ids: string[]) => void;
+  onCreateTasks?: (ids: string[],keepOpen?:boolean) => void;
 }) {
   const createdCount = tasks?.filter((t) => t.status !== '待创建').length ?? 0;
   const [chosen, setChosen] = useState<string[]>([]);
@@ -583,7 +583,8 @@ export function LatticeDialog({
               </section>
             )}
           </div>
-          {history && findingReview && <FindingReviewPanel {...findingReview} report={report} stale={history.stale} jump={jumpQuote}/>}
+          {history && findingReview && <FindingReviewPanel {...findingReview} report={report} stale={history.stale} jump={jumpQuote}
+            tasks={tasks} onLocate={onLocate} onCreate={onCreateTasks && !busy ? id=>void handle(async()=>onCreateTasks([id],true)):undefined}/>}
           {report.chunkNotice && <p className="lg-plan">{report.chunkNotice}</p>}
           <EvidencePanel report={report} jump={jump}/>
           <AnalysisMap reviews={findingReview?.entries} report={report} stale={history?.stale} jump={jump} jumpQuote={jumpQuote} />

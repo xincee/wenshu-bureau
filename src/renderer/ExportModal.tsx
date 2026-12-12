@@ -110,7 +110,8 @@ export function ExportModal({ project, onClose, snapshot }: {
           <h3>{final ? preview.title : '选择分享内容'} · {selected.length} 项</h3>
           {diagram?.pages.map((src, i) => <img key={i} className="share-diagram" src={src}
             alt={`分享关系图，第 ${i + 1} 页，共 ${diagram.pages.length} 页`} />)}
-          {!preview.parts.length && <p>项目暂无可分享的文字。</p>}
+          {acceptedOnly && !!preview.parts.length && <p className="notice">核查提示仅供本地确认，不写入分享文档。</p>}
+          {!preview.parts.length && <p>{acceptedOnly?'没有可分享的已采纳判断，请先审核并检查来源是否已变化。':'项目暂无可分享的文字。'}</p>}
           {(final ? selected : preview.parts).map(p => <article key={p.id}>
             {final ? <strong>{p.label}</strong> : <label>
               <input type="checkbox" disabled={!allowed(p)} checked={allowed(p) && chosen.has(p.id)}
@@ -118,6 +119,7 @@ export function ExportModal({ project, onClose, snapshot }: {
               {p.label}{p.sensitive && <b>　敏感内容 · 单独确认</b>}{!allowed(p) && ' · 已排除关联卡片'}
             </label>}
             <p>{p.text}</p>
+            {preview.reviewNotes?.[p.id] && <small className="warn-text">{preview.reviewNotes[p.id]}</small>}
           </article>)}
         </section>}
       </>}
