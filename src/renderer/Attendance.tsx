@@ -1,3 +1,5 @@
+import {applyVariable,previewVariable,suggestVariable,variableFields} from '../core/variable-import';
+import {money,payKinds,type VariablePay} from '../core/payroll';
 import {payrollSummary,comparePayroll,payColumns,suggestPayroll} from '../core/payroll-review';
 import {PayrollPanel} from './PayrollPanel';
 import React,{useState} from 'react';
@@ -11,7 +13,8 @@ function localDay(){
   const now=new Date();
   return new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
 }
-function ImportAttendance({project,files,data,apply,review}:{review?:ReturnType<typeof payrollSummary>;project:number;files:FileOption[];data:Month;apply:(data:Month)=>void}){
+function ImportAttendance({project,files,data,apply,review,variable}:{variable?:boolean;review?:ReturnType<typeof payrollSummary>;project:number;files:FileOption[];data:Month;apply:(data:Month)=>void}){
+  const [kind,setKind]=useState<VariablePay['kind']>('计件');
   const [yuan,setYuan]=useState(false);
   const [tables,setTables]=useState<Table[]>([]);
   const [index,setIndex]=useState(0);
@@ -21,15 +24,22 @@ function ImportAttendance({project,files,data,apply,review}:{review?:ReturnType<
   const [error,setError]=useState('');
   const [limit,setLimit]=useState(10);
   const table=tables[index];
-  const preview=React.useMemo(()=>table&&!review?previewAttendance(data,table,header,map):undefined,[data,table,header,map,review]);
+  const preview=React.useMemo(()=>table&&!review&&!variable?previewAttendance(data,table,header,map):undefined,[data,table,header,map,review,variable]);
   const checks=React.useMemo(()=>table&&review?comparePayroll(data.month,review,table,header,map,yuan):undefined,[table,review,header,map,yuan,data.month]);
+  const batch=React.useMemo(()=>table&&variable?previewVariable(data,table,header,map,yuan,kind):undefined,[data,table,variable,header,map,yuan,kind]);
+  const count=batch?.rows.filter(r=>!r.issue).length??0;
   const ready=preview?.rows.filter(r=>!r.issue).length??0;
   function select(t:Table,i:number,h=0){
-    setYuan(false);setHeader(h);setIndex(i);setMap((review?suggestPayroll:suggestColumns)(t.rows[h]));setLimit(10);
+    setYuan(false);setHeader(h);setIndex(i);setMap(variable?suggestVariable(t.rows[h],kind):(review?suggestPayroll:suggestColumns)(t.rows[h]));setLimit(10);
   }
   const options=files.filter(f=>f.fileId && /\.(xlsx|xlsm|csv|tsv)$/i.test(f.fileName));
   return <section className="att-import">
-     {review?<p>仅核对本月实发清单，使用员工代号和工资月份匹配。差额为清单金额减预计实发。不会写回工资或触发付款。</p>:<p>仅在本机读取。请用每人每天一行的表格。第一列可用工号，日期用 YYYY-MM-DD，时间用 HH:mm。隐藏的工作表和行不读取。</p>}
+    {variable?<><label>计薪类型<select value={kind} onChange={e=>{
+      const next=e.target.value as VariablePay['kind'];
+      setKind(next);setYuan(false);setLimit(10);
+      if(table)setMap(suggestVariable(table.rows[header],next));
+    }}>{payKinds.map(k=><option key={k}>{k}</option>)}</select></label>
+    <p>每次选择一种计薪类型。每行一个业务单号，按员工和月份核对。{kind!=='计件'?'比例按百分数填写，2.5 和 2.5% 均按 2.5% 计算。':''}请核对已有手填明细，避免重复计入。</p></>:review?<p>仅核对本月实发清单，使用员工代号和工资月份匹配。差额为清单金额减预计实发。不会写回工资或触发付款。</p>:<p>仅在本机读取。请用每人每天一行的表格。第一列可用工号，日期用 YYYY-MM-DD，时间用 HH:mm。隐藏的工作表和行不读取。</p>}
     {!options.length?<p>先把 Excel、CSV 或 TSV 文件放到当前看板。</p>:<label>看板表格 <select disabled={busy} defaultValue="" onChange={async e=>{
       const id=Number(e.target.value);
       setTables([]);setError('');
@@ -46,10 +56,20 @@ function ImportAttendance({project,files,data,apply,review}:{review?:ReturnType<
     {table && <><div className="att-fields">
       <label>工作表<select value={index} onChange={e=>select(tables[+e.target.value],+e.target.value)}>{tables.map((t,i)=><option key={i} value={i}>{t.name}</option>)}</select></label>
       <label>表头行<select value={header} onChange={e=>select(table,index,+e.target.value)}>{table.rows.slice(0,30).map((r,i)=><option key={i} value={i}>第 {r.line} 行</option>)}</select></label>
-      {(review?payColumns:columns).map((name,i)=><label key={name}>{name}<select value={map[i]} onChange={e=>{setYuan(false);setMap(map.map((n,j)=>i===j?+e.target.value:n));}}>
+      {(variable?variableFields(kind).map(f=>f[0]):review?payColumns:columns).map((name,i)=><label key={name}>{name}<select value={map[i]} onChange={e=>{setYuan(false);setMap(map.map((n,j)=>i===j?+e.target.value:n));}}>
         <option value={-1}>未选</option>{table.rows[header].values.map((v,j)=><option key={j} value={j} disabled={!v}>{j+1} · {v?.slice(0,22)}</option>)}
       </select></label>)}
     </div>
+    {batch && <>
+      {map[5]<0 && <label><input type="checkbox" checked={yuan} onChange={e=>setYuan(e.target.checked)}/>确认本表金额均为人民币元</label>}
+      <p role="status">{batch.warning||('可导入 '+count+' 条 · 跳过 '+(batch.rows.length-count)+' 条 · 新增'+kind+' '+batch.total+' 元')}</p>
+      <div className="att-preview">{batch.rows.slice(0,limit).map(r=><div key={r.entry.source!.line}>
+        第 {r.entry.source!.line} 行 · {r.code} · 单号 {r.entry.source!.order} · {r.entry.label} {r.issue||
+          (r.entry.base+' × '+r.entry.rate+(kind==='计件'?'':'%')+' = '+money(r.amount!)+' 元')}
+      </div>)}</div>
+      {batch.rows.length>limit && <button className="btn btn-sm" onClick={()=>setLimit(limit+50)}>查看更多</button>}
+      <button className="btn btn-sm" disabled={!count} onClick={()=>apply(applyVariable(data,batch))}>确认将 {count} 条{kind}加入草稿</button>
+    </>}
     {checks && <>
       {map[3]<0 && <label><input type="checkbox" checked={yuan} onChange={e=>setYuan(e.target.checked)}/>确认本表金额均为人民币元</label>}
       <p role="status">{checks.warning||('核对一致 '+checks.rows.filter(r=>!r.issue).length+' 条 · 待核实 '+checks.rows.filter(r=>r.issue).length+' 条')}</p>
@@ -74,7 +94,7 @@ export function Attendance({project,files,onClose}:{project:number;files:FileOpt
   const [name,setName]=useState('');
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
-  const [upload,setUpload]=useState(false);
+  const [upload,setUpload]=useState<false|'attendance'|'pay'>(false);
   const [overview,setOverview]=useState(false);
   const totals=React.useMemo(()=>overview&&draft?payrollSummary(draft,today):undefined,[overview,draft,today]);
   const [filter,setFilter]=useState(false);
@@ -145,7 +165,8 @@ export function Attendance({project,files,onClose}:{project:number;files:FileOpt
               if(update({...draft,people})){setCode(people[0]?.code??'');setFilter(false);}
             }
           }}>移出本月</button>}
-          <button className="btn" aria-expanded={upload} onClick={()=>{setOverview(false);setUpload(!upload);}}>{upload?'收起导入':'导入考勤表'}</button>
+          <button className="btn" aria-expanded={upload==='attendance'} onClick={()=>{setOverview(false);setUpload(upload==='attendance'?false:'attendance');}}>{upload==='attendance'?'收起导入':'导入考勤表'}</button>
+          <button className="btn" disabled={!draft.people.length} aria-expanded={upload==='pay'} onClick={()=>{setOverview(false);setUpload(upload==='pay'?false:'pay');}}>{upload==='pay'?'收起计薪导入':'导入计件、绩效、提成'}</button>
           <button className="btn" disabled={!draft.people.length} aria-expanded={overview} onClick={()=>{setUpload(false);setOverview(!overview);}}>{overview?'收起工资表':'全员工资表'}</button>
         </div>
         {totals && <section className="att-pay" data-testid="payroll-summary">
@@ -158,7 +179,7 @@ export function Attendance({project,files,onClose}:{project:number;files:FileOpt
           </div>)}</div>
           <details><summary>与实发清单对账</summary><ImportAttendance project={project} files={files} data={draft} review={totals} apply={()=>{}}/></details>
         </section>}
-        {upload && <ImportAttendance project={project} files={files} data={draft} apply={next=>{
+        {upload && <ImportAttendance key={upload} variable={upload==='pay'} project={project} files={files} data={draft} apply={next=>{
           if(update(next)){setCode(code||next.people[0].code);setUpload(false);setMessage('已导入草稿，核对后保存本月');}
         }}/>}
         <div className="att-summary"><b>应出勤 {rows.filter(r=>r.expected).length} 天</b>

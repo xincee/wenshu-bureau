@@ -1,7 +1,7 @@
 export const insurance=['养老保险','医疗保险','失业保险','工伤保险','生育保险','住房公积金'] as const;
 export const bases=['当月自然天数','当月应出勤天数','自定义计薪天数'] as const;
 export const payKinds=['计件','绩效','提成'] as const;
-export type VariablePay={kind:typeof payKinds[number];label:string;base:string;rate:string};
+export type VariablePay={source?:{order:string;sheet:string;line:number};kind:typeof payKinds[number];label:string;base:string;rate:string};
 export type Payroll={lines?:VariablePay[];salary:string;basis:typeof bases[number];custom:string;bonus:string;tax:string;other:string;personal:string[];company:string[]};
 export function blankPayroll():Payroll{
   return {salary:'',basis:'当月自然天数',custom:'',bonus:'',tax:'',other:'',personal:insurance.map(()=>''),company:insurance.map(()=>'')};
@@ -21,6 +21,9 @@ function scaled(value:string){
   return BigInt(a+b.padEnd(4,'0'));
 }
 function validLine(line:VariablePay){
+  const src=line?.source;
+  if(src!==undefined && (!src || typeof src.sheet!=='string'||src.sheet.length>128||
+    !Number.isInteger(src.line)||src.line<1||typeof src.order!=='string'||!src.order.trim()||src.order.length>80))return false;
   return line && payKinds.includes(line.kind) && typeof line.label==='string' && line.label.length<=60 &&
     (line.kind==='计件'?four(line.base):amount(line.base)) && four(line.rate) &&
     (line.kind!=='提成'||scaled(line.rate)<=1000000n);
@@ -32,6 +35,10 @@ export function lineAmount(line:VariablePay){
   return (scaled(line.base)*scaled(line.rate)+divisor/2n)/divisor;
 }
 export function validPayroll(p:Payroll){
+  if(Array.isArray(p?.lines)){
+    const keys=p.lines.flatMap(l=>l?.source?[JSON.stringify([l.kind,l.source.order])]:[]);
+    if(new Set(keys).size!==keys.length)return false;
+  }
   return !!p && (p.lines===undefined || (Array.isArray(p.lines)&&p.lines.length<=200&&p.lines.every(validLine))) && bases.includes(p.basis) && [p.salary,p.tax,p.bonus,p.other].every(amount) &&
     [p.personal,p.company].every(list=>Array.isArray(list)&&list.length===insurance.length&&list.every(amount)) &&
     typeof p.custom==='string' && (!p.custom||(/^\d{1,2}(?:\.\d{1,2})?$/.test(p.custom)&&cents(p.custom)>0n&&cents(p.custom)<=3100n));

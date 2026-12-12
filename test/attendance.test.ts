@@ -114,3 +114,41 @@ it('计件、绩效与分档提成混合计薪，扣假仅按底薪，单位缴�
   expect(lineAmount({kind:'提成',label:'',base:'100',rate:'101'})).toBeUndefined();
   expect(payroll({...pay,lines:[{kind:'计件',label:'',base:'',rate:'3'}]},days,'2026-03-03').net).toBeUndefined();
 });
+
+import {applyVariable,previewVariable,suggestVariable} from '../src/core/variable-import';
+it('导入提成时识别 Excel 百分号，跳过重复单号、其他月份和未登记员工，保留原工资',async()=>{
+  const wb=new ExcelJS.Workbook();
+  const sheet=wb.addWorksheet('提成清单');
+  sheet.addRow(['工号','订单号','月份','销售额','提成比例','币种']);
+  for(const [id,code,period] of [['A','001','2026-02'],['B','001','2026-02'],['B','001','2026-02'],['C','002','2026-02'],['D','001','2025-02']]){
+    const row=sheet.addRow([code,id,period,10000,0.025,'CNY']);
+    row.getCell(5).numFmt='0.0%';
+  }
+  const [table]=await readTables(new Uint8Array(await wb.xlsx.writeBuffer()),'xlsx');
+  const data=newMonth('2026-02');
+  data.people.push({code:'001',days:{},pay:{...blankPayroll(),salary:'6000'}});
+  const map=suggestVariable(table.rows[0],'提成');
+  const preview=previewVariable(data,table,0,map,false,'提成');
+  expect(preview.total).toBe('250.00');
+  expect(preview.rows.map(r=>r.issue)).toEqual(['','同人同月单号重复','同人同月单号重复','员工未登记','月份不符']);
+  const applied=applyVariable(data,preview);
+  validateMonth(applied);
+  expect(payrollSummary(applied,'2026-02-01').net).toBe('6250.00');
+  expect(applied.people[0].pay!.lines![0].source).toEqual({order:'A',sheet:'提成清单',line:2});
+  expect(previewVariable(applied,table,0,map,false,'提成').total).toBe('0.00');
+  expect(()=>applyVariable(applied,preview)).toThrow(/重新预览/);
+  expect(data.people[0].pay?.lines).toBeUndefined();
+});
+it('计件与绩效单按列名匹配，禁止跳过币种核验',()=>{
+  const data=newMonth('2026-01');
+  data.people.push({code:'A1',days:{}});
+  for(const kind of ['计件','绩效'] as const){
+    const table={name:'明细',rows:[
+      {line:1,values:['工号','工资月份','业务单号',...(kind==='计件'?['数量','单价']:['绩效基数','兑现比例'])]},
+      {line:2,values:['A1','2026年1月','X','200',kind==='计件'?'0.85':'85%']}
+    ]};
+    const map=suggestVariable(table.rows[0],kind);
+    expect(previewVariable(data,table,0,map,false,kind).rows).toHaveLength(0);
+    expect(previewVariable(data,table,0,map,true,kind).total).toBe('170.00');
+  }
+});

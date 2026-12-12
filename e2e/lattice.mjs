@@ -118,6 +118,13 @@ try {
         const f = db.getFile(args[1]);
         return {state:'ok',info:core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)};
       }
+      case 'officeSheets':
+        assert.deepEqual(args,[id,501]);
+        return [{name:'二月提成',rows:[
+          {line:1,values:['工号','工资月份','订单号','销售额','提成比例','币种']},
+          {line:2,values:['A01','2025-02','SALE-1','1000','3%','CNY']},
+          {line:3,values:['A02','2025-02','SALE-2','500','5%','CNY']}
+        ]}];
       case 'attendanceMonth': return core.attendanceMonth(db,...args);
       case 'projectTemplates': return core.projectTemplates(db,...args);
       case 'lineRules': return core.lineRules(db,...args);
@@ -325,6 +332,29 @@ try {
   await page.getByTestId('empty-note').press('Enter');
   await page.locator('.pb-item textarea').waitFor();
   assert.match(await openAnalysis.innerText(), /已选 1 张/);
+  fixture=[{...items[0],type:'file',fileId:501,fileName:'销售清单.xlsx',filePath:'/tmp/销售清单.xlsx',text:''}];
+  await page.reload();
+  const payImport=page.locator('.att-modal');
+  await page.getByTestId('attendance-open').click();
+  await payImport.getByLabel('考勤月份').fill('2025-02');
+  const loadCommission=async()=>{
+    await payImport.getByRole('button',{name:'导入计件、绩效、提成'}).click();
+    await payImport.getByLabel('计薪类型').selectOption('提成');
+    await payImport.getByLabel('看板表格').selectOption('501');
+  };
+  await loadCommission();
+  await payImport.getByText(/可导入 1 条 · 跳过 1 条 · 新增提成 30.00 元/).waitFor();
+  await payImport.getByRole('button',{name:'确认将 1 条提成加入草稿'}).click();
+  await payImport.getByTestId('payroll').locator('summary').click();
+  assert.match(await payImport.innerText(),/预计实发 8655.00 元/);
+  assert.match(await payImport.innerText(),/单号 SALE-1 · 二月提成 第 2 行/);
+  await payImport.getByRole('button',{name:'保存本月'}).click();
+  await payImport.getByText('本月考勤已保存到本机').waitFor();
+  await loadCommission();
+  await payImport.getByText(/此单已导入/).waitFor();
+  assert(await payImport.getByRole('button',{name:'确认将 0 条提成加入草稿'}).isDisabled());
+  await page.keyboard.press('Escape');
+  console.log('PASS: variable pay import preview, totals and duplicate protection');
   fixture = [...items, { ...items[0], type: 'frame', id: 'frame1', text: '分组', y: 300 }];
   await page.setViewportSize({ width: 1320, height: 860 });
   await page.reload();

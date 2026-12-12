@@ -31,6 +31,7 @@ export function PayrollPanel({data,person,today,change}:{data:Month;person:Perso
       const n=lineAmount(line);
       const [baseLabel,rateLabel]=line.kind==='计件'?['合格数量','计件单价（元）']:line.kind==='绩效'?['绩效基数（元）','兑现比例（%）']:['计提金额（元）','提成比例（%）'];
       return <section key={i} className="att-line">
+        {line.source && <p>单号 {line.source.order} · {line.source.sheet} 第 {line.source.line} 行</p>}
         <b>{line.kind} {i+1} · {n===undefined?'待填写':money(n)+' 元'}</b>
         <div className="att-fields">
           <label>项目说明<input maxLength={60} value={line.label} placeholder={line.kind==='计件'?'产品或工序':line.kind==='绩效'?'考核项目':'订单或档次'}

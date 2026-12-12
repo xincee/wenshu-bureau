@@ -30,6 +30,10 @@ export async function readTables(bytes:Uint8Array,ext:string):Promise<Table[]>{
         if(typeof v==='string') return v;
         if(v instanceof Date) return v.toISOString().slice(0,19);
         if(typeof v==='number' && Math.abs(v)<1e15){
+          if(cell.numFmt?.includes('%')){
+            const rate=Number((v*100).toFixed(4));
+            return Math.abs(rate-v*100)<1e-9?String(rate)+'%':null;
+          }
           if(/^0{2,32}$/.test(cell.numFmt) && Number.isInteger(v)) return String(v).padStart(cell.numFmt.length,'0');
           if(/(?:h+:m|m+:s)/i.test(cell.numFmt) && v>=0 && v<1){
             const mins=Math.floor(v*1440+1e-7);
