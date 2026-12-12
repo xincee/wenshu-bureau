@@ -172,7 +172,7 @@ try {
           assert.deepEqual(args[1].include,['S1','S2']);
           assert(!JSON.stringify(args).includes('客户书面确认'));
           const rows=scheduleFixture.map((m,i)=>({model:'item-'+i,judgment:m.text.split('，')[1],
-            evidence:'原文匹配',counter:'',check:'',citations:[{ref:m.id,quote:m.text.split('，')[1]}]}));
+            evidence:'原文匹配',counter:'',check:'',citations:[{ref:m.id,quote:m.text.split('，')[1].split('。')[0]}]}));
           return {report:{mode:args[1].mode,rows,sources:scheduleFixture,key:'dates',sourceHash:core.computeSourceHash(core.getBoard(db,id),['n0','n1']),
             summary:'交付计划待核对',disagreement:'',question:'',
             models:rows.map(r=>({id:r.model,name:'事实',version:1,method:'',limit:''}))}};
@@ -738,6 +738,7 @@ try {
     await priority.waitFor({timeout:4000});
     await decision.getByText('客户书面确认').waitFor({timeout:4000});
     assert.match(await decision.innerText(),ordinaryMode?/暂用 S2/:/文件已更新，请重新复核。上次选择 S2/);
+    assert.equal(await page.getByTestId('conflict-gaps').count(),ordinaryMode?0:1);
     if (!ordinaryMode) {
       await order.getByRole('button').first().filter({hasText:'对照文件已改期'}).waitFor({timeout:4000});
       assert.match(await order.getByRole('button').nth(1).innerText(),/甲采购预算\s*预算超过上限/);

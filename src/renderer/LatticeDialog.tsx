@@ -1,3 +1,4 @@
+import {conflictCoverage} from '../core/conflict-evidence';
 import {checkRisks,type RiskCheck} from '../core/risk-facts';
 import {budgetConflicts} from '../core/budget-conflicts';
 import {ConflictReview} from './ConflictReview';
@@ -240,6 +241,7 @@ export function LatticeDialog({
     [history?.stale,report,sources]);
   const budgets=useMemo(()=>budgetConflicts(report?.sources ?? sources,history?.stale),
     [history?.stale,report,sources]);
+  const gaps=useMemo(()=>report && !history?.stale ? conflictCoverage(report).filter(g=>g.missing.length) : [],[report,history?.stale]);
   const scopeLabel=history?'分析时的文件快照':report?'本次分析的文件':'当前勾选的文件';
   const discrepancies=(budgets.length>0 || conflicts.length>0) &&
     <ConflictReview projectId={projectId} conflicts={conflicts} budgets={budgets} jump={jump} label={scopeLabel}
@@ -600,6 +602,11 @@ export function LatticeDialog({
               )}
             </section>
           )}
+          {gaps.length>0 && <details className="lg-warning" data-testid="conflict-gaps">
+            <summary>{gaps.length} 项分歧缺少完整的各方引文</summary>
+            <p>当前格栅未完整引用下列来源。请逐份核实，不能据此判定哪个版本有效。</p>
+            {gaps.map((gap,i)=><div key={i}>{gap.title} · 缺少 {gap.missing.join('、')} 的完整引文</div>)}
+          </details>}
           {!history && (conflicts.length>0 || budgets.length>0) && <p className="lg-warning">
             生成分析卡时，超过上限或期限的分歧会自动建立核实任务。已有任务将更新依据，整批操作可撤销。
           </p>}
