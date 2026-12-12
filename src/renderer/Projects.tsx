@@ -3,7 +3,7 @@ import { FileLabel } from './FileLabel';
 import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
 import { reviewedSummary } from '../core/lattice-coverage';
-import {reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
+import {analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, fmtDate, fmtSize, isDerivedCardStale, thumbUrl,
@@ -272,7 +272,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [drawer, setDrawer] = useState(false);
   const [dropHot, setDropHot] = useState(false);
   const [showChecks, setShowChecks] = useState(false);
-  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report}|null>(null);
+  const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
+  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;ref?:string}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const layoutKey = 'lattice-auto-' + projectId;
   const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
@@ -1262,6 +1263,17 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     : (selNonFrame.length ? '已选 ' : '整板 ') + scopeCards.length + ' 张';
   const toggleFiles = () => { setDrawer(!drawer); setKbDrawer(false); setDiscoverOpen(false); };
   const analysisTrigger = useRef<HTMLButtonElement>(null);
+  const linkTarget = edge ? byId.get(edge.to) : undefined;
+  const usage = useMemo(() => edge ? analysisLink(edge, linkTarget) : undefined, [edge, linkTarget]);
+  const locateInput = (from: string, to: string) => {
+    const item = byId.get(from);
+    if (!item) return toast('原卡已移除，仍可查看历史片段','info');
+    setHistoryGrid(null);
+    setReturnLink({ from, to });
+    setSelEdge(null);
+    setSel(new Set([from]));
+    centerOn(item);
+  };
   const canPairAnalyze = selNonFrame.length === 2;
   const canMultiSynthesis = selNonFrame.length >= 3 || (selNonFrame.length >= 2 && selNonFrame.some((i) => !!i.meta?.derivedKind));
 
@@ -1611,6 +1623,14 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           {showEmptyTools ? biText('收起工具', 'Hide tools') : biText('展开看板工具', 'Show board tools')}
         </button>}
         {!simpleStart && <>
+        {returnLink && single?.id === returnLink.from && byId.has(returnLink.to) &&
+          <button className="btn btn-sm" data-testid="return-analysis" onClick={() => {
+            const target = byId.get(returnLink.to)!;
+            setReturnLink(undefined);
+            setSelEdge(null);
+            setSel(new Set([target.id]));
+            centerOn(target);
+          }}>返回分析卡</button>}
         {taskItems.length > 0 && (
           <button className="btn btn-sm" data-testid="open-checks" onClick={() => setShowChecks(true)}>
             核查总览 · 完成 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}{(archived || readOnly) && ' · 只读'}
@@ -1829,11 +1849,18 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             )}
             {edge && (
               <>
-                <b>{edge.kind === 'relation'
+                {usage ? <>
+                  <b data-testid="source-usage">{usage.source.id} · {staleById.get(edge.to) ? '历史来源需复查' : usage.label}</b>
+                  {!staleById.get(edge.to) && !usage.invalid && !!(usage.support + usage.counter) &&
+                    <span>支持 {usage.support} · 反向 {usage.counter}</span>}
+                  <button className="btn btn-xs" data-testid="link-snapshot"
+                    onClick={() => setHistoryGrid({ source:edge.to, report:usage.report, ref:usage.source.id })}>查看历史片段</button>
+                  <button className="btn btn-xs" data-testid="link-locate" onClick={() => locateInput(edge.from, edge.to)}>定位来源卡</button>
+                </> : <b>{edge.kind === 'relation'
                   ? (clue ? biText('关联线', 'Relation') : '青蓝关联线')
                   : edge.kind === 'synthesis'
                     ? (clue ? biText('综合线', 'Synthesis') : '金橙综合线')
-                    : (clue ? biText('连线', 'Thread') : '连线')}</b>
+                    : (clue ? biText('连线', 'Thread') : '连线')}</b>}
                 {clue && (edge.meta?.quotes?.length || edge.meta?.relationType === '矛盾冲突') && <button className="btn btn-xs" data-testid="clue-edge-sources" onClick={() => setClueThread(edge.id)}>
                   {biText('查看出处', 'View sources')}
                 </button>}
@@ -1905,10 +1932,12 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               if (!a || !b) return null;
               const kind: EdgeKind = e.kind ?? 'normal';
               const on = e.id === selEdge;
+              const label = e.label === '依据' && kind === 'synthesis' && b.meta?.latticeSnapshot &&
+                e.meta?.cardId === b.id && e.meta.groupId === b.id ? '来源' : e.label;
               const dimmed = !!focusActiveIds && !(focusActiveIds.has(e.from) && focusActiveIds.has(e.to)) && !on;
               const showInlineAnalyze = kind === 'relation' && !e.meta?.cardId && a.type !== 'frame' && b.type !== 'frame' &&
                 (!clue || !!clueConfig?.available && !e.meta?.quotes?.length);
-              if (clue) return <ClueEdge key={e.id} edge={e} from={a} to={b} selected={on} dimmed={dimmed} analyze={showInlineAnalyze} />;
+              if (clue) return <ClueEdge key={e.id} edge={label === e.label ? e : { ...e, label }} from={a} to={b} selected={on} dimmed={dimmed} analyze={showInlineAnalyze} />;
               const p1 = edgePoint(a, center(b));
               const p2 = edgePoint(b, center(a));
               const mk = on
@@ -1944,7 +1973,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
                   {(e.label || showInlineAnalyze) && (
                     <foreignObject x={mx - 90} y={my - 14} width="180" height="28" style={{ overflow: 'visible' }}>
                       <div className={`pb-edge-label ${kind !== 'normal' ? `is-${kind}` : ''}`} data-testid="edge-label-text">
-                        {e.label && <span>{e.label}</span>}
+                        {label && <span>{label}</span>}
                         {showInlineAnalyze && (
                           <button
                             className="pb-edge-ai-btn"
@@ -2203,11 +2232,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           if (created.length) centerOn(created[0]);
         }}
         onClose={()=>setHistoryGrid(null)} onApply={()=>{}}
-        onLocate={id=>{
-          const item=boardRef.current.items.find(i=>i.id===id);
-          if(!item)return toast('原卡已移除，仍可查看历史片段','info');
-          setHistoryGrid(null);setSel(new Set([id]));centerOn(item);
-        }}/>}
+        onLocate={id => locateInput(id, historyGrid.source)}/>}
       {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds} preserveLayout={layoutMode === 'off'}
         onClose={()=>{setGridIds(null); analysisTrigger.current?.focus();}}
         onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);setSel(new Set([id])); centerOn(it);}}}

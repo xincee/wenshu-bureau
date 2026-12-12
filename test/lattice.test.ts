@@ -495,3 +495,28 @@ it('ordinary analysis accepts a single sourced item without sending reasoning mo
   const fresh = previewLattice(store, null, id, input, cfg);
   await expect(runLattice(store, null, id, { ...input, hash: fresh.hash }, cfg, async () => '{"rows":[]}')).rejects.toThrow(/没有匹配原文/);
 });
+
+it('distinguishes source membership from citation direction and rejects mismatched links', async () => {
+  const { analysisLink, sourceUsage } = await import('../src/core/lattice');
+  const { store, id, run } = await setup();
+  const { report } = await runLattice(store, null, id, run, cfg, reply);
+  const source = report!.sources[0];
+  const quote = { ref: source.id, quote: '检测报告推迟' };
+  const row = report!.rows[0];
+  const usage = (support: boolean, counter: boolean) => sourceUsage({ ...report!, rows: [{
+    ...row, citations: support ? [quote, quote] : [], counterCitations: counter ? [quote] : [],
+  }] }, source);
+  expect(usage(false, false).label).toBe('参与分析，未引用');
+  expect(usage(true, false)).toMatchObject({ label:'支持引文', support:1 });
+  expect(usage(false, true).label).toBe('反向引文');
+  expect(usage(true, true).label).toBe('正反均有');
+  expect(sourceUsage(report!, { ...source, text:'不同资料' }).label).toBe('引文需复核');
+  const next = addReport(getBoard(store, id), report!, () => 'test-edge');
+  const card = next.items.at(-1)!;
+  const edge = next.edges.at(-1)!;
+  expect(edge.label).toBe('来源');
+  expect(analysisLink({ ...edge, label:'依据' }, card)?.label).toBe('支持引文');
+  expect(analysisLink({ ...edge, from:'c2' }, card)).toBeUndefined();
+  expect(analysisLink(edge)).toBeUndefined();
+  expect(analysisLink(edge, { ...card, meta: { ...card.meta, latticeSnapshot:'{}' } })).toBeUndefined();
+});

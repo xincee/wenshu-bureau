@@ -349,6 +349,12 @@ try {
   assert.equal(await next.page.getByTestId('lattice-auto').getAttribute('aria-pressed'), 'false');
   assert.equal(await next.page.getByTestId('toggle-check').getAttribute('aria-pressed'), 'true');
   assert.match(await next.page.getByTestId('check-card').innerText(), /来源已变化/);
+  await next.page.locator('[data-edge-kind="synthesis"]').first().dispatchEvent('mousedown');
+  assert.match(await next.page.getByTestId('source-usage').innerText(), /历史来源需复查/);
+  await next.page.getByTestId('link-snapshot').click();
+  await next.page.locator('.lg-report > details[open]').getByTestId('snapshot-caution').waitFor();
+  assert(!(await next.page.getByTestId('lattice-report').innerText()).includes('未经本次授权的新正文'));
+  await next.page.keyboard.press('Escape');
   await next.page.getByTestId('open-checks').click();
   const overview = next.page.getByTestId('check-overview');
   await overview.getByRole('button', { name: '需复查 1' }).click();

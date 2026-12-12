@@ -8,7 +8,7 @@ import { reviewFinding, citationOverview, timelineGroups, datedSources } from '.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
-import { chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
+import { sourceUsage, chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
 
 // S1, S2… can be reassigned when a question changes.
 function materialKey(m: Preview['materials'][number]) {
@@ -28,7 +28,7 @@ export function LatticeDialog({
 }: {
   projectId: number;
   preserveLayout?: boolean;
-  history?: { report: Report; stale: boolean; warnings?: string[] };
+  history?: { report: Report; ref?: string; stale: boolean; warnings?: string[] };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
@@ -90,6 +90,8 @@ export function LatticeDialog({
   }, []);
   const p = preview;
   const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode), [report]);
+  const usage = useMemo(() => report?.sources.map(source =>
+    source.layer === '问题' ? '' : sourceUsage(report, source).label), [report]);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
   const primaryCount = sources.filter(s => s.layer === '选中').length;
   const extraCount = sources.filter(s => s.layer === '关联' || s.layer === '知识库').length;
@@ -112,6 +114,14 @@ export function LatticeDialog({
     const body = title.current?.closest('.modal-body');
     if (body) body.scrollTop = 0;
     title.current?.focus({ preventScroll: true });
+    if (history?.ref) {
+      const source = sourceEls.current.get(history.ref);
+      if (source instanceof HTMLDetailsElement) {
+        source.open = true;
+        source.querySelector('summary')?.focus({ preventScroll: true });
+        source.scrollIntoView({ block: 'center' });
+      }
+    }
   }, [report]);
   const restore = (trigger: HTMLButtonElement) => {
     const target = trigger.isConnected && trigger.getClientRects().length ? trigger : title.current;
@@ -416,7 +426,7 @@ export function LatticeDialog({
           </div>
           </>}
           <h4>本次资料 · {report.sources.length}</h4>
-          {report.sources.map((s) => (
+          {report.sources.map((s, i) => (
             <details
               key={s.id}
               ref={(el) => {
@@ -425,8 +435,9 @@ export function LatticeDialog({
               }}
             >
               <summary>
-                {s.id} · {s.layer}　{s.text.slice(0, 48)}
+                {s.id} · {usage?.[i] && <>{usage[i]} · </>}{s.layer === '选中' ? '起始卡片' : s.layer}　{s.text.slice(0, 48)}
               </summary>
+              {history?.stale && <p className="lg-warning" data-testid="snapshot-caution">历史片段 · 来源资料需复核，引用方向仅对应分析当时的内容。</p>}
               {sourceReturn?.id === s.id && <button className="lg-link lg-back" type="button"
                 onClick={() => restore(sourceReturn.trigger)}>返回引用处</button>}
               <p>{s.text}</p>

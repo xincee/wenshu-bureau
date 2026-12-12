@@ -1,5 +1,5 @@
 import { reviewedSummary, usableJudgment } from './lattice-coverage';
-import { reviewFinding, citationOverview, type Citation } from './lattice-evidence';
+import { reviewFinding, citationOverview, verifyCitations, type Citation } from './lattice-evidence';
 import { MAX_ITEMS, frameOf, placeCards, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
 
 export interface LensProof {
@@ -240,6 +240,39 @@ function reportCardId(report: Report) {
   return 'grid_' + sha256Hex(report.key).slice(0, 22);
 }
 
+// A board edge records input membership. Only matched quotes establish citation direction.
+export function sourceUsage(report: Report, source: Material) {
+  let support = 0, counter = 0, invalid = 0;
+  const count = (citations: Citation[]) => {
+    let used = false;
+    for (const c of citations) {
+      if (c.ref !== source.id) continue;
+      if (verifyCitations(c.ref, c.quote, [source]).citations.length) used = true;
+      else invalid++;
+    }
+    return Number(used);
+  };
+  for (const row of report.rows) {
+    support += count(row.citations);
+    counter += count(row.counterCitations ?? []);
+  }
+  const label = invalid ? '引文需复核' : support && counter ? '正反均有' :
+    support ? '支持引文' : counter ? '反向引文' : '参与分析，未引用';
+  return { label, support, counter, invalid };
+}
+
+export function analysisLink(edge: BoardEdge, target?: BoardItem) {
+  if (!target || edge.kind !== 'synthesis' || edge.to !== target.id ||
+      edge.meta?.cardId !== target.id || edge.meta?.groupId !== target.id) return;
+  const report = readSnapshot(target.meta?.latticeSnapshot ?? '');
+  if (!report || reportCardId(report) !== target.id) return;
+  const matches = report.sources.filter(s => s.card === edge.from && s.layer !== '问题');
+  if (matches.length !== 1) return;
+  const source = matches[0];
+  if (report.sources.filter(s => s.id === source.id).length !== 1) return;
+  return { report, source, ...sourceUsage(report, source) };
+}
+
 export function addReport(board: Snap, report: Report, newId: () => string): Snap {
   if (board.items.length >= MAX_ITEMS) throw Error('已达到看板卡片上限，请先移除部分卡片');
   const key = reportCardId(report);
@@ -276,7 +309,7 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
     from,
     to: key,
     arrow: 'end',
-    label: '依据',
+    label: '来源',
     kind: 'synthesis',
     color: '#ca8a19',
     meta: { cardId: key, groupId: key, perspective: report.mode === 'ordinary' ? '普通分析' : '思维格栅' },

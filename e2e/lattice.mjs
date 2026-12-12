@@ -388,6 +388,16 @@ try {
   await page.getByTestId('board-redo').click();
   await waitCount(4);
   assert.deepEqual(positions(), applied);
+  assert.deepEqual(await sourceLines.getByTestId('edge-label-text').allTextContents(), ['来源', '来源']);
+  await sourceLines.last().dispatchEvent('mousedown');
+  assert.match(await page.getByTestId('source-usage').innerText(), /S2 · 正反均有/);
+  await page.getByTestId('link-snapshot').click();
+  assert.match(await page.locator('.lg-report > details[open] summary:focus').innerText(), /S2 · 正反均有/);
+  await page.getByRole('button', { name:'关闭预览并定位原卡' }).click();
+  await page.locator('[data-item="n1"].sel').waitFor();
+  await page.getByTestId('return-analysis').click();
+  await page.locator('.pb-item.sel[data-lattice]').waitFor();
+  assert.equal(calls, 1);
   assert.equal(await filterAll.getAttribute('aria-pressed'), 'true');
   assert.equal(await sourceLines.count(), 2);
   assert.equal(await page.getByTestId("lattice-auto").getAttribute("aria-pressed"), "true");
@@ -536,6 +546,10 @@ try {
   await map.getByTestId('metric-chart').waitFor();
   assert.equal(await page.locator('.lg-findings').count(), 0);
   await page.keyboard.press('Escape');
+  await sourceLines.first().dispatchEvent('mousedown');
+  assert.match(await page.getByTestId('source-usage').innerText(), /支持引文/);
+  await page.getByTestId('link-locate').click();
+  await page.getByTestId('return-analysis').click();
   const relation = page.locator('[data-edge-kind="relation"]');
   await relation.dispatchEvent('mousedown');
   await page.getByTestId('board-delete').waitFor();
