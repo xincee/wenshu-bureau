@@ -519,6 +519,14 @@ try {
   const indexedSource = recovered.materials.find(m=>m.fileVersion?.id===fileIds[0]);
   const revision = latest.textInfo[fileIds[0]].revision;
   assert(revision>0 && indexedSource.fileVersion.revision===revision);
+  const scope86={issue:'c'.repeat(64),files:recovered.materials.filter(m=>m.fileVersion).map(m=>({...m.fileVersion,card:m.card}))};
+  const decide86=(pid,scope,write)=>next.call('projectScheduleDecision',pid,scope,write);
+  const before86=await decide86(textProject.id,scope86);
+  const saved86=await decide86(textProject.id,scope86,{expected:before86.token,choice:{file:fileIds[0],reason:'客户确认'}});
+  assert.equal(saved86.record.reason,'客户确认');
+  await assert.rejects(decide86(other.id,scope86));
+  await assert.rejects(decide86(textProject.id,{...scope86,files:scope86.files.map(f=>({...f,revision:f.revision+1}))}));
+  await decide86(textProject.id,scope86,{expected:saved86.token,choice:null});
   const oldSource = {...indexedSource,text:'[文件卡] ready.txt\n正文摘要：READINESS 历史数据已修改',
     fileVersion:{id:fileIds[0],revision:revision-1}};
   const historical = {key:'review74',question:'核对正文',summary:'复核旧版',disagreement:'',sourceHash:'older',

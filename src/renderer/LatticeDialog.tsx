@@ -1,3 +1,4 @@
+import {ScheduleDecision} from './ScheduleDecision';
 import {ProjectLimit} from './ProjectLimit';
 import {deadlineScope} from '../core/budget-limit';
 import {scheduleConflicts} from '../core/schedule-conflicts';
@@ -256,6 +257,8 @@ export function LatticeDialog({
             {scope && <ProjectLimit key={projectId+scope} projectId={projectId} scope={scope} date={row.date}/>}
           </div>;
         })}
+        {evidence.every(e=>e.card) && <ScheduleDecision projectId={projectId} issue={key} evidence={evidence}
+          key={JSON.stringify([projectId,key,evidence.map(e=>[e.file,e.revision,e.card])])}/>}
       </section>;
     })}
   </details>;

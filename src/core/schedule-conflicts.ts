@@ -2,7 +2,7 @@ import type {Material} from './lattice';
 import {indexedMetricBody} from './analysis-metrics';
 import {scheduleClauses} from './date-change';
 
-type Evidence=ReturnType<typeof scheduleClauses>[number] & {ref:string;card?:string};
+type Evidence=ReturnType<typeof scheduleClauses>[number] & {ref:string;card?:string;file:number;revision:number};
 
 export function scheduleConflicts(sources:Material[]) {
   const groups=new Map<string,Map<number,Evidence[]>>();
@@ -18,7 +18,7 @@ export function scheduleConflicts(sources:Material[]) {
       const key=JSON.stringify([event.project,event.subject,kind]);
       const files=groups.get(key) ?? new Map<number,Evidence[]>();
       const rows=files.get(id) ?? [];
-      rows.push({...event,card:source.card,ref:source.id,start:source.text.length-body.length+event.start});
+      rows.push({...event,file:id,revision:source.fileVersion.revision,card:source.card,ref:source.id,start:source.text.length-body.length+event.start});
       files.set(id,rows);
       groups.set(key,files);
     }

@@ -1,6 +1,7 @@
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
+import {scheduleDecision,type DecisionScope,type DecisionWrite} from '../core/schedule-decision';
 import { budgetLimit,deadlineLimit } from '../core/budget-limit';
 import { fileChanges } from '../core/file-changes';
 import { sourceImpacts, fileQuoteStatus } from '../core/lattice-impact';
@@ -2318,6 +2319,19 @@ export class Api {
     if (!group?.fileReview) return null;
     const indexed = body.text.trim().replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n');
     return {group,source,indexed};
+  }
+
+  projectScheduleDecision(id:number,scope:DecisionScope,write?:DecisionWrite) {
+    return scheduleDecision(this.store,id,scope,({id:fid,card,revision})=>{
+      const member=this.store.get("SELECT 1 FROM project_items WHERE project_id=? AND id=? AND type='file' AND file_id=?",[id,card,fid]);
+      const file=member && this.store.getFile(fid);
+      if (!file || file.textStatus!=='ok') return false;
+      const root=this.store.getRoot(file.rootId);
+      if (!root?.online || root.contentMode==='off') return false;
+      const stat=this.#reviewStat(root.path,file.path);
+      return !!stat && stat.size===file.size && stat.mtime===file.mtime &&
+        this.content?.textRevisions([fid]).get(fid)===revision;
+    },write);
   }
 
   projectDeadlineLimit(id:number,scope:string,write?:{limit:string|null}) {

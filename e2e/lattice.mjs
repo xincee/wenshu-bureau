@@ -20,7 +20,7 @@ try {
       ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
     });
   await bundle(
-    `export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    `export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
     'node',
     'service.cjs',
   );
@@ -118,6 +118,7 @@ try {
         const f = db.getFile(args[1]);
         return {state:'ok',info:core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)};
       }
+      case 'projectScheduleDecision': return core.scheduleDecision(db,args[0],args[1],()=>true,args[2]);
       case 'projectDeadlineLimit': return core.deadlineLimit(db,...args);
       case 'projectBudgetLimit': return core.budgetLimit(db,...args);
       case 'getBoard':
@@ -167,6 +168,7 @@ try {
       case 'latticeRun':
         if (scheduleFixture) {
           assert.deepEqual(args[1].include,['S1','S2']);
+          assert(!JSON.stringify(args).includes('客户书面确认'));
           const rows=scheduleFixture.map((m,i)=>({model:'item-'+i,judgment:m.text.split('，')[1],
             evidence:'原文匹配',counter:'',check:'',citations:[{ref:m.id,quote:m.text.split('，')[1]}]}));
           return {report:{mode:args[1].mode,rows,sources:scheduleFixture,key:'dates',sourceHash:'dates',
@@ -647,6 +649,7 @@ try {
   }));
   await page.setViewportSize({width:420,height:760});
   for (const ordinaryMode of [true,false]) {
+    if (!ordinaryMode) scheduleFixture[0].fileVersion.revision++;
     await openAnalysis.click();
     const issues=page.getByTestId('schedule-conflicts');
     const boxes=page.locator('.lattice article input[type=checkbox]');
@@ -655,10 +658,17 @@ try {
     await boxes.last().check();
     await issues.waitFor({timeout:4000});
     assert.match(await issues.innerText(),/相差 3 天/);
+    const decision=issues.getByTestId('schedule-choice');
     const rules=issues.getByTestId('deadline-limit');
     const priority=issues.locator('.lg-priority');
     await rules.first().getByText('设置最晚日期').waitFor({timeout:4000});
     if (ordinaryMode) {
+      await decision.getByText('选择暂用版本').click({timeout:4000});
+      assert(await decision.getByText('保存决定').isDisabled());
+      await decision.locator('select').selectOption('2');
+      await decision.locator('textarea').fill('客户书面确认');
+      await decision.getByText('保存决定').click();
+      await decision.getByText('客户书面确认').waitFor({timeout:4000});
       assert(!await priority.isVisible());
       await rules.last().getByText('设置最晚日期').click();
       await rules.last().locator('input').fill('2027-01-01');
@@ -677,12 +687,19 @@ try {
     await page.getByRole('button',{name:ordinaryMode?'开始普通分析':'开始交叉分析'}).click({timeout:4000});
     await page.getByTestId('lattice-report').waitFor({timeout:4000});
     await priority.waitFor({timeout:4000});
+    await decision.getByText('客户书面确认').waitFor({timeout:4000});
+    assert.match(await decision.innerText(),ordinaryMode?/暂用 S2/:/文件已更新，请重新复核。上次选择 S2/);
     if(process.env.SCHEDULE_CAPTURE) await issues.screenshot({path:process.env.SCHEDULE_CAPTURE});
     await issues.getByRole('button',{name:/排期来源 S2/}).click();
     assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲交付日2027年1月3日');
     await page.getByRole('button',{name:'返回引用处'}).click();
     assert(await issues.getByRole('button',{name:/排期来源 S2/}).evaluate(el=>document.activeElement===el));
     if (!ordinaryMode) {
+      await decision.getByRole('button',{name:'重新复核'}).click();
+      assert.equal(await decision.locator('select').inputValue(),'0');
+      assert.equal(await decision.locator('textarea').inputValue(),'');
+      await decision.getByText('撤回决定').click();
+      await decision.getByText('选择暂用版本').waitFor({timeout:4000});
       await rules.last().getByText('修改最晚日期').click();
       await rules.last().locator('input').fill('2027-01-03');
       await rules.last().getByText('保存日期').click();

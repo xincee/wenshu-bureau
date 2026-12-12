@@ -1499,3 +1499,7 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-plan {margin-top:8px;padding-block:4px;border-top:1px solid var(--line)}
 .lg-plan .lg-budget {margin:4px 0 0 36px}
 .lg-plan .lg-budget [role=status] {display:flex;flex-wrap:wrap;gap:2px 12px;margin-block:6px;font-variant-numeric:tabular-nums}
+.lg-choice {margin-top:8px;border-top:1px solid var(--line);padding-top:10px;line-height:1.6;overflow-wrap:anywhere}
+.lg-choice small {display:block;color:var(--text-2);margin-bottom:6px}
+.lg-choice label {display:block;margin-bottom:6px}
+.lg-choice :is(select,textarea) {display:block;box-sizing:border-box;width:100%;max-width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font:inherit}
