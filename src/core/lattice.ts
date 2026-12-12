@@ -41,7 +41,18 @@ export const lenses: Lens[] = [
 ].map(([id, name, method, limit]) => ({ id, name, method, limit, version: 1 }));
 
 export type Layer = '选中' | '关联' | '知识库' | '问题' | '自定义模型';
+export const fileCoverage = {
+  missing: '文件不在索引中，请重新添加',
+  unavailable: '未取得正文，请检查文件并更新资料',
+  metadata: '备注或标签过长，请缩短后更新资料',
+  excerpt: '仅正文开头，末尾未纳入',
+  indexed: '已提取的正文',
+};
+export function usableMaterial(m: Material) {
+  return !m.fileScope || m.fileScope === 'excerpt' || m.fileScope === 'indexed';
+}
 export interface Material {
+  fileScope?: keyof typeof fileCoverage;
   id: string;
   layer: Layer;
   text: string;

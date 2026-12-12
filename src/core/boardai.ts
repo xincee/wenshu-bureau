@@ -44,6 +44,7 @@ export type {
 };
 
 export interface BoardCardContext {
+  fileBody?: 'missing' | 'unavailable' | { start: number; clipped: boolean };
   itemId: string;
   cardKind: 'file' | 'knowledge' | 'note' | 'text' | 'relation' | 'synthesis';
   title: string;
@@ -246,7 +247,8 @@ export function buildBoardCardContext(
   if (item.type === 'file') {
     const f = item.fileId !== null ? (board.files.find((x) => x.id === item.fileId) ?? store.getFile(item.fileId)) : undefined;
     const title = f?.name || item.fileName || '未知文件';
-    const docText = item.fileId !== null ? (content?.get(item.fileId)?.text ?? '') : '';
+    const docText = f?.textStatus === 'ok' ? content?.get(f.id)?.text.trim() ?? '' : '';
+    const limit = Math.max(120, maxChars - 120);
     const meta = [
       f?.category ? `类别:${f.category}` : '',
       f?.tags.length ? `标签:${f.tags.join('、')}` : '',
@@ -255,11 +257,15 @@ export function buildBoardCardContext(
     const lines = [
       `[文件卡] ${title}`,
       meta,
-      docText.trim() ? `正文摘要：${docText.trim().slice(0, Math.max(120, maxChars - 120))}` : (!f ? '（文件已不在索引中）' : '（暂无提取正文）'),
+      docText ? `正文摘要：${docText.slice(0, limit)}` : (!f ? '（文件已不在索引中）' : '（暂无提取正文）'),
     ].filter(Boolean);
     return {
       itemId: item.id,
       cardKind: 'file',
+      fileBody: !f ? 'missing' : !docText ? 'unavailable' : {
+        start: compactText([...lines.slice(0, -1), '正文摘要：'].join('\n'), Infinity).length,
+        clipped: docText.length > limit || compactText(lines.join('\n'), Infinity).length > maxChars,
+      },
       title,
       text: compactText(lines.join('\n'), maxChars),
       fileIds: item.fileId !== null ? [item.fileId] : [],

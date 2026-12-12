@@ -9,7 +9,7 @@ import { reviewFinding, citationOverview, timelineGroups, datedSources } from '.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
-import { sourceUsage, chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
+import { fileCoverage, usableMaterial, sourceUsage, chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
 
 // S1, S2… can be reassigned when a question changes.
 function materialKey(m: Preview['materials'][number]) {
@@ -81,7 +81,7 @@ export function LatticeDialog({
     setQuery(q.trim());
     setGrant(false);
     setChoices((prior) => new Map([...prior].filter(([, enabled]) => !enabled)));
-    setSelected(next.materials.filter((m) => (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
+    setSelected(next.materials.filter((m) => usableMaterial(m) && (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
     setSourceReturn(undefined);
     setIssueReturn(undefined);
     setReport(undefined);
@@ -180,10 +180,11 @@ export function LatticeDialog({
   const changed = query !== question.trim();
   const needed = !sources.some(s => s.layer === '选中') ? '选中' :
     query && !sources.some(s => s.layer === '问题') ? '问题' : undefined;
-  const missing = p?.materials.find(m => m.layer === needed);
+  const missing = p?.materials.find(m => m.layer === needed && usableMaterial(m));
   const blocker = !p ? undefined :
     !p.ready ? { label: '请在设置中配置 AI' } :
     changed ? { label: '问题已修改，前往更新', go: () => updateButton.current?.focus() } :
+    needed === '选中' && !missing ? { label: '没有可用正文，请检查文件后更新资料', go: () => updateButton.current?.focus() } :
     needed ? { label: needed === '选中' ? '至少勾选一张所选卡片' : '请勾选问题片段',
       go: missing ? () => jump(missing.id) : undefined } :
     size > p.budget ? { label: '超出 ' + (size - p.budget) + ' 字，请减少资料或模型' } :
@@ -452,7 +453,7 @@ export function LatticeDialog({
               }}
             >
               <summary>
-                {s.id} · {usage?.[i] && <>{usage[i]} · </>}{s.layer === '选中' ? '起始卡片' : s.layer}　{s.text.slice(0, 48)}
+                {s.id} · {usage?.[i] && <>{usage[i]} · </>}{s.layer === '选中' ? '起始卡片' : s.layer}{s.fileScope && ` · ${fileCoverage[s.fileScope]}`}　{s.text.slice(0, 48)}
               </summary>
               {history?.stale && <p className="lg-warning" data-testid="snapshot-caution">历史片段 · 来源资料需复核，引用方向仅对应分析当时的内容。</p>}
               {!hit && returnButton}
@@ -628,6 +629,8 @@ export function LatticeDialog({
               <div data-testid="analysis-scope" aria-live="polite">
                 <b>{p.local ? '本机分析' : '待发送资料'}</b>　起始卡片 {primaryCount} / {ids.length} 张 · 补充资料 {extraCount} 段
                 {sources.some(s => s.layer === '问题') && ' · 问题 1 条'}
+                {sources.some(s => s.fileScope === "excerpt") && " · 部分文件仅分析开头"}
+                {p.materials.some(m => !usableMaterial(m)) && " · 已跳过无可用正文的文件"}
                 {custom.length > 0 && ' · 专业模型 ' + custom.length + ' 个'}
               </div>
               {!ordinary && <><b>分析视角</b>　
@@ -701,6 +704,7 @@ export function LatticeDialog({
                   <input
                     type="checkbox"
                     aria-describedby={'lg-material-' + s.id}
+                    disabled={!usableMaterial(s)}
                     checked={selected.includes(s.id)}
                     onChange={e => {
                       if (e.target.checked) excluded.current.delete(materialKey(s));
@@ -712,8 +716,8 @@ export function LatticeDialog({
                     {s.id} · {s.layer === '选中' ? '起始卡片' : s.layer === '关联' ? '关联卡片' : s.layer}
                   </b>
                   {s.entry ? ' #' + s.entry : ''}
-                  {s.sensitive && !p.local && <strong>　敏感片段 · 仅本次发送</strong>}
-                  {s.truncated ? '　已截取片段' : ''}
+                  {usableMaterial(s) && s.sensitive && !p.local && <strong>　敏感片段 · 仅本次发送</strong>}
+                  {s.fileScope ? <strong>　{fileCoverage[s.fileScope]}</strong> : s.truncated ? '　已截取片段' : ''}
                 </label>
                 <div id={'lg-material-' + s.id} className="lg-source">{s.text}</div>
               </article>

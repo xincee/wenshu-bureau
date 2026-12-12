@@ -85,6 +85,7 @@ try {
   let fixture = [];
   let skin = 'standard';
   let previewIds;
+  let fileScope;
   const drops = [];
   const errors = [];
   page.on('pageerror', (e) => {
@@ -105,7 +106,9 @@ try {
         return core.saveBoard(db, id, args[1]);
       case 'latticePreview':
         previewIds = args[1].ids;
-        return core.previewLattice(db, null, id, args[1], config);
+        const preview = core.previewLattice(db, null, id, args[1], config);
+        if (fileScope) Object.assign(preview.materials[0], { fileScope, sensitive: true, text: '[文件卡] 示例.txt' });
+        return preview;
       case 'latticeRun':
         if (args[1].mode === 'ordinary') return core.runLattice(db, null, id, args[1], config, async messages => {
           assert.deepEqual(JSON.parse(messages[1].content).models, []);
@@ -192,6 +195,22 @@ try {
   assert.match(await scope.innerText(), /起始卡片 1 \/ 1 张/);
   await page.keyboard.press('Escape');
   assert(await openAnalysis.evaluate(el => el === document.activeElement));
+  fileScope = 'unavailable';
+  await openAnalysis.click();
+  await page.getByText('未取得正文', { exact: false }).first().waitFor();
+  const firstFile = page.locator('article').filter({ hasText: '示例.txt' }).getByRole('checkbox');
+  assert(await firstFile.isDisabled());
+  assert(!(await firstFile.isChecked()));
+  assert(await page.getByTestId('lattice-run').isDisabled());
+  assert.match(await scope.innerText(), /已跳过/);
+  fileScope = 'excerpt';
+  await page.getByRole('button', { name: '更新资料', exact: true }).click();
+  await page.getByText('仅正文开头', { exact: false }).first().waitFor();
+  assert(!(await firstFile.isChecked()));
+  await firstFile.check();
+  assert.match(await scope.innerText(), /仅分析开头/);
+  fileScope = undefined;
+  await page.keyboard.press('Escape');
   await page.reload();
   await page.locator('[data-item="n0"]').waitFor();
   assert.match(await openAnalysis.innerText(), /整板 3 张/);

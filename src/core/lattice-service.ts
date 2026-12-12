@@ -10,6 +10,7 @@ import type { ChatFn } from './kbai';
 import type { Store } from './store';
 import { computeSourceHash, getBoard, getProject, sha256Hex } from './projects';
 import {
+  usableMaterial,
   readSnapshot,
   chooseLenses,
   lenses,
@@ -153,15 +154,22 @@ export function previewLattice(
   }
   const materials: Material[] = [];
   let omitted = 0;
-  const add = (raw: string, layer: Material['layer'], extra: Partial<Material> = {}) => {
+  const add = (raw: string, layer: Material['layer'], extra: Partial<Material> = {}, body?: ReturnType<typeof buildBoardCardContext>['fileBody']) => {
     const safe = protect(raw, local);
     const text = safe.text.slice(0, 1200);
+    const truncated = safe.text.length > 1200 || (typeof body === 'object' && body.clipped);
+    let fileScope: Material['fileScope'];
+    if (typeof body === 'object') {
+      const start = protect(raw.slice(0, body.start), local).text.length;
+      fileScope = !text.slice(start).replace(/…$/, '').trim() ? 'metadata' : truncated ? 'excerpt' : 'indexed';
+    } else fileScope = body;
     materials.push({
       id: 'S' + (materials.length + 1),
       text,
       layer,
       sensitive: safe.sensitive || layer === '知识库' || layer === '自定义模型',
-      truncated: safe.text.length > 1200,
+      truncated,
+      ...(fileScope ? { fileScope } : {}),
       ...extra,
     });
   };
@@ -180,13 +188,13 @@ export function previewLattice(
     add(ctx.text, layer, {
       card: it.id,
       ...(it.type === 'file' || it.type === 'knowledge' || it.meta?.derivedKind ? { sensitive: true } : {}),
-    });
+    }, ctx.fileBody);
   }
   if (!materials.some((m) => m.layer === '选中')) throw Error('没有可分析的有效卡片');
   const query =
     question ||
     materials
-      .filter((m) => m.layer === '选中')
+      .filter((m) => m.layer === '选中' && usableMaterial(m))
       .map((m) => m.text.replace(/^【.*?】|^\[.*?\]/, ''))
       .join(' ')
       .slice(0, 140);
@@ -240,6 +248,7 @@ export function latticeRequest(pre: Preview, run: Run) {
   if (!pre.ready) throw Error('请先在设置中开启 AI 并配置模型');
   if (pre.hash !== run.hash) throw Error('资料或模型已变化，请重新预览');
   const sources = pre.materials.filter((m) => run.include.includes(m.id));
+  if (sources.some(m => !usableMaterial(m))) throw Error('文件正文不可用，请更新资料');
   if (!sources.some((s) => s.layer === '选中')) throw Error('至少保留一张选中卡片');
   if (!pre.local) {
     if (!pre.authorized && !run.grant) throw Error('请先授权当前项目使用此云端服务');
