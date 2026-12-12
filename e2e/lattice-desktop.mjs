@@ -30,9 +30,9 @@ const server = createServer(async (req, res) => {
     summary: '检查计划日期',
     disagreement: '尚无延期决定',
     rows: [
-      { model: 'dependency', judgment: '可按期上线', counterRef: 'S2', counterQuote: '报告延期至12月22日', ref: 'S1', quote: '上线前需要报告' },
-      { model: 'alternatives', judgment: '可能采取其他上线安排', ref: 'S2', quote: '报告延期至12月22日' },
-      { model: 'premortem', judgment: '需提前核实风险', ref: 'S2', quote: '上线前需要报告' },
+      { model: 'dependency', check: '核对报告交付日期', judgment: '可按期上线', counterRef: 'S2', counterQuote: '报告延期至12月22日', ref: 'S1', quote: '上线前需要报告' },
+      { model: 'alternatives', check: '核对报告交付日期。', judgment: '可能采取其他上线安排', ref: 'S2', quote: '报告延期至12月22日' },
+      { model: 'premortem', check: '确认客户可接受的排期', judgment: '需提前核实风险', ref: 'S2', quote: '上线前需要报告' },
     ],
   };
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -139,6 +139,21 @@ try {
     const saved = after.items.find((i) => i.id === item.id);
     assert.deepEqual([saved.x, saved.y], [item.x, item.y]);
   }
+  await page.getByTestId('lattice-history').click();
+  await page.getByTestId('check-list').getByRole('checkbox').first().check();
+  await page.getByTestId('create-checks').click();
+  await page.getByTestId('toggle-check').click();
+  for (let i = 0; i < 60; i++) {
+    if ((await call('getBoard', id)).items.some((it) => it.meta?.taskDone)) break;
+    await delay(100);
+  }
+  const saved = await call('getBoard', id);
+  assert.equal(saved.items.length, 5);
+  assert(saved.items.some((it) => it.meta?.taskDone));
+  for (const old of after.items) {
+    const current = saved.items.find((it) => it.id === old.id);
+    assert.deepEqual([current.x, current.y], [old.x, old.y]);
+  }
   await call('aiSaveConfig', { model: 'cancel-fixture' });
   const preview = await call('latticePreview', id, { ids: ['c0'], question: '' });
   const work = call(
@@ -155,18 +170,23 @@ try {
   for (let i = 0; i < 30 && !cancelled; i++) await delay(50);
   assert(cancelled, 'model request was not cancelled');
   await call('aiSaveConfig', { enabled: false });
+  saved.items.find((it) => it.id === 'c0').text += '（新版本）';
+  await call('saveBoard', id, { items: saved.items, edges: saved.edges });
   await app.close();
   app = undefined;
   const next = await open();
   await enter(next.page);
   assert.equal(await next.page.getByTestId('lattice-auto').getAttribute('aria-pressed'), 'false');
+  assert.equal(await next.page.getByTestId('toggle-check').getAttribute('aria-pressed'), 'true');
+  assert.match(await next.page.getByTestId('check-card').innerText(), /来源已变化/);
   await next.page.getByTestId('lattice-history').click();
+  await next.page.getByTestId('check-list').getByText(/已完成 1 \/ 1 · 待创建 1/).waitFor();
   await next.page.getByTestId('lattice-report').waitFor();
   await checkEvidence(next.page);
   assert.equal(await next.page.locator('.lattice .lg-scroll tbody tr').count(), 3);
   assert.equal(await next.page.getByTestId('lattice-apply').count(), 0);
   assert.equal(cases.length, 1);
-  await next.page.getByTestId('lattice-report').getByText('历史快照', { exact: false }).waitFor();
+  await next.page.getByTestId('lattice-report').getByText('来源卡片发生变化', { exact: false }).waitFor();
   await next.page.keyboard.press('Escape');
   await next.page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
   await next.page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'true');

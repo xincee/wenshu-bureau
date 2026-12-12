@@ -1099,3 +1099,12 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-filters {display: flex; flex-wrap: wrap; gap: 6px; align-items: center}
 .lg-filters [aria-pressed="true"] {background: var(--primary-soft); border-color: var(--primary); color: var(--primary)}
 .lg-filters span {margin-left: auto; font-size: 12px}
+
+.lg-tasks > div {display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.lg-tasks small {margin-left:auto}
+.pb-check {height:100%;padding:12px;color:var(--canvas-ink);overflow:auto;overflow-wrap:anywhere;line-height:1.55}
+.pb-check button {font:inherit;font-weight:600;cursor:pointer;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;margin-right:8px}
+.pb-check strong,.pb-check div {display:block;margin-top:8px}
+.pb-check [aria-pressed="true"] ~ div {text-decoration:line-through}
+.pb-item[data-lattice]:not(.is-collapsed) .pb-derived-inner {height:100%;overflow:auto}
+.pb-item[data-lattice]:not(.is-collapsed) .pb-derived-body {overflow:auto;min-height:0}

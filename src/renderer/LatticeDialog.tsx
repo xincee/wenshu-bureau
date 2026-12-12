@@ -3,7 +3,7 @@ import { citationContexts, type Citation, reviewFinding, citationOverview, timel
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
-import { chooseLenses, type Preview, type Report, type Run } from '../core/lattice';
+import { chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
 
 function QuoteContext({ report, citation }: { report: Report; citation: Citation }) {
   const source = report.sources.find((s) => s.id === citation.ref && s.layer !== '问题');
@@ -34,6 +34,8 @@ export function LatticeDialog({
   onClose,
   onLocate,
   onApply,
+  tasks,
+  onCreateTasks,
 }: {
   projectId: number;
   preserveLayout?: boolean;
@@ -42,7 +44,11 @@ export function LatticeDialog({
   onClose: () => void;
   onLocate: (id: string) => void;
   onApply: (r: Report, automatic: boolean) => void;
+  tasks?: CheckTask[];
+  onCreateTasks?: (ids: string[]) => void;
 }) {
+  const createdCount = tasks?.filter((t) => t.status !== '待创建').length ?? 0;
+  const [chosen, setChosen] = useState<string[]>([]);
   const [preserveLayout, setPreserveLayout] = useState(!!initiallyManual);
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<string[]>([]);
@@ -250,6 +256,37 @@ export function LatticeDialog({
             <p>综合推断 · {report.summary}</p>
             <b>分歧与盲区</b>　{report.disagreement}
           </div>
+          {history && !!tasks?.length && (
+            <section className="lg-tasks" data-testid="check-list">
+              <h4>
+                核查任务
+                {createdCount > 0 && <> · 已完成 {tasks.filter((t) => t.status === '已完成').length} / {createdCount}</>}
+                {tasks.length > createdCount && <> · 待创建 {tasks.length - createdCount}</>}
+              </h4>
+              {tasks.map((t) => (
+                <div key={t.id}>
+                  {t.status === '待创建' ? (
+                    <label>
+                      <input type="checkbox" checked={chosen.includes(t.id)} disabled={!onCreateTasks}
+                        onChange={() => setChosen(toggle(chosen, t.id))} />
+                      {t.text}
+                    </label>
+                  ) : (
+                    <button type="button" className="lg-link" onClick={() => onLocate(t.id)}>
+                      {t.status} · {t.text} ↗
+                    </button>
+                  )}
+                  <small>{t.perspectives.join('、')}</small>
+                </div>
+              ))}
+              {onCreateTasks && tasks.some((t) => t.status === '待创建') && (
+                <button type="button" className="btn btn-primary" disabled={!chosen.length} data-testid="create-checks"
+                  onClick={() => void handle(async () => onCreateTasks(chosen))}>
+                  生成核查任务（{chosen.length}）
+                </button>
+              )}
+            </section>
+          )}
           {timeline}
           <p>{citationOverview(report.rows)}</p>
           <EvidenceGrid report={report} jump={jump} />

@@ -306,3 +306,51 @@ export function readSnapshot(raw: string): Report | null {
     return null;
   }
 }
+
+export interface CheckTask {
+  id: string;
+  text: string;
+  perspectives: string[];
+  status: '待创建' | '待核查' | '已完成';
+}
+
+export function checkTasks(board: Snap, source: string, report: Report): CheckTask[] {
+  const existing = new Map(board.items.map((it) => [it.id, it]));
+  const tasks = new Map<string, CheckTask>();
+  for (const row of report.rows) {
+    const text = row.check.trim();
+    const key = text.normalize('NFKC').replace(/\s+/gu, ' ').replace(/[。.!！]+$/u, '').trim();
+    if (!key || /^(需人工复核|核查|暂无|无|无需核查|不适用|待定)$/.test(key)) continue;
+    const id = 'check_' + sha256Hex(JSON.stringify([source, key])).slice(0, 24);
+    const saved = existing.get(id);
+    const task: CheckTask = tasks.get(id) ?? {
+      id, text, perspectives: [],
+      status: !saved ? '待创建' : saved.meta?.taskDone ? '已完成' : '待核查',
+    };
+    const name = report.models.find((m) => m.id === row.model)?.name ?? row.model;
+    if (!task.perspectives.includes(name)) task.perspectives.push(name);
+    tasks.set(id, task);
+  }
+  return [...tasks.values()];
+}
+
+export function addCheckTasks(board: Snap, source: string, selected: string[], newId: () => string): Snap {
+  const parent = board.items.find((it) => it.id === source);
+  const report = readSnapshot(parent?.meta?.latticeSnapshot ?? '');
+  if (!report) throw Error('分析卡已移除或无法读取');
+  const tasks = checkTasks(board, source, report).filter((t) => selected.includes(t.id) && t.status === '待创建');
+  if (!tasks.length) throw Error('没有可新建的核查任务');
+  if (board.items.length + tasks.length > MAX_ITEMS) throw Error('卡片数量超出上限，请减少选择');
+  const items = board.items.slice();
+  const edges = board.edges.slice();
+  for (const task of tasks) {
+    items.push({
+      id: task.id, type: 'note', text: task.text, color: 'green', z: items.length + 1,
+      ...reportPosition(items, [source], 290, 190), w: 290, h: 190,
+      fileId: null, fileName: '', filePath: '', kbId: null,
+      meta: { taskSource: source, taskDone: false, perspective: task.perspectives.join('、') },
+    });
+    edges.push({ id: newId(), from: source, to: task.id, label: '核查', kind: 'normal', arrow: 'end', color: '' });
+  }
+  return { items, edges };
+}

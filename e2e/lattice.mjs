@@ -47,9 +47,9 @@ try {
       summary: '报告可能影响排期',
       disagreement: '未确定上线日期',
       rows: [
-        { model: 'dependency', judgment: '上线可以如期进行', counterRef: 'S2', counterQuote: '报告延期四天', ref: 'S1', quote: '上线前需检测报告' },
-        { model: 'alternatives', judgment: '存在调整排期的可能', ref: 'S2', quote: '报告延期四天' },
-        { model: 'premortem', judgment: '需核实客户要求', ref: 'S3', quote: '编造内容' },
+        { model: 'dependency', check: '核对报告交付日期', judgment: '上线可以如期进行', counterRef: 'S2', counterQuote: '报告延期四天', ref: 'S1', quote: '上线前需检测报告' },
+        { model: 'alternatives', check: '核对报告交付日期。', judgment: '存在调整排期的可能', ref: 'S2', quote: '报告延期四天' },
+        { model: 'premortem', check: '确认客户可接受的排期', judgment: '需核实客户要求', ref: 'S3', quote: '编造内容' },
       ],
     });
   };
@@ -179,6 +179,33 @@ try {
   await page.getByTestId('board-redo').click();
   await waitCount(4);
   assert.deepEqual(positions(), applied);
+  await page.getByTestId('lattice-history').click();
+  const tasks = page.getByTestId('check-list');
+  await tasks.waitFor();
+  assert.equal(await tasks.getByRole('checkbox').count(), 2);
+  assert.match(await tasks.innerText(), /前置条件、竞争性假设/);
+  for (const checkbox of await tasks.getByRole('checkbox').all()) await checkbox.check();
+  if (process.env.CHECK_CAPTURE) await tasks.screenshot({ path: process.env.CHECK_CAPTURE });
+  await page.getByTestId('create-checks').click();
+  await waitCount(6);
+  assert.equal(core.getBoard(db, id).edges.length, 4);
+  const parent = await page.locator('[data-lattice]').boundingBox();
+  for (const task of await page.getByTestId('check-card').all()) {
+    const box = await task.boundingBox();
+    assert(box.x >= parent.x + parent.width || box.y >= parent.y + parent.height ||
+      box.x + box.width <= parent.x || box.y + box.height <= parent.y);
+  }
+  await page.getByTestId('board-undo').click();
+  await waitCount(4);
+  await page.getByTestId('board-redo').click();
+  await waitCount(6);
+  const firstTask = page.getByTestId('toggle-check').first();
+  await firstTask.click();
+  assert.equal(await firstTask.getAttribute('aria-pressed'), 'true');
+  await page.getByTestId('board-undo').click();
+  assert.equal(await firstTask.getAttribute('aria-pressed'), 'false');
+  await page.getByTestId('board-redo').click();
+  assert.equal(await firstTask.getAttribute('aria-pressed'), 'true');
   assert.equal(calls, 1);
   assert.deepEqual(errors, []);
   console.log('PASS: cloud review, matrix, source links, autosave and undo');

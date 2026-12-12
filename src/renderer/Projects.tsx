@@ -1,5 +1,5 @@
 import {LatticeDialog} from './LatticeDialog';
-import {arrange,addReport,readSnapshot,type Report} from '../core/lattice';
+import {arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, fmtDate, fmtSize, isDerivedCardStale, thumbUrl,
@@ -265,7 +265,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [saving, setSaving] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   const [drawer, setDrawer] = useState(false);
   const [dropHot, setDropHot] = useState(false);
-  const [historyGrid,setHistoryGrid]=useState<{report:Report;stale:boolean}|null>(null);
+  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;stale:boolean}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const layoutKey = 'lattice-auto-' + projectId;
   const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
@@ -1952,7 +1952,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               single={!readOnly && single?.id === it.id}
               editing={!readOnly && editing === it.id}
               dimmed={isItemDimmed(it)}
-              stale={staleById.get(it.id) ?? false}
+              stale={it.meta?.taskSource ? (staleById.get(it.meta.taskSource) ?? true) : (staleById.get(it.id) ?? false)}
+              onToggleTask={() => {
+                if (readOnly || archived) return;
+                const current = boardRef.current;
+                commit({ ...current, items: current.items.map((item) => item.id === it.id
+                  ? { ...item, meta: { ...item.meta, taskDone: !item.meta?.taskDone } } : item) });
+              }}
               pendingResynth={pendingResynthId === it.id}
               canPromote={!!kb}
               onDown={(e) => onItemDown(e, it)}
@@ -1965,7 +1971,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               onToggleLock={() => void toggleDerivedMeta(it, { locked: !it.meta?.locked })}
               onHistory={()=>{
                 const saved=readSnapshot(it.meta?.latticeSnapshot??'');
-                if(saved)setHistoryGrid({report:saved,stale:!!staleById.get(it.id)});
+                if(saved)setHistoryGrid({source:it.id,report:saved,stale:!!staleById.get(it.id)});
                 else toast('无法读取历史矩阵，原卡摘要仍可查看','error');
               }}
               onRecompute={() => recomputeDerivedCard(it)}
@@ -2090,6 +2096,15 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
       {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={historyGrid}
+        tasks={checkTasks(board, historyGrid.source, historyGrid.report)}
+        onCreateTasks={readOnly || archived ? undefined : (ids) => {
+          const next = addCheckTasks(boardRef.current, historyGrid.source, ids, () => newId('ge'));
+          commit(next);
+          const created = boardRef.current.items.filter((item) => ids.includes(item.id));
+          setHistoryGrid(null);
+          setSel(new Set(created.map((item) => item.id)));
+          if (created.length) centerOn(created[0]);
+        }}
         onClose={()=>setHistoryGrid(null)} onApply={()=>{}}
         onLocate={id=>{
           const item=boardRef.current.items.find(i=>i.id===id);
@@ -2142,7 +2157,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
 function BoardItemView({
   it, file, fstate, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
   clue, clueNumberValue, clueOptionNumber, clueArchived, clueClosed, frozen, premiseWarning, clueEvidence, onOpenSource, onClueInspect,
-  onHistory, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
+  onToggleTask, onHistory, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
   it: BoardItem; file?: FileRow; fstate?: string; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
@@ -2150,7 +2165,7 @@ function BoardItemView({
   premiseWarning: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
-  onHistory: () => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
+  onToggleTask: () => void; onHistory: () => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
   onMenu: (e: React.MouseEvent) => void;
 }) {
   const { locale } = useLocale();
@@ -2172,7 +2187,8 @@ function BoardItemView({
   const locked = !!it.meta?.locked;
   const style: React.CSSProperties = { left: it.x, top: it.y, width: it.w };
   if (derivedKind) {
-    if (!collapsed) style.minHeight = it.h;
+    if (!collapsed && it.meta?.latticeSnapshot) style.height = it.h;
+    else if (!collapsed) style.minHeight = it.h;
   } else {
     style.height = it.h;
     if (it.type === 'note') style.background = clue ? (CLUE.note[it.color] ?? CLUE.note.yellow) : (NOTE_COLORS[it.color] ?? NOTE_COLORS.yellow);
@@ -2354,6 +2370,19 @@ function BoardItemView({
         <div className="pb-kb-a muted">知识库里已经没有这一条了。画布上的连线还在；不需要的话可以把这张卡片移除。</div>
       </div>
     );
+  } else if (it.type === 'note' && it.meta?.taskSource && !editing) {
+    body = (
+      <div className="pb-check" data-testid="check-card">
+        <button type="button" data-testid="toggle-check" aria-pressed={!!it.meta.taskDone}
+          disabled={frozen || clueArchived} onMouseDown={stop} onDoubleClick={stop}
+          onClick={(e) => { e.stopPropagation(); onToggleTask(); }}>
+          {it.meta.taskDone ? '✓ 已完成' : '○ 待核查'}
+        </button>
+        <small>{it.meta.perspective}</small>
+        {stale && <strong>来源已变化或移除，请复核</strong>}
+        <div>{it.text}</div>
+      </div>
+    );
   } else if (it.type === 'frame') {
     body = <>
       {clue && <div className="clue-case-head">
@@ -2381,6 +2410,7 @@ function BoardItemView({
       data-clue-fact={clue && it.meta?.clueFact ? true : undefined}
       data-clue-tape={clue && it.type === 'note' && !derivedKind ? clueTape(it.id) : undefined}
       data-testid={`board-item-${it.type}`}
+      data-lattice={it.meta?.latticeSnapshot ? true : undefined}
       data-derived-kind={derivedKind ?? undefined}
       onMouseDown={onDown}
       onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}

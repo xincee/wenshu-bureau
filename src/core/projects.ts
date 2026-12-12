@@ -41,6 +41,8 @@ export type BoardPerspective = (typeof BOARD_PERSPECTIVES)[number] | (string & {
 export interface BoardItemMeta {
   /** Versioned, local-only JSON for reviewing an applied lattice without another model call. */
   latticeSnapshot?: string;
+  taskSource?: string;
+  taskDone?: boolean;
   role?: ClueRole;
   premise?: DecisionPremise;
   aiConfidence?: number;
@@ -296,6 +298,10 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   const out: BoardItemMeta = {};
   if (typeof r.latticeSnapshot === 'string' && r.latticeSnapshot.length <= 400000 && r.derivedKind === 'synthesis') {
     out.latticeSnapshot = r.latticeSnapshot;
+  }
+  if (typeof r.taskSource === 'string' && ID_RE.test(r.taskSource) && !r.derivedKind) {
+    out.taskSource = r.taskSource;
+    out.taskDone = r.taskDone === true;
   }
   if (member(CLUE_ROLES, r.role)) out.role = r.role;
   const premise = cleanPremise(r.premise);

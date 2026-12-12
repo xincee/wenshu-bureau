@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { Store } from '../src/core/store';
 import { createProject, getBoard, saveBoard, isDerivedCardStale } from '../src/core/projects';
-import { readSnapshot, addReport, arrange, protect, type Run } from '../src/core/lattice';
+import { addCheckTasks, checkTasks, readSnapshot, addReport, arrange, protect, type Run } from '../src/core/lattice';
 import {
   resetLatticeGrants,
   previewLattice,
@@ -209,4 +209,30 @@ it('puts a manual report beside sources without moving or covering cards or fram
     for (const i of items)
       expect(i.x + i.w <= card.x || card.x + card.w <= i.x || i.y + i.h <= card.y || card.y + card.h <= i.y).toBe(true);
   }
+});
+it('merges checks per snapshot, keeps edited tasks unique and roundtrips completion without mutating history', async () => {
+  const { store, id, run } = await setup();
+  const { report } = await runLattice(store, null, id, run, cfg, reply);
+  report!.rows[0].check = '核对报告日期。';
+  report!.rows[1].check = ' 核对报告日期 ';
+  const base = addReport(getBoard(store, id), report!, () => 'proof');
+  const parent = base.items.at(-1)!;
+  const tasks = checkTasks(base, parent.id, report!);
+  expect(tasks).toHaveLength(1);
+  expect(tasks[0].perspectives).toHaveLength(2);
+  const ids = [tasks[0].id, tasks[0].id, 'unknown'];
+  const next = addCheckTasks(base, parent.id, ids, () => 'taskEdge');
+  expect(next.items.slice(0, -1)).toEqual(base.items);
+  expect(next.edges.at(-1)).toMatchObject({ from: parent.id, to: tasks[0].id });
+  const task = next.items.at(-1)!;
+  expect(task.x + task.w <= parent.x || parent.x + parent.w <= task.x ||
+    task.y + task.h <= parent.y || parent.y + parent.h <= task.y).toBe(true);
+  task.meta!.taskDone = true;
+  task.text = '已向检测机构确认';
+  saveBoard(store, id, next);
+  const saved = getBoard(store, id);
+  expect(saved.items.find((i) => i.id === parent.id)?.meta?.latticeSnapshot).toBe(parent.meta!.latticeSnapshot);
+  expect(checkTasks(saved, parent.id, report!)[0].status).toBe('已完成');
+  expect(() => addCheckTasks(saved, parent.id, ids, () => 'again')).toThrow(/没有可新建/);
+  expect(() => addCheckTasks(saved, 'missing', ids, () => 'again')).toThrow(/移除/);
 });
