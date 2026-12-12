@@ -1,4 +1,4 @@
-import {reviewBySource,reviewSourceKey,reviewTarget} from '../core/pin-comparison';
+import {reviewBySource,reviewSourceKey,reviewTarget,reviewFileChoices} from '../core/pin-comparison';
 import {PinComparison} from './PinComparison';
 import React, { useMemo, useState } from 'react';
 import {evidenceDependencies,premiseMatches} from '../core/evidence-dependencies';
@@ -28,10 +28,15 @@ export function CheckOverview({ items, stale, notices, suspended, recheck, unava
   const [expanded, setExpanded] = useState<string>();
   const [query, setQuery] = useState('');
   const tasks = useMemo(() => projectChecks(items, stale), [items, stale]);
-  const [sourceKey,setSourceKey]=useState('');
+  const [sourceKey,setKey]=useState('');
+  const [choice,choose]=useState<string>();
+  const setSourceKey=(key:string)=>{setKey(key);choose(undefined);};
   const groups=useMemo(()=>filter==='需复查'?reviewBySource(tasks,items,stale):[],[filter,tasks,items,stale]);
   const active=groups.find(g=>g.key===sourceKey);
-  const target=active && reviewTarget(active.key,active.card,items);
+  const choices=active?reviewFileChoices(active.key,active.card,items):[];
+  const original=active && reviewTarget(active.key,active.card,items);
+  const showPicker=choices.length>1 || (choices.length===1 && !original?.item);
+  const target=active && choice?reviewTarget(active.key,choice,items):original;
   const reason=target?.error || (target?.item && unavailable?.(target.item));
   const previewButton=React.useRef<HTMLButtonElement>(null);
   const wasSuspended=React.useRef(false);
@@ -100,11 +105,22 @@ export function CheckOverview({ items, stale, notices, suspended, recheck, unava
               <span>{[g.ready?'可对照 '+g.ready:'',g.missing?'缺少同源快照 '+g.missing:'',g.unlinked?'无可定位的人工引用 '+g.unlinked:''].filter(Boolean).join(' · ')}</span>
             </button>)}
           </div>
+          {active && showPicker && <div className="review-file-choice">
+            <label>选择同源文件卡
+              <select value={target?.item?.id??''} onChange={e=>choose(e.target.value)}>
+                {!original?.item && <option value="">请选择一张卡片</option>}
+                {choices.map((item,i)=><option key={item.id} value={item.id}>
+                  {item.id===active.card?'原卡片':'文件卡 '+(i+1)} · 横向 {Math.round(item.x)} · 纵向 {Math.round(item.y)}
+                </option>)}
+              </select>
+            </label>
+            <p>{!original?.item && '原卡已移除或改绑。'}这些卡片指向同一文件，卡片批注和关联资料可能不同。选择仅用于本次复查。</p>
+          </div>}
           {active && <p role="status">{active.label} · 当前显示 {visible.length} 项　
-            {active.missing>0 && recheck && (reason?<span>{reason} </span>:target?.item &&
+            {active.missing>0 && recheck && (showPicker && !target?.item && !choice?null:reason?<span>{reason} </span>:target?.item &&
               <button type="button" className="btn btn-sm btn-primary" ref={previewButton} data-testid="review-preview"
                 onClick={()=>recheck(target.item.id,active.key)}>预览重新分析</button>)}
-            {target?.item && active.card && <button className="btn btn-sm" onClick={()=>onLocate(active.card!)}>定位来源卡片</button>}
+            {target?.item && <button className="btn btn-sm" onClick={()=>onLocate(target.item.id)}>定位来源卡片</button>}
             <button className="btn btn-sm" onClick={()=>setSourceKey('')}>全部来源</button></p>}
         </section>}
         {!visible.length && <p role="status">没有符合条件的核查任务　<button className="btn btn-sm"

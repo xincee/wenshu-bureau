@@ -176,3 +176,10 @@ export function reviewTarget(key:string,card:string|undefined,items:BoardItem[])
     return {error:'卡片对应的资料已更换，请重新核对来源。'};
   return {item};
 }
+
+// Keep alternatives unselected even when exactly one file card survives.
+export function reviewFileChoices(key:string,original:string|undefined,items:BoardItem[]){
+  if(!key.startsWith('file:')) return [];
+  return items.filter(item=>item.type==='file' && !!item.fileId && key==='file:'+item.fileId)
+    .sort((a,b)=>Number(b.id===original)-Number(a.id===original)||a.y-b.y||a.x-b.x||a.id.localeCompare(b.id));
+}

@@ -433,7 +433,7 @@ try {
   await next.page.keyboard.press('Escape');
   // Persist a second synthetic report through the production snapshot encoder and board IPC.
   const bundle=path.join(root,'compare.cjs');
-  require('esbuild').buildSync({stdin:{contents:"export {addReport} from './src/core/lattice';export {computeSourceHash} from './src/core/projects'",resolveDir:process.cwd()},bundle:true,platform:'node',outfile:bundle});
+  require('esbuild').buildSync({stdin:{contents:"export {addReport,addCheckTasks,checkTasks,projectChecks} from './src/core/lattice';export {computeSourceHash} from './src/core/projects'",resolveDir:process.cwd()},bundle:true,platform:'node',outfile:bundle});
   const {addReport,computeSourceHash}=require(bundle);
   const board122=await next.call('getBoard',id);
   const revised=board122.items.find(it=>it.id==='c1');
@@ -784,6 +784,44 @@ try {
   assert.equal(await readDates(textProject.id,valueRevision),null);
   assert.equal(await readValues(textProject.id,valueRevision),null);
   assert.deepEqual(recovered.materials.filter(m=>m.layer === '选中').map(m=>m.fileScope),['indexed','indexed']);
+  // Remove a file card after recording a citation. Two remaining cards point at that same file.
+  await ui.keyboard.press('Escape');
+  const core126=require(bundle);
+  const seed126={items:latest.items,edges:[]};
+  const withReport126=addReport(seed126,historical,()=> 'source126');
+  const owner126=withReport126.items.at(-1).id;
+  const task126=core126.checkTasks(withReport126,owner126,historical)[0];
+  const board126=core126.addCheckTasks(withReport126,owner126,[task126.id],()=> 'task126');
+  const origin126=core126.projectChecks(board126.items,new Map())[0].trace.origins[0];
+  const offset126=oldSource.text.indexOf('READINESS');
+  const record126={origin:origin126,outcome:'仍无法判断',claim:historical.rows[0].judgment,basis:'',recordedAt:1,
+    pins:[{ref:oldSource.id,start:offset126,text:'READINESS',contextStart:offset126,context:'READINESS 历史数据已修改'}]};
+  board126.items.at(-1).meta.checkRecord=record126;
+  const original126=latest.items.find(it=>it.id===oldSource.card);
+  const copies126=[1,2].map(n=>({...original126,id:'same126_'+n,x:n*300,y:100,text:'候选批注'+n}));
+  await next.call('saveBoard',textProject.id,{items:[...board126.items.filter(it=>it.id!==oldSource.card),...copies126],edges:[]});
+  await ui.reload();
+  await ui.getByTestId('nav-project').filter({hasText:'正文状态'}).click();
+  await ui.getByTestId('open-checks').click();
+  await ui.getByRole('button',{name:'需复查 1'}).click();
+  await ui.getByRole('button',{name:/缺少同源快照 1/}).click();
+  const picker126=ui.getByLabel('选择同源文件卡');
+  assert.equal(await picker126.inputValue(),'');
+  assert.equal(await picker126.locator('option').count(),3);
+  assert.equal(await ui.getByTestId('review-preview').count(),0);
+  for(const copy of copies126){
+    await picker126.selectOption(copy.id);
+    await ui.getByTestId('review-preview').click();
+    await ui.getByTestId('review-scope').waitFor();
+    const primary126=ui.locator('.lattice article').filter({hasText:'起始卡片'});
+    assert.equal(await primary126.count(),1);
+    const consent126=primary126.getByRole('checkbox').first();
+    assert(!(await consent126.isChecked()));
+    await consent126.check();
+    await ui.getByRole('button',{name:'返回核查总览'}).click();
+    assert.equal(await picker126.inputValue(),copy.id);
+  }
+  assert.deepEqual((await next.call('getBoard',textProject.id)).items.find(it=>it.id===task126.id).meta.checkRecord,record126);
   assert.equal(cases.length,4);
   assert.deepEqual(errors,[]);
   console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');

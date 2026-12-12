@@ -198,3 +198,15 @@ it('复查预览拒绝同名替代和卡片改绑，支持原文件和普通卡�
   expect(reviewTarget('card:a','a',[{...file,type:'note',fileId:null}]).item?.id).toBe('a');
   expect(reviewTarget('entry:1',undefined,[]).error).toContain('卡片');
 });
+
+import {reviewFileChoices} from '../src/core/pin-comparison';
+it('同源候选优先原卡，移除后按画布位置排序，排除同名异源及非文件卡',()=>{
+  const file:BoardItem={id:'old',type:'file',fileId:12,fileName:'采购',filePath:'',kbId:null,text:'',x:0,y:100,w:80,h:80,z:1,color:''};
+  const items=[file,{...file,id:'bottom',y:60},{...file,id:'top',y:10},{...file,id:'other',fileId:13},
+    {...file,id:'note',type:'note' as const}];
+  expect(reviewFileChoices('file:12','old',items).map(i=>i.id)).toEqual(['old','top','bottom']);
+  expect(reviewFileChoices('file:12','old',items.slice(1)).map(i=>i.id)).toEqual(['top','bottom']);
+  expect(reviewTarget('file:12','top',items.map(i=>({...i,fileId:14}))).error).toContain('更换');
+  expect(reviewFileChoices('card:old','old',items)).toEqual([]);
+  expect(items[1].id).toBe('bottom');
+});
