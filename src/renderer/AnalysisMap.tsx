@@ -1,12 +1,81 @@
-import { metricOverview, type MetricLocation } from '../core/analysis-metrics';
+import { metricOverview, metricExcerpt, type MetricLocation, type MetricPoint } from '../core/analysis-metrics';
 import React, { useState } from 'react';
-import type { Report } from '../core/lattice';
+import { coverageLabel, type Report } from '../core/lattice';
 import { citationKey } from '../core/lattice-evidence';
 
-export function AnalysisMap({ report, jump, jumpQuote }: {
+type Jump = (ref:string, trigger:HTMLButtonElement, location?:MetricLocation)=>void;
+
+function MetricChart({group,points,report,jump,stale}:{
+  group:string; points:MetricPoint[]; report:Report; jump:Jump; stale?:boolean;
+}) {
+  const [selection,setChosen] = useState<MetricPoint[]>([]);
+  const chosen = React.useMemo(()=>selection.filter(point=>points.includes(point)),[points,selection]);
+  const panel = React.useRef<HTMLDivElement>(null);
+  const first = React.useRef<HTMLInputElement>(null);
+  const max = Math.max(...points.map(p=>p.value)) || 1;
+  const excerpts = chosen.map(point=>metricExcerpt(report,point));
+  const [a,b] = excerpts;
+  const differentTerms = a && b && JSON.stringify(a.terms) !== JSON.stringify(b.terms);
+  const shared = a && b && (a.source.id === b.source.id ||
+    (!!a.source.card && a.source.card === b.source.card) || (!!a.source.entry && a.source.entry === b.source.entry));
+  React.useLayoutEffect(()=>{
+    if (chosen.length === 2) {
+      panel.current?.focus({preventScroll:true});
+      panel.current?.scrollIntoView({block:'nearest'});
+    }
+  },[chosen]);
+  return <details open data-testid="metric-chart">
+    <summary>原文数值对照 · {group}</summary>
+    <div className="am-compare-head">
+      <span role="status">{chosen.length === 2 ? '取消一项可更换' : '勾选两项核对原文'} · {chosen.length}/2</span>
+      {!!chosen.length && <button type="button" className="lg-link" onClick={()=>{setChosen([]);requestAnimationFrame(()=>first.current?.focus());}}>清空选择</button>}
+    </div>
+    {points.map((p,i)=>{
+      const index = chosen.indexOf(p);
+      const caption = p.caption.before + p.caption.amount + p.caption.after;
+      return <div className="am-option" key={p.ref+':'+p.location.start} data-chosen={index>=0}>
+        <label>
+          <input ref={i===0 ? first : undefined} type="checkbox" checked={index>=0}
+            aria-label={'对照第'+(i+1)+'项 · '+p.ref+' · '+caption}
+            disabled={index<0 && chosen.length===2}
+            onChange={()=>setChosen(index<0 ? [...chosen,p] : chosen.filter(other=>other!==p))}/>
+        </label>
+        <button type="button" data-metric={p.ref + ':' + p.location.start} className="am-bar am-value" onClick={e => jump(p.ref, e.currentTarget, p.location)}>
+          <span title={p.quote}>{p.ref} · {p.caption.before}<b className="metric-amount">{p.caption.amount}</b>{p.caption.after}</span>
+          <span aria-hidden="true"><i style={{ width: p.value / max * 100 + '%' }} /></span>
+        </button>
+      </div>;
+    })}
+    {chosen.length===2 && <div ref={panel} tabIndex={-1} role="group" aria-label={group+' · 两项原文'} className="am-compare" data-testid="metric-pair">
+      {stale && <div className="lg-warning">历史片段 · 来源资料需复核</div>}
+      {a && b ? <>
+        <b>{shared ? '同一来源的两处记录' : '不同资料编号，独立性待核实'}</b>
+        {differentTerms && <div className="lg-warning">两段原文的限定词不同，请核对统计口径。</div>}
+        <div className="am-excerpts">
+          {excerpts.map((excerpt,i)=>excerpt && <section key={i}>
+            <b>第 {points.indexOf(chosen[i])+1} 项 · {excerpt.source.id}</b>
+            <p>{excerpt.before}<mark className="metric-amount">{chosen[i].location.text}</mark>{excerpt.after}</p>
+            {(differentTerms || excerpt.terms.length>0) && <div className="am-terms">
+              限定词 · {excerpt.terms.join('、') || '未识别到'}
+            </div>}
+            <small>{excerpt.source.fileScope ? coverageLabel(excerpt.source) : excerpt.source.layer === '选中' ? '起始卡片' : excerpt.source.layer}
+              {excerpt.source.truncated && ' · 已截取'}</small>
+            <button type="button" className="lg-link" onClick={e=>jump(chosen[i].ref,e.currentTarget,chosen[i].location)}>
+              定位第 {points.indexOf(chosen[i])+1} 项原文
+            </button>
+          </section>)}
+        </div>
+      </> : <p>无法唯一定位两项原文，请核对资料。</p>}
+    </div>}
+    <p className="lg-caption">同名同单位的数值仍需核对时间、对象和统计口径。</p>
+  </details>;
+}
+
+export function AnalysisMap({ report, jump, jumpQuote, stale }: {
+  stale?:boolean;
   report: Report;
   jumpQuote: (ref: string, quote: string, trigger: HTMLButtonElement) => void;
-  jump: (ref: string, trigger: HTMLButtonElement, location?: MetricLocation) => void;
+  jump: Jump;
 }) {
   const [active, setActive] = useState(0);
   const { charts: metrics, notes } = React.useMemo(() => metricOverview(report), [report]);
@@ -35,17 +104,8 @@ export function AnalysisMap({ report, jump, jumpQuote }: {
         <b>{i + 1} · {name(i)}</b><span>{r.judgment}</span>
       </button>)}
     </div>
-    {metrics.map(([key, points]) => {
-      const max = Math.max(...points.map(p => p.value)) || 1;
-      return <details key={key} open data-testid="metric-chart">
-        <summary>原文数值对照 · {key}</summary>
-        <p className="lg-caption">按原文同名同单位列示，请核对时间、对象和统计口径。</p>
-        {points.map((p, i) => <button key={i} type="button" data-metric={p.ref + ':' + p.location.start} className="am-bar am-value" onClick={e => jump(p.ref, e.currentTarget, p.location)}>
-          <span title={p.quote}>{p.ref} · {p.caption.before}<b className="metric-amount">{p.caption.amount}</b>{p.caption.after}</span>
-          <span aria-hidden="true"><i style={{ width: p.value / max * 100 + '%' }} /></span>
-        </button>)}
-      </details>;
-    })}
+    {metrics.map(([key,points])=><MetricChart key={report.key+':'+key} group={key} points={points}
+      report={report} stale={stale} jump={jump}/> )}
     {!!notes.length && <details data-testid="metric-notes">
       <summary>仅列原文 · {notes.length} 项未绘图</summary>
       {notes.map((note, i) => <p key={i}>

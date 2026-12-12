@@ -2,7 +2,7 @@ import type { Report } from './lattice';
 
 export type MetricLocation = { start: number; text: string };
 export type MetricCaption = { before:string; amount:string; after:string };
-type Point = { caption:MetricCaption; location: MetricLocation; indices: number[]; ref: string; label: string; value: number; quote: string };
+export type MetricPoint = { caption:MetricCaption; location: MetricLocation; indices: number[]; ref: string; label: string; value: number; quote: string };
 type Note = { location?: MetricLocation; ref: string; quote: string; reason: string };
 
 const metric = /(销售额|营收|销量|利润|成本|预算|报价|单价|库存|交付量|完成率|增长率|毛利率)\s*(?:为|是|[:：])?\s*(\d+(?:\.\d+)?)\s*(万元|亿元|元|件|台|吨|箱|%|％)/gu;
@@ -40,7 +40,7 @@ function metricCaption(source:Report['sources'][number], location:MetricLocation
 }
 
 export function metricOverview(report: Report) {
-  const groups = new Map<string, Map<string, Point>>();
+  const groups = new Map<string, Map<string, MetricPoint>>();
   const notes = new Map<string, Note>();
   for (const [index, row] of report.rows.entries()) {
     for (const { ref, quote } of [...row.citations, ...(row.counterCitations ?? [])]) {
@@ -73,7 +73,7 @@ export function metricOverview(report: Report) {
           continue;
         }
         const key = [m[1], m[3].replace('％','%'), ctx.scope].filter(Boolean).join(' · ');
-        const group = groups.get(key) ?? new Map<string, Point>();
+        const group = groups.get(key) ?? new Map<string, MetricPoint>();
         const previous = group.get(id);
         if (previous) {
           if (!previous.indices.includes(index)) previous.indices.push(index);
@@ -84,7 +84,7 @@ export function metricOverview(report: Report) {
       }
     }
   }
-  const charts: [string, Point[]][] = [];
+  const charts: [string, MetricPoint[]][] = [];
   for (const [key, group] of groups) {
     const points = [...group.values()];
     if (points.length > 1) charts.push([key, points]);
@@ -97,3 +97,21 @@ export function metricOverview(report: Report) {
 }
 
 export const quotedMetrics = (report: Report) => metricOverview(report).charts;
+
+// Use the clicked occurrence, even if another sentence contains the same number.
+// Keep comma-separated qualifications, but never join separate excerpt lines.
+export function metricExcerpt(report:Report, point:MetricPoint) {
+  const matches = report.sources.filter(source=>source.id === point.ref && source.layer !== '问题');
+  if (matches.length !== 1) return;
+  const [source] = matches;
+  const {start,text} = point.location;
+  if (!text || !Number.isSafeInteger(start) || start < 0 || !source.text.startsWith(text,start)) return;
+  const boundary = /[。！？；;\r\n]/u;
+  const before = source.text.slice(0,start).split(boundary).pop()!;
+  const after = source.text.slice(start+text.length).split(boundary)[0];
+  // These are literal clues, not a determination that two figures are comparable.
+  const sentence = before+text+after;
+  const fees = /(?:不包含|未包含|包含|不含|未含|含|免|另计|另收)(?:安装费|服务费|运输费|配送费|手续费|运费|税费)|(?:安装费|服务费|运输费|配送费|手续费|运费|税费)(?:另计|另付|另收|自理)/gu;
+  const terms = [...new Set([...(sentence.match(qualifier) ?? []),...(sentence.match(fees) ?? [])])].sort();
+  return {source,before,after,terms};
+}

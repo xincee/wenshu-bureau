@@ -549,7 +549,7 @@ export function LatticeDialog({
               </section>
             )}
           </div>
-          <AnalysisMap report={report} jump={jump} jumpQuote={jumpQuote} />
+          <AnalysisMap report={report} stale={history?.stale} jump={jump} jumpQuote={jumpQuote} />
           {history && !!tasks?.length && (
             <section className="lg-tasks" data-testid="check-list">
               <h4>

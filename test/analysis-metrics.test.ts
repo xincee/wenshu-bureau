@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { metricOverview } from '../src/core/analysis-metrics';
+import { metricExcerpt, metricOverview } from '../src/core/analysis-metrics';
 import type { Report } from '../src/core/lattice';
 
 function analyze(text: string, quotes = [text], truncated = false, fileScope?:Report['sources'][number]['fileScope']) {
@@ -63,4 +63,15 @@ it('preserves authored prefixes and percentage typography', () => {
   expect(analyze(text).charts[0][1][0].caption).toEqual({before:'正文摘要：甲完成率',amount:'88.50％',after:''});
   const file = '[文件卡] 项目.txt\n正文摘要：'+text;
   expect(analyze(file,undefined,false,'indexed').charts[0][1][0].caption.before).toBe('正文摘要：甲完成率');
+});
+
+it('pairs exact occurrences with nearby qualifications without crossing excerpt gaps', () => {
+  const text = '🧾甲报价80 元，含安装费。\n【中间省略】\n乙报价80 元，含运费。';
+  const points = analyze(text,['甲报价80 元','乙报价80 元']).charts[0][1];
+  const source = {id:'S1',text,sensitive:true,layer:'选中' as const};
+  const report:Report = {key:'',summary:'',question:'',disagreement:'',sourceHash:'',models:[],rows:[],sources:[source]};
+  expect(metricExcerpt(report,points[0])).toMatchObject({before:'🧾甲报价',after:'，含安装费',terms:['含安装费']});
+  expect(metricExcerpt(report,points[1])).toMatchObject({before:'乙报价',after:'，含运费',terms:['含运费']});
+  expect(metricExcerpt({...report,sources:[source,source]},points[0])).toBeUndefined();
+  expect(metricExcerpt({...report,sources:[{...source,text:'修改后'}]},points[1])).toBeUndefined();
 });
