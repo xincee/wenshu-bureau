@@ -21,6 +21,16 @@ function schedule(text:string) {
   });
 }
 
+export function hasScheduleQuote(body:string,quote:string) {
+  const at=body.indexOf(quote);
+  if (at<0 || at!==body.lastIndexOf(quote)) return false;
+  const events=schedule(body);
+  const matches=events.filter(e=>e && e.start>=at && e.end<=at+quote.length);
+  const first=matches[0];
+  return !!first && matches.length===1 &&
+    events.filter(e=>e?.subject===first.subject && e.kind===first.kind).length===1;
+}
+
 export function noteDateChange(source:Pick<Material,'text'|'truncated'>,current:string,quote:string) {
   const header=source.text.match(/^\[(?:便签|文字)\]\n/);
   if (!header || source.truncated || !quote || /\[(?:凭据|密钥|邮箱|号码)\]|…|【中间省略】/.test(source.text)) return;
@@ -51,3 +61,5 @@ export function noteDateChange(source:Pick<Material,'text'|'truncated'>,current:
   if (skeleton(old,before)!==skeleton(now,after)) return;
   return {before:a.date,after:b.date,days:b.day-a.day};
 }
+
+export type DateChange = NonNullable<ReturnType<typeof noteDateChange>>;

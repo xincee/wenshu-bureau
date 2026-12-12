@@ -1,3 +1,4 @@
+import type { DateChange } from '../core/date-change';
 import { limitScope } from '../core/budget-limit';
 import { BudgetLimit } from './BudgetLimit';
 import { changeCharts, type MetricChange } from '../core/analysis-metrics';
@@ -38,12 +39,15 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
   const [confirmed,setConfirmed] = useState(false);
   const [result,setResult] = useState<string[][]|null>();
   const [values,setValues] = useState<(MetricChange|null)[][]|null>();
-  const [reading,setReading] = useState(false);
+  const [dates,setDates] = useState<(DateChange|null)[][]|null>();
+  const [reading,setReading] = useState<'dates'|'values'>();
   const [busy,setBusy] = useState(false);
   const {ref,fileReview:file,comparison,rows} = group;
   const needsConsent = comparison?.sensitive && !confirmed;
   const rowNodes = React.useRef(new Map<number,HTMLDivElement>());
+  const blocked = !!file && (!!file.unavailable || result===null || values===null || dates===null);
   const preview = React.useMemo(()=>{
+    if (blocked) return;
     if ((!comparison || needsConsent) && !values) return;
     const entries = rows.flatMap((row,i)=>row.evidence.flatMap(({quote},j)=>{
       const change = values ? values[i][j] : comparison?.change(quote);
@@ -54,26 +58,29 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
     const first = new Map<number,string>();
     for (const [key,start] of locations) if (!first.has(start)) first.set(start,key);
     return {charts,locations,first};
-  },[comparison,needsConsent,rows,values]);
+  },[blocked,comparison,needsConsent,rows,values]);
   const locate = (index:number)=>{
     const el = rowNodes.current.get(index);
     el?.focus({preventScroll:true});
     el?.scrollIntoView({block:'nearest'});
   };
-  const compareValues = async()=>{
-    if (values) { setValues(undefined); return; }
-    if (!file?.revision || !result || !file.canCompareValues || reading) return;
-    setReading(true);
+  const compare = async(kind:'dates'|'values')=>{
+    if (reading || !file?.revision || !result) return;
+    if (kind==='dates' && dates) { setDates(undefined); return; }
+    if (kind==='values' && values) { setValues(undefined); return; }
+    const aligned = <T,>(next:T[][]|null)=>next && next.length===rows.length &&
+      next.every((list,i)=>list.length===rows[i].evidence.length) ? next : null;
+    setReading(kind);
     try {
-      const next = await api.latticeFileValues(projectId,reportKey,ref,file.revision);
-      setValues(next && next.length===rows.length &&
-        next.every((list,i)=>list.length===rows[i].evidence.length) ? next : null);
-    } catch { setValues(null); }
-    finally { setReading(false); }
+      if (kind==='dates' && file.canCompareDates)
+        setDates(aligned(await api.latticeFileDates(projectId,reportKey,ref,file.revision)));
+      if (kind==='values' && file.canCompareValues)
+        setValues(aligned(await api.latticeFileValues(projectId,reportKey,ref,file.revision)));
+    } catch { if (kind==='dates') setDates(null); else setValues(null); }
+    finally { setReading(undefined); }
   };
   const [recovering,setRecovering] = useState(false);
   const [recovery,setRecovery] = useState<Awaited<ReturnType<typeof api.latticeFileRecovery>>>();
-  const blocked = !!file && (!!file.unavailable || result===null || values===null);
   React.useEffect(()=>{
     if (!blocked) { setRecovery(undefined); return; }
     let current = true;
@@ -90,6 +97,7 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
       if (recovery.action==='refresh' && info.action==='refresh') {
         setResult(undefined);
         setValues(undefined);
+        setDates(undefined);
       }
       setRecovery(info);
     } catch { setRecovery({message:'文件状态更新失败，请重新检查。'}); }
@@ -121,9 +129,18 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
       <div role="status">
         {result && '仅核对已提取的文字，可能未覆盖全文。'}
       </div>
+      {!blocked && result && file.canCompareDates && <div className="lg-file-values">
+        <button type="button" className="lg-link" aria-pressed={!!dates} aria-disabled={!!reading} onClick={()=>compare('dates')}>
+          {reading==='dates' ? '正在核对日期…' : dates ? '撤销本次日期授权 '+ref : '允许本次在本机读取 '+ref+' 的排期日期'}
+        </button>
+        <div role="status">
+          {dates && !dates.some(list=>list.some(Boolean)) ? '未找到能可靠对照的日期变化，请核对原件。' :
+           !dates ? '仅返回所引排期的新旧日期和自然日差，关闭后清除。' : null}
+        </div>
+      </div>}
       {!blocked && result && file.canCompareValues && <div className="lg-file-values">
-        <button type="button" className="lg-link" aria-pressed={!!values} aria-disabled={reading} onClick={compareValues}>
-          {reading ? '正在核对数值…' : values ? '撤销本次数值授权 '+ref : '允许本次在本机读取 '+ref+' 的可比数值'}
+        <button type="button" className="lg-link" aria-pressed={!!values} aria-disabled={!!reading} onClick={()=>compare('values')}>
+          {reading==='values' ? '正在核对数值…' : values ? '撤销本次数值授权 '+ref : '允许本次在本机读取 '+ref+' 的可比数值'}
         </button>
         <div role="status">
           {values && !preview?.charts.size ? '未找到能可靠对照的数值变化，请核对原件。' :
@@ -137,7 +154,7 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
       </button>
     </div>}
     {!!preview?.charts.size && <p className="lg-change-summary" role="status">
-      当前预览 · {preview.charts.size} 项变化，仅含 {ref} 可比引文。历史报告保留原值。
+      当前预览 · {preview.charts.size} 项数值变化，仅含 {ref} 可比引文。历史报告保留原值。
     </p>}
     {rows.map((row,i)=><div key={row.index} className="lg-impact-row" tabIndex={-1}
       ref={el=>{if(el) rowNodes.current.set(row.index,el); else rowNodes.current.delete(row.index);}}>
@@ -147,7 +164,8 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
         const key = row.index+':'+j;
         const start = preview?.locations.get(key);
         const chart = start===undefined ? undefined : preview?.charts.get(start);
-        const date = !chart && !needsConsent && status==='当前未找到原句' ? comparison?.dateChange(quote) : undefined;
+        const date = blocked || chart || needsConsent ? undefined : dates?.[i]?.[j] ??
+          (status==='当前未找到原句' ? comparison?.dateChange(quote) : undefined);
         const same = quote===row.judgment;
         return <div className="lg-impact-proof" key={quote}>
           <span>{direction}{same && !status && ' · 与判断相同'}</span>{!same && <ReviewText text={quote}/>}

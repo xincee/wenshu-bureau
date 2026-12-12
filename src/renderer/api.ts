@@ -399,6 +399,7 @@ export const api = {
   boardAnalyzeRelation: (projectId: number, fromId: string, toId: string, opts: AnalyzeRelationOpts = {}) => call<RelationAnalyzeResponse>('boardAnalyzeRelation', projectId, fromId, toId, opts),
   latticeFileRecovery:(id:number,key:string,ref:string,revision:number,action?:string)=>
     call<{message:string;action?:'refresh'|'update'|'retry'}>('latticeFileRecovery',id,key,ref,revision,action),
+  latticeFileDates:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/date-change').DateChange|null)[][]|null>('latticeFileDates',id,key,ref,revision),
   latticeFileValues:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/analysis-metrics').MetricChange|null)[][]|null>('latticeFileValues',id,key,ref,revision),
   projectBudgetLimit:(id:number,scope:string,write?:{limit:string|null})=>
     call<{limit:string|null;editable:boolean}>('projectBudgetLimit',id,scope,write),

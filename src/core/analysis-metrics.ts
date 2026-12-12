@@ -6,6 +6,9 @@ export type MetricPoint = { caption:MetricCaption; location: MetricLocation; ind
 type Note = { location?: MetricLocation; ref: string; quote: string; reason: string };
 
 const metric = /(销售额|营收|销量|利润|成本|预算|报价|单价|库存|交付量|完成率|增长率|毛利率)\s*(?:为|是|[:：])?\s*(\d+(?:\.\d+)?)\s*(万元|亿元|元|件|台|吨|箱|%|％)/gu;
+export function hasMetricQuote(quote:string) {
+  return !!quote.match(metric);
+}
 const qualifier = /(?:\d{2,4}年)?(?:\d{1,2}月(?:\d{1,2}日)?|第?[一二三四1-4]季度|[上下]半年)|\d{4}年|\d{4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?|(?:本|上|下|去|今|明)(?:月|季|周|年)|未含税|不含税|含税|未税|税前|税后|人民币|港币|港元|新台币|台币|美元|欧元|CNY|RMB|HKD|USD|EUR|实际|预计|目标|计划|累计|[净毛总](?=利润|成本|销量|营收|销售额|预算)/gi;
 const boundary = /[，,。；;！？\n]/u;
 

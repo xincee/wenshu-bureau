@@ -2,7 +2,7 @@ import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
 import { budgetLimit } from '../core/budget-limit';
-import { fileMetricChange } from '../core/analysis-metrics';
+import { fileChanges } from '../core/file-changes';
 import { sourceImpacts, fileQuoteStatus } from '../core/lattice-impact';
 import {knowledgeWarnings, previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
 import type {Selection as GridSelection, Run as GridRun} from '../core/lattice';
@@ -2335,7 +2335,16 @@ export class Api {
     const review = this.#reviewFile(id,key,ref,revision);
     if (!review?.group.fileReview?.canCompareValues) return null;
     const {group,source,indexed} = review;
-    return group.rows.map(row=>row.evidence.map(({quote})=>fileMetricChange(source,indexed,quote) ?? null));
+    const changes = fileChanges(source,indexed);
+    return group.rows.map(row=>row.evidence.map(({quote})=>changes?.value(quote) ?? null));
+  }
+
+  latticeFileDates(id:number,key:string,ref:string,revision:number) {
+    const review = this.#reviewFile(id,key,ref,revision);
+    if (!review?.group.fileReview?.canCompareDates) return null;
+    const {group,source,indexed} = review;
+    const changes = fileChanges(source,indexed);
+    return group.rows.map(row=>row.evidence.map(({quote})=>changes?.date(quote) ?? null));
   }
 
   latticePreview(id: number, input: GridSelection) {
