@@ -419,27 +419,42 @@ export class ContentIndex implements ContentSearch {
 
   getClueText(fileId: number, fingerprint: string): { text: string; pageStarts?: number[]; tables?: string[]; limited?: boolean; totalPages?:number } | undefined {
     const row = this.all('SELECT text, pages FROM clue_texts WHERE file_id = ? AND fingerprint = ?', [fileId, fingerprint])[0];
-    if (row) return { text: String(row.text), ...JSON.parse(String(row.pages)) };
+    if (!row) return;
+    // A broken cache entry must not prevent fallback to indexed text or the original file.
+    let meta;
+    try {
+      meta = JSON.parse(String(row.pages));
+    } catch {
+      return;
+    }
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return;
+    const { pageStarts, tables, limited, totalPages } = meta;
+    if (pageStarts !== undefined && (!Array.isArray(pageStarts) ||
+      !pageStarts.every(n => Number.isSafeInteger(n) && n >= 0))) return;
+    if (tables !== undefined && (!Array.isArray(tables) || !tables.every(t => typeof t === 'string'))) return;
+    if (limited !== undefined && typeof limited !== 'boolean') return;
+    if (totalPages !== undefined && (!Number.isSafeInteger(totalPages) || totalPages < 0)) return;
+    return { text: String(row.text), pageStarts, tables, limited, totalPages };
   }
 
   count(): number {
     return Number(this.all('SELECT COUNT(*) AS n FROM texts')[0].n);
   }
 
-  remove(ids: number[]) {
-    if (!ids.length) return;
-    for (const c of chunks(ids, 500)) {
-      const params = c.map(() => '?').join(',');
-      this.db.run(`DELETE FROM texts WHERE file_id IN (${params})`, c);
-      this.db.run(`DELETE FROM clue_texts WHERE file_id IN (${params})`, c);
+  private deleteEntries(ids?: number[]) {
+    const where = ids ? ` WHERE file_id IN (${ids.map(() => '?').join(',')})` : '';
+    for (const table of ['texts', 'clue_texts']) {
+      this.db.run(`DELETE FROM ${table}${where}`, ids);
+      if (this.db.getRowsModified() > 0) this.touch();
     }
-    this.touch();
+  }
+
+  remove(ids: number[]) {
+    for (const batch of chunks(ids, 500)) this.deleteEntries(batch);
   }
 
   clear() {
-    this.db.run('DELETE FROM texts');
-    this.db.run('DELETE FROM clue_texts');
-    this.touch();
+    this.deleteEntries();
   }
 
   /** File ids whose text contains the term (ASCII case-insensitive). */

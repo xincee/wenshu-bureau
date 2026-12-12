@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { strToU8, zipSync } from 'fflate';
-import { Store } from '../src/core/store';
+import { Store, loadSql } from '../src/core/store';
 import { scanRoot } from '../src/core/indexer';
 import {
   ContentIndex, cleanOcrText, contentJobKind, decodeText, looksScanned, extractDocText, makeSnippet, normalizeText, officeText, ooxmlText, MAX_TEXT_CHARS,
@@ -125,4 +125,48 @@ describe('content index + search', () => {
     const fresh = await ContentIndex.open(p, WASM);
     expect(fresh.count()).toBe(0);
   });
+});
+
+it('treats damaged clue metadata as a cache miss and preserves other content', async () => {
+  const p = path.join(tmpDir(), 'content.db');
+  const index = await ContentIndex.open(p, WASM);
+  index.set(1, 'fallback', 'text');
+  for (const id of [1, 2, 3]) index.setClueText(id, 'v1', { text: 'source', pageStarts: [0] });
+  index.close();
+  const SQL = await loadSql(WASM);
+  const db = new SQL.Database(fs.readFileSync(p));
+  db.run('UPDATE clue_texts SET pages = ? WHERE file_id = 1', ['{']);
+  db.run('UPDATE clue_texts SET pages = ? WHERE file_id = 2', ['{"pageStarts":"bad"}']);
+  fs.writeFileSync(p, db.export());
+  db.close();
+  const reopened = await ContentIndex.open(p, WASM);
+  try {
+    expect(reopened.getClueText(1, 'v1')).toBeUndefined();
+    expect(reopened.getClueText(2, 'v1')).toBeUndefined();
+    expect(reopened.get(1)?.text).toBe('fallback');
+    expect(reopened.getClueText(3, 'v1')).toEqual({ text: 'source', pageStarts: [0] });
+  } finally { reopened.close(); }
+});
+
+it('skips empty cleanups but persists deletions from either index across batches', async () => {
+  const p = path.join(tmpDir(), 'content.db');
+  const index = await ContentIndex.open(p, WASM);
+  index.remove([99]);
+  index.clear();
+  index.save();
+  expect(fs.existsSync(p)).toBe(false);
+  index.set(1, 'body', 'text');
+  index.setClueText(701, 'v1', { text: 'source' });
+  index.save();
+  index.remove(Array.from({ length: 600 }, (_, i) => i + 1));
+  index.save();
+  const snapshot = await ContentIndex.open(p, WASM);
+  expect(snapshot.ids()).toEqual([]);
+  expect(snapshot.clueIds()).toEqual([701]);
+  snapshot.close();
+  index.remove([701]);
+  index.close();
+  const reopened = await ContentIndex.open(p, WASM);
+  expect(reopened.clueIds()).toEqual([]);
+  reopened.close();
 });
