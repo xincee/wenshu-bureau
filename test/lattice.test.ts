@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { Store } from '../src/core/store';
 import { createProject, getBoard, saveBoard, isDerivedCardStale } from '../src/core/projects';
-import { addCheckTasks, checkTasks, readSnapshot, addReport, arrange, protect, type Run } from '../src/core/lattice';
+import { projectChecks, addCheckTasks, checkTasks, readSnapshot, addReport, arrange, protect, type Run } from '../src/core/lattice';
 import {
   resetLatticeGrants,
   previewLattice,
@@ -233,6 +233,16 @@ it('merges checks per snapshot, keeps edited tasks unique and roundtrips complet
   const saved = getBoard(store, id);
   expect(saved.items.find((i) => i.id === parent.id)?.meta?.latticeSnapshot).toBe(parent.meta!.latticeSnapshot);
   expect(checkTasks(saved, parent.id, report!)[0].status).toBe('已完成');
+  const stale = new Map([[parent.id, true]]);
+  expect(projectChecks(saved.items, stale)).toMatchObject([{
+    text: '已向检测机构确认', original: '核对报告日期。', done: true, warning: '来源资料已变化',
+  }]);
+  expect(projectChecks(saved.items.filter((i) => i.id !== parent.id), stale)[0]).toMatchObject({
+    source: undefined, warning: '原分析卡已移除', done: true,
+  });
+  expect(projectChecks(saved.items, new Map())[0].warning).toBe('');
+  const broken = saved.items.map((i) => i.id === parent.id ? { ...i, meta: { latticeSnapshot: '{' } } : i);
+  expect(projectChecks(broken, stale)[0].warning).toBe('无法匹配原始建议');
   expect(() => addCheckTasks(saved, parent.id, ids, () => 'again')).toThrow(/没有可新建/);
   expect(() => addCheckTasks(saved, 'missing', ids, () => 'again')).toThrow(/移除/);
 });

@@ -70,6 +70,7 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   const page = await browser.newPage({ viewport: { width: 1320, height: 860 } });
   page.setDefaultTimeout(5000);
+  let archived = false;
   const errors = [];
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -78,7 +79,7 @@ try {
   await page.exposeFunction('invoke', async (method, ...args) => {
     switch (method) {
       case 'getProject':
-        return core.getProject(db, id);
+        return archived ? { ...core.getProject(db, id), status: 'archived' } : core.getProject(db, id);
       case 'getBoard':
         return { ...core.getBoard(db, id), fileState: {}, evidence: {} };
       case 'saveBoard':
@@ -206,6 +207,41 @@ try {
   assert.equal(await firstTask.getAttribute('aria-pressed'), 'false');
   await page.getByTestId('board-redo').click();
   assert.equal(await firstTask.getAttribute('aria-pressed'), 'true');
+  assert.equal(calls, 1);
+  const openChecks = page.getByTestId('open-checks');
+  const overview = page.getByTestId('check-overview');
+  await openChecks.click();
+  await overview.getByText('已完成 1 / 2').waitFor();
+  if (process.env.OVERVIEW_CAPTURE) await overview.screenshot({ path: process.env.OVERVIEW_CAPTURE });
+  await overview.getByRole('button', { name: '待核查 1' }).click();
+  assert.equal(await overview.locator('article').count(), 1);
+  await overview.getByRole('button', { name: '标记完成' }).click();
+  await overview.getByRole('status').waitFor();
+  await overview.getByRole('button', { name: '已完成 2' }).click();
+  await overview.getByRole('searchbox').fill('竞争性假设');
+  assert.equal(await overview.locator('article').count(), 1);
+  await overview.getByRole('button', { name: '重新打开' }).click();
+  await overview.getByRole('button', { name: '全部 2' }).click();
+  await overview.getByRole('button', { name: '定位分析卡' }).click();
+  await page.locator('.pb-item.sel[data-lattice]').waitFor();
+  await page.keyboard.press('Delete');
+  await waitCount(5);
+  await openChecks.click();
+  await overview.getByRole('button', { name: '需复查 2' }).click();
+  assert.equal(await overview.getByText(/原分析卡已移除/).count(), 2);
+  assert.equal(await overview.getByText('定位分析卡').count(), 0);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('board-undo').click();
+  await waitCount(6);
+  await openChecks.click();
+  await overview.getByRole('button', { name: '需复查 0' }).waitFor();
+  await overview.getByText('定位任务').first().click();
+  await page.locator('.pb-item.sel [data-testid="check-card"]').waitFor();
+  archived = true;
+  await page.reload();
+  await openChecks.click();
+  await overview.getByText('只读').waitFor();
+  assert.equal(await overview.getByRole('button', { name: /标记完成|重新打开/ }).count(), 0);
   assert.equal(calls, 1);
   assert.deepEqual(errors, []);
   console.log('PASS: cloud review, matrix, source links, autosave and undo');

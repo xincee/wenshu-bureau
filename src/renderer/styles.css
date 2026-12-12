@@ -1108,3 +1108,13 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-check [aria-pressed="true"] ~ div {text-decoration:line-through}
 .pb-item[data-lattice]:not(.is-collapsed) .pb-derived-inner {height:100%;overflow:auto}
 .pb-item[data-lattice]:not(.is-collapsed) .pb-derived-body {overflow:auto;min-height:0}
+
+.check-overview .check-progress,.check-overview article,.check-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.check-progress progress {flex:1;min-width:90px;accent-color:var(--primary)}
+.check-overview .lg-filters {margin:16px 0}
+.check-overview .input {width:auto;flex:1;min-width:160px}
+.check-overview article {border-top:1px solid var(--line);padding:14px 0;gap:14px}
+.check-overview article > div:first-child {flex:1 1 260px;overflow-wrap:anywhere}
+.check-overview article strong {display:block;margin:5px 0;white-space:pre-wrap}
+.check-overview article span {color:var(--warn)}
+.check-overview p {margin:6px 0;font-size:13px}

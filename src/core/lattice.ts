@@ -354,3 +354,26 @@ export function addCheckTasks(board: Snap, source: string, selected: string[], n
   }
   return { items, edges };
 }
+
+// Read each referenced snapshot once, and only while the project overview is open.
+export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boolean>) {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const originals = new Map<string, Map<string, string>>();
+  return items.flatMap((item) => {
+    const source = item.meta?.taskSource;
+    if (!source || item.type !== 'note') return [];
+    const parent = byId.get(source);
+    if (!originals.has(source)) {
+      const report = readSnapshot(parent?.meta?.latticeSnapshot ?? '');
+      const suggestions = report ? checkTasks({ items: [], edges: [] }, source, report) : [];
+      originals.set(source, new Map(suggestions.map((t) => [t.id, t.text])));
+    }
+    const original = originals.get(source)?.get(item.id);
+    const warning = !parent ? '原分析卡已移除' : !original ? '无法匹配原始建议' :
+      stale.get(source) ? '来源资料已变化' : '';
+    return [{
+      id: item.id, text: item.text, done: !!item.meta?.taskDone, perspective: item.meta?.perspective,
+      source: parent?.id, original, warning,
+    }];
+  });
+}

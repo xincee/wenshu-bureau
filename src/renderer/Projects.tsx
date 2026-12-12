@@ -1,3 +1,4 @@
+import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
 import {arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -265,6 +266,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [saving, setSaving] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   const [drawer, setDrawer] = useState(false);
   const [dropHot, setDropHot] = useState(false);
+  const [showChecks, setShowChecks] = useState(false);
   const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;stale:boolean}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const layoutKey = 'lattice-auto-' + projectId;
@@ -1177,6 +1179,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
 
   // ---------------------------------------------------------------- render
   const items = board.items;
+  const taskItems = items.filter((it) => it.type === 'note' && it.meta?.taskSource);
+  const toggleTask = (id: string) => {
+    if (readOnly || archived) return;
+    const current = boardRef.current;
+    commit({ ...current, items: current.items.map((item) => item.id === id && item.meta?.taskSource
+      ? { ...item, meta: { ...item.meta, taskDone: !item.meta.taskDone } } : item) });
+  };
   const datedEvidence = useMemo(() => clue && timelineOpen ? clueCharts(items, files).timeline : [], [clue, timelineOpen, items, files]);
   const changedPremises = useMemo(() => clue ? premiseAlerts(board, files, ymd()) : [], [clue, items, files]);
   const decisionBoard = useMemo(() => ({ items, edges: board.edges, files: [...files.values()] }), [items, board.edges, files]);
@@ -1550,6 +1559,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   return (
     <div className="pb-wrap">
       <div className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-testid="board-toolbar">
+        {taskItems.length > 0 && (
+          <button className="btn btn-sm" data-testid="open-checks" onClick={() => setShowChecks(true)}>
+            核查总览 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}
+          </button>
+        )}
         {!readOnly && <>
         {!archived && <>
           <button className="btn btn-sm btn-primary" data-testid="lattice-open" disabled={!items.some(it=>it.type!=='frame')}
@@ -1953,12 +1967,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               editing={!readOnly && editing === it.id}
               dimmed={isItemDimmed(it)}
               stale={it.meta?.taskSource ? (staleById.get(it.meta.taskSource) ?? true) : (staleById.get(it.id) ?? false)}
-              onToggleTask={() => {
-                if (readOnly || archived) return;
-                const current = boardRef.current;
-                commit({ ...current, items: current.items.map((item) => item.id === it.id
-                  ? { ...item, meta: { ...item.meta, taskDone: !item.meta?.taskDone } } : item) });
-              }}
+              onToggleTask={() => toggleTask(it.id)}
               pendingResynth={pendingResynthId === it.id}
               canPromote={!!kb}
               onDown={(e) => onItemDown(e, it)}
@@ -2095,6 +2104,17 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
+      {showChecks && <CheckOverview items={items} stale={staleById}
+        onToggle={readOnly || archived ? undefined : toggleTask}
+        onClose={() => setShowChecks(false)}
+        onLocate={(id) => {
+          const item = boardRef.current.items.find((it) => it.id === id);
+          if (!item) return;
+          setShowChecks(false);
+          setSelEdge(null);
+          setSel(new Set([id]));
+          centerOn(item);
+        }} />}
       {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={historyGrid}
         tasks={checkTasks(board, historyGrid.source, historyGrid.report)}
         onCreateTasks={readOnly || archived ? undefined : (ids) => {

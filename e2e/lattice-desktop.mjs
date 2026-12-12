@@ -179,6 +179,11 @@ try {
   assert.equal(await next.page.getByTestId('lattice-auto').getAttribute('aria-pressed'), 'false');
   assert.equal(await next.page.getByTestId('toggle-check').getAttribute('aria-pressed'), 'true');
   assert.match(await next.page.getByTestId('check-card').innerText(), /来源已变化/);
+  await next.page.getByTestId('open-checks').click();
+  const overview = next.page.getByTestId('check-overview');
+  await overview.getByRole('button', { name: '需复查 1' }).click();
+  await overview.getByText('来源资料已变化，请复查').waitFor();
+  await next.page.keyboard.press('Escape');
   await next.page.getByTestId('lattice-history').click();
   await next.page.getByTestId('check-list').getByText(/已完成 1 \/ 1 · 待创建 1/).waitFor();
   await next.page.getByTestId('lattice-report').waitFor();
@@ -190,6 +195,7 @@ try {
   await next.page.keyboard.press('Escape');
   await next.page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
   await next.page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'true');
+  assert.equal(await next.page.getByTestId('open-checks').count(), 0);
   assert.deepEqual(errors, []);
   console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');
 } finally {
