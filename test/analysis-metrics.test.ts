@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { metricExcerpt, metricOverview } from '../src/core/analysis-metrics';
+import { metricExcerpt, metricOverview, metricHints } from '../src/core/analysis-metrics';
 import type { Report } from '../src/core/lattice';
 
 function analyze(text: string, quotes = [text], truncated = false, fileScope?:Report['sources'][number]['fileScope']) {
@@ -103,4 +103,15 @@ it('keeps a partial excerpt separate from conditions beyond omissions',()=>{
   expect(inspectTerms('不含税【中间省略】报价80元，另收运费…',0,true)).toMatchObject({
     terms:[],pendingTerms:['另收运费'],partial:true,
   });
+});
+
+it('keeps different warnings on their own rows and ordinary values unmarked',()=>{
+  const plain = inspectTerms('报价80元');
+  const partial = inspectTerms('报价80元',0,true);
+  const both = inspectTerms('报价90元，含运费',0,true);
+  expect(metricHints([plain,partial,both,undefined])).toEqual({
+    common:'',rows:['','资料节选','条件归属待核对 · 资料节选','原文位置待核对'],
+  });
+  expect(metricHints([partial,partial]).common).toBe('资料节选');
+  expect(metricHints([]).common).toBe('');
 });

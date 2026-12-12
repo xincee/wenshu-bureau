@@ -1,6 +1,6 @@
 import type { FileTextInfo } from '../core/content';
 import { citedDates, type FindingQuote } from '../core/lattice-evidence';
-import { quotedMetrics } from '../core/analysis-metrics';
+import { quotedMetrics, metricExcerpt, metricHints } from '../core/analysis-metrics';
 import { ExportModal } from './ExportModal';
 import { FileLabel } from './FileLabel';
 import { CheckOverview } from './CheckOverview';
@@ -2757,6 +2757,7 @@ function BoardItemView({
   const [showAll, setShowAll] = useState(false);
   const group = insight?.views.includes(view) ? view : insight?.views[0];
   const points = insight?.charts.find(([name]) => name === group)?.[1];
+  const hints = useMemo(()=>metricHints(insight && points ? points.map(point=>metricExcerpt(insight.report,point)) : []),[insight,points]);
   const timeline = group === '引文时间轴';
   const previewSource = (ref:string,quote:string) => {
     const kind = timeline ? '日期' : '数值';
@@ -2920,14 +2921,18 @@ function BoardItemView({
                       显示第 {from + 1}–{from + 4} {timeline ? '条' : '项'}
                       {timeline && insight.events.slice(from + 4).some(e => !e.year) && ' · 展开可看年份未明的记录'}
                     </small>}
+                    {hints.common && <small className="am-hint">全部数值 · {hints.common}</small>}
                     {points ? points.slice(0, limit).map((point, i) => {
                       const caption = point.caption.before + point.caption.amount + point.caption.after;
                       return (
                       <span className="pb-visual-row" key={group + ':' + i}>
                       <button type="button" className="pb-read" {...previewSource(point.ref,caption)} onMouseDown={stop} onDoubleClick={stop}
+                        aria-label={point.ref+' · '+caption+(hints.rows[i] ? '，'+hints.rows[i] : '')}
                         title={'查看原文数值 · ' + point.quote}
                         onClick={e => { e.stopPropagation(); onHistory(point.ref + ':' + point.location.start); }}>
-                        <span>{point.ref}</span><span>{point.caption.before}<b className="metric-amount">{point.caption.amount}</b>{point.caption.after}</span>
+                        <span>{point.ref}</span><span>{point.caption.before}<b className="metric-amount">{point.caption.amount}</b>{point.caption.after}
+                          {!hints.common && hints.rows[i] && <small className="am-hint">{hints.rows[i]}</small>}
+                        </span>
                         <span aria-hidden="true"><i style={{ width: (max ? point.value / max * 100 : 0) + '%' }} /></span>
                       </button>
                       {locateButton(point.ref,caption)}

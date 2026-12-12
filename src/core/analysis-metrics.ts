@@ -132,3 +132,13 @@ function conditionWords(clause:string) {
   // Consume complete fee phrases first so 不含税费 cannot also yield 含税.
   return [...(clause.match(fees) ?? []), ...(clause.replace(fees,' ').match(qualifier) ?? [])];
 }
+
+// Keep identical warnings together without hiding which rows they apply to.
+export function metricHints(excerpts: ReturnType<typeof metricExcerpt>[]) {
+  const rows = excerpts.map(excerpt => excerpt ? [
+    excerpt.pendingTerms.length && '条件归属待核对',
+    excerpt.partial && '资料节选',
+  ].filter(Boolean).join(' · ') : '原文位置待核对');
+  const common = rows.length > 1 && rows.every(hint=>hint===rows[0]) ? rows[0] : '';
+  return {rows,common};
+}

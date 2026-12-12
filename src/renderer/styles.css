@@ -1294,6 +1294,7 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .am-bar i {display:block; background:var(--primary); height:10px; border-radius:4px}
 .am-modes legend {font-size:15px; font-weight:600; margin-bottom:8px}
 .am-value {grid-template-columns:minmax(0,1fr) 38%}
+.am-hint {display:block;color:var(--warn-text-strong);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .am-value > span:first-child {white-space:normal;overflow:visible}
 .metric-amount {display:inline-block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:700;font-variant-numeric:tabular-nums}
 .pb-canvas > .pb-selbar {width:max-content; flex-wrap:wrap; justify-content:center; max-height:40%; overflow:auto; row-gap:6px}

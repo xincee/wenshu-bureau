@@ -1081,6 +1081,13 @@ try {
   const pick = priceChart.getByRole('checkbox');
   const pair = priceChart.getByTestId('metric-pair');
   const beforePair = calls;
+  assert.equal(await pair.count(),0);
+  assert.deepEqual(await priceChart.locator('.am-hint').allTextContents(),['全部数值 · 条件归属待核对']);
+  assert.equal(await priceChart.getByRole('checkbox',{name:/条件归属待核对/}).count(),3);
+  assert.equal(await priceChart.getByRole('button',{name:/条件归属待核对/}).count(),3);
+  assert(await priceChart.locator('.am-value').evaluateAll(rows=>rows.every(el=>el.scrollWidth<=el.clientWidth+1)));
+  assert.equal(await map.getByTestId('metric-chart').nth(1).locator('.am-hint').count(),0);
+  if (process.env.PAIR_CAPTURE) await priceChart.screenshot({path:process.env.PAIR_CAPTURE+'-before.png'});
   await pick.first().press('Space');
   await pick.nth(1).press('Space');
   await pair.waitFor();
@@ -1152,6 +1159,8 @@ try {
   await metricCard.getByRole('button', { name:'收起摘要' }).click();
   assert(await brief.evaluate(el => el.clientHeight < el.scrollHeight));
   assert.equal(await miniBars.count(), 3);
+  assert.deepEqual(await mini.locator('.am-hint').allTextContents(),['全部数值 · 条件归属待核对']);
+  if (process.env.PAIR_CAPTURE) await mini.screenshot({path:process.env.PAIR_CAPTURE+'-mini.png'});
   assert.doesNotMatch(await mini.innerText(), /50元/);
   assert.deepEqual(await miniBars.locator('i').evaluateAll(bars => bars.map(bar => Math.round(parseFloat(bar.style.width)))), [100,67,75]);
   for (const zoom of ['缩小','放大']) {

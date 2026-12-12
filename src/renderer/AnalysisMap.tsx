@@ -1,4 +1,4 @@
-import { metricOverview, metricExcerpt, type MetricLocation, type MetricPoint } from '../core/analysis-metrics';
+import { metricOverview, metricExcerpt, metricHints, type MetricLocation, type MetricPoint } from '../core/analysis-metrics';
 import React, { useState } from 'react';
 import { coverageLabel, type Report } from '../core/lattice';
 import { citationKey } from '../core/lattice-evidence';
@@ -13,7 +13,9 @@ function MetricChart({group,points,report,jump,stale}:{
   const panel = React.useRef<HTMLDivElement>(null);
   const first = React.useRef<HTMLInputElement>(null);
   const max = Math.max(...points.map(p=>p.value)) || 1;
-  const excerpts = chosen.map(point=>metricExcerpt(report,point));
+  const context = React.useMemo(()=>new Map(points.map(point=>[point,metricExcerpt(report,point)])),[points,report]);
+  const hints = metricHints([...context.values()]);
+  const excerpts = chosen.map(point=>context.get(point));
   const [a,b] = excerpts;
   const differentTerms = a && b && JSON.stringify(a.terms) !== JSON.stringify(b.terms);
   const pending = !!(a?.pendingTerms.length || b?.pendingTerms.length);
@@ -31,18 +33,22 @@ function MetricChart({group,points,report,jump,stale}:{
       <span role="status">{chosen.length === 2 ? '取消一项可更换' : '勾选两项核对原文'} · {chosen.length}/2</span>
       {!!chosen.length && <button type="button" className="lg-link" onClick={()=>{setChosen([]);requestAnimationFrame(()=>first.current?.focus());}}>清空选择</button>}
     </div>
+    {hints.common && <small className="am-hint">全部数值 · {hints.common}</small>}
     {points.map((p,i)=>{
       const index = chosen.indexOf(p);
       const caption = p.caption.before + p.caption.amount + p.caption.after;
+      const hint = hints.rows[i];
       return <div className="am-option" key={p.ref+':'+p.location.start} data-chosen={index>=0}>
         <label>
           <input ref={i===0 ? first : undefined} type="checkbox" checked={index>=0}
-            aria-label={'对照第'+(i+1)+'项 · '+p.ref+' · '+caption}
+            aria-label={'对照第'+(i+1)+'项 · '+p.ref+' · '+caption+(hint ? '，'+hint : '')}
             disabled={index<0 && chosen.length===2}
             onChange={()=>setChosen(index<0 ? [...chosen,p] : chosen.filter(other=>other!==p))}/>
         </label>
-        <button type="button" data-metric={p.ref + ':' + p.location.start} className="am-bar am-value" onClick={e => jump(p.ref, e.currentTarget, p.location)}>
-          <span title={p.quote}>{p.ref} · {p.caption.before}<b className="metric-amount">{p.caption.amount}</b>{p.caption.after}</span>
+        <button type="button" aria-label={p.ref+' · '+caption+(hint ? '，'+hint : '')} data-metric={p.ref + ':' + p.location.start} className="am-bar am-value" onClick={e => jump(p.ref, e.currentTarget, p.location)}>
+          <span title={p.quote}>{p.ref} · {p.caption.before}<b className="metric-amount">{p.caption.amount}</b>{p.caption.after}
+            {hint && !hints.common && <small className="am-hint">{hint}</small>}
+          </span>
           <span aria-hidden="true"><i style={{ width: p.value / max * 100 + '%' }} /></span>
         </button>
       </div>;
