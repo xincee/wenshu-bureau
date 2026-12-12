@@ -6,6 +6,7 @@ export interface LensProof {
   card?: string;
   entry?: number;
   local: boolean;
+  entryRevision?: string;
   digest: string;
   label: string;
   quote: string;
@@ -21,6 +22,7 @@ export interface Lens {
   quote?: string;
   proofs?: LensProof[];
   rejectedProofs?: number;
+  warning?: string;
 }
 export const lenses: Lens[] = [
   ['dependency', '前置条件', '追踪必要条件、依赖方向和截止时间。', '时间相近不能证明因果。'],
@@ -53,6 +55,7 @@ export interface Preview {
   materials: Material[];
   models: Lens[];
   drafts: Lens[];
+  previous?: Lens[];
   local: boolean;
   host: string;
   model: string;
@@ -73,6 +76,7 @@ export interface Run extends Selection {
   confirmed: string[];
   grant: boolean;
   extract?: boolean;
+  renew?: string;
 }
 export interface Finding {
   model: string;

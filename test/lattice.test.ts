@@ -279,3 +279,76 @@ it('tracks only approved knowledge versions without adding revision data to the 
   expect(check()?.[0]).toContain('已删除');
   expect(card.meta!.latticeSnapshot).toContain('请向机构核对日期');
 });
+it('suspends a lens when counterevidence disappears and requires fresh approval even for an unchanged method', async () => {
+  const { store, id, run } = await setup();
+  const answer = async () => JSON.stringify({
+    name: '交期核实', method: '查验报告原件', limit: '需机构签发', ref: 'S1', quote: '检测报告推迟',
+    checks: [{ ref: 'S2', quote: '合同：报价 6500', stance: '反例' }],
+  });
+  const draft = (await runLattice(store, null, id, {
+    ...run, extract: true, include: ['S1', 'S2'], confirmed: ['S2'],
+  }, cfg, answer)).draft!;
+  reviewLens(store, draft.id, true);
+  const before = getBoard(store, id);
+  const preview = () => previewLattice(store, null, id, run, cfg);
+  const healthy = preview();
+  saveBoard(store, id, { items: before.items.filter((it) => it.id !== 'c29'), edges: [] });
+  const stale = preview();
+  expect(stale.models.at(-1)?.warning).toContain('反例来源');
+  const use = { ...run, modelIds: [draft.id], confirmed: [draft.id], hash: stale.hash };
+  expect(() => latticeRequest(stale, use)).toThrow(/复核/);
+  expect(() => latticeRequest(stale, { ...use, hash: healthy.hash })).toThrow(/变化/);
+  saveBoard(store, id, before);
+  expect(preview().models.at(-1)?.warning).toBeUndefined();
+  store.run("UPDATE project_items SET text='变更' WHERE id='c29'");
+  const renew = { ...run, hash: preview().hash, extract: true, renew: draft.id };
+  expect(() => latticeRequest(preview(), renew)).toThrow(/单独确认/);
+  const approved = { ...renew, confirmed: [draft.id] };
+  const request = JSON.stringify(latticeRequest(preview(), approved).messages);
+  expect(request).toContain('交期核实');
+  expect(request).not.toContain('查验报告原件');
+  expect(request).not.toContain('6500');
+  const next = (await runLattice(store, null, id, approved, cfg, answer)).draft!;
+  expect(preview().models.at(-1)?.warning).toBeTruthy();
+  reviewLens(store, next.id, true);
+  expect(preview().models.at(-1)).toMatchObject({ id: draft.id, version: 2, warning: undefined });
+  expect(preview().previous?.[0]).toMatchObject({ version: 1, method: draft.method });
+});
+it('isolates drafts and proof quotes while allowing a separately confirmed method in another project', async () => {
+  const { store, id, run } = await setup();
+  const other = createProject(store, '第二项目').id;
+  saveBoard(store, other, { items: [{ id: 'x', type: 'note', text: '物流日期' }], edges: [] });
+  const selection = { ids: ['x'], question: '' };
+  const preview = () => previewLattice(store, null, other, selection, cfg);
+  const { draft } = await runLattice(store, null, id, { ...run, extract: true }, cfg, async () =>
+    JSON.stringify({ name: '交期核实', method: '查验报告原件', limit: '需机构签发', ref: 'S1', quote: '检测报告推迟' }));
+  expect(preview().drafts).toHaveLength(0);
+  reviewLens(store, draft!.id, true);
+  const p = preview();
+  expect(p.models.at(-1)?.proofs).toBeUndefined();
+  expect(p.models.at(-1)?.quote).toBeUndefined();
+  const input = { ...run, ...selection, hash: p.hash, modelIds: [draft!.id] };
+  expect(() => latticeRequest(p, input)).toThrow(/单独/);
+  const payload = JSON.stringify(latticeRequest(p, { ...input, confirmed: [draft!.id] }).messages);
+  expect(payload).toContain('查验报告原件');
+  expect(payload).not.toContain('检测报告推迟');
+});
+it('suspends approved knowledge definitions when only the unpreviewed tail is changed', async () => {
+  const { store, id, run } = await setup();
+  const question = '检测报告推迟至12月22日';
+  const answer = '核对机构签收记录' + '正文'.repeat(700);
+  const entry = saveEntry(store, { question, answer }, 1000);
+  const preview = () => previewLattice(store, null, id, run, cfg);
+  const pre = preview();
+  const kb = pre.materials.find((s) => s.entry === entry.id)!;
+  const { draft } = await runLattice(store, null, id, {
+    ...run, hash: pre.hash, extract: true, include: ['S1', kb.id], confirmed: [kb.id],
+  }, cfg, async () => JSON.stringify({
+    name: '交付核实', method: '查阅记录', limit: '需原件', ref: kb.id, quote: '核对机构签收记录',
+  }));
+  reviewLens(store, draft!.id, true);
+  expect(preview().models.at(-1)?.warning).toBeUndefined();
+  saveEntry(store, { id: entry.id, question, answer: answer + '尾部新增例外' }, 1000);
+  expect(preview().models.at(-1)?.warning).toContain('定义来源');
+  expect(preview().materials.find((s) => s.entry === entry.id)?.text).toEqual(kb.text);
+});

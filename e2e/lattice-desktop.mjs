@@ -26,7 +26,9 @@ const server = createServer(async (req, res) => {
     return;
   }
   cases.push(data);
-  const answer = {
+  const answer = data.model === 'lens-fixture' ? {
+    name: '交付核实法', method: '按实际验收记录检查交期', limit: '需要签收记录', ref: 'S1', quote: '核对报告签收记录',
+  } : {
     summary: '检查计划日期',
     disagreement: '尚无延期决定',
     rows: [
@@ -81,7 +83,7 @@ try {
   await call('addRoot', sample, 'readonly', 'off');
   const baseUrl = 'http://127.0.0.1:' + server.address().port + '/v1';
   await call('aiSaveConfig', { enabled: true, baseUrl, model: 'fixture' });
-  await call('createProject', '偏好对照组');
+  const other = await call('createProject', '偏好对照组');
   const { id } = await call('createProject', '模拟项目格栅');
   const items = ['12月18日上线前需要报告', '转引：上线前需要报告。报告延期至12月22日', '合同报价 6500 元'].map((text, i) => ({
     text,
@@ -202,6 +204,31 @@ try {
   await next.page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
   await next.page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'true');
   assert.equal(await next.page.getByTestId('open-checks').count(), 0);
+  // A local fixture supplies the same method with revised evidence.
+  await next.call('aiSaveConfig', { enabled: true, model: 'lens-fixture', baseUrl });
+  const sampleCard = { ...items[0], text: '核对报告签收记录，初版' };
+  await next.call('saveBoard', other.id, { items: [sampleCard], edges: [] });
+  const selection = { ids: ['c0'], question: '' };
+  const initial = await next.call('latticePreview', other.id, selection);
+  const { draft } = await next.call('latticeRun', other.id, {
+    ...selection, hash: initial.hash, extract: true, include: ['S1'], grant: false, confirmed: [],
+  }, 'first-lens');
+  await next.call('latticeReview', draft.id, true);
+  await next.call('saveBoard', other.id, { items: [{ ...sampleCard, text: '核对报告签收记录，修订版' }], edges: [] });
+  const ui = next.page;
+  await ui.reload();
+  await ui.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
+  await ui.getByTestId('lattice-open').click();
+  await ui.getByRole('button', { name: /模型库.*待复核 1/ }).click();
+  await ui.getByText('交付核实法 · v1 · 暂停使用').click();
+  await ui.getByRole('button', { name: '用所选资料重新提炼' }).click();
+  await ui.getByRole('button', { name: '确定', exact: true }).click();
+  await ui.getByRole('button', { name: '确认升级已有版本' }).click();
+  await ui.getByRole('button', { name: '确定', exact: true }).click();
+  await ui.getByText('交付核实法 · v2', { exact: true }).waitFor();
+  await ui.getByText('历史版本 · 交付核实法 · v1').waitFor();
+  assert.equal(cases.length, 3);
+  assert(!JSON.stringify(cases[2]).includes('按实际验收记录检查交期'));
   assert.deepEqual(errors, []);
   console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');
 } finally {

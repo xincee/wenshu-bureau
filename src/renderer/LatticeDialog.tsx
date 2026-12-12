@@ -147,16 +147,23 @@ export function LatticeDialog({
     sources.some((s) => s.layer === '选中') &&
     (!query || sources.some((s) => s.layer === '问题'));
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-  const run = (extract = false) =>
+  const run = (extract = false, renew?: string) =>
     handle(async () => {
       if (!p || !eligible) return;
+      if (renew) {
+        const target = p.models.find((m) => m.id === renew);
+        if (!target || !(await confirmDialog('重新提炼模型',
+          '将把模型名称“' + target.name + '”和本次勾选的资料发送到 ' + p.host +
+          '。不附加旧方法和历史引文。新草稿须审核后才会启用。'))) return;
+      }
       const input: Run = {
         ids,
         question: query,
         hash: p.hash,
         include: selected,
         modelIds: extract ? [] : custom,
-        confirmed: [...sources.filter((s) => s.sensitive).map((s) => s.id), ...custom],
+        confirmed: [...sources.filter((s) => s.sensitive).map((s) => s.id), ...(renew ? [renew] : custom)],
+        renew,
         grant,
         extract,
       };
@@ -389,6 +396,7 @@ export function LatticeDialog({
               <span>{p.host}</span>
               <button className="btn btn-sm" onClick={() => setLibrary(!library)}>
                 模型库 · 待确认 {p.drafts.length}
+                {p.models.some((m) => m.warning) && ' · 待复核 ' + p.models.filter((m) => m.warning).length}
               </button>
             </div>
             {library && (
@@ -458,25 +466,43 @@ export function LatticeDialog({
                 {p.models.map((m) => (
                   <details key={m.id}>
                     <summary>
-                      {m.name} · v{m.version}
+                      {m.name} · v{m.version}{m.warning && ' · 暂停使用'}
                     </summary>
                     <p>{m.method}</p>
                     <p>{m.limit}</p>
                     {m.source && (
                       <>
                         <p>
-                          {m.source} · {m.quote}
+                          {m.source}{m.quote && ' · ' + m.quote}
                         </p>
-                        <label>
+                        {m.proofs?.slice(1).map((proof) => (
+                          <p key={proof.label}>{proof.stance} · {proof.label} · “{proof.quote}”</p>
+                        ))}
+                        {m.warning ? (
+                          <div className="lg-warning">
+                            <p>{m.warning}。请先核对下方所选资料。</p>
+                            <button className="btn btn-sm" disabled={!eligible} onClick={() => run(true, m.id)}>
+                              用所选资料重新提炼
+                            </button>
+                          </div>
+                        ) : <label>
                           <input
                             type="checkbox"
                             checked={custom.includes(m.id)}
                             onChange={() => setCustom(toggle(custom, m.id))}
                           />{' '}
                           允许本次分析使用模型名称、方法和限制
-                        </label>
+                        </label>}
                       </>
                     )}
+                  </details>
+                ))}
+                {p.previous?.map((m) => (
+                  <details key={m.id + '-' + m.version}>
+                    <summary>历史版本 · {m.name} · v{m.version}</summary>
+                    <p>{m.method}</p>
+                    <p>{m.limit}</p>
+                    {m.proofs?.map((proof) => <p key={proof.label}>{proof.stance} · {proof.label} · “{proof.quote}”</p>)}
                   </details>
                 ))}
               </div>
