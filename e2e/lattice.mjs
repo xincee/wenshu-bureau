@@ -1088,7 +1088,9 @@ try {
   assert.match(await pair.innerText(),/同一来源的两处记录/);
   assert.deepEqual(await pair.locator('mark').allTextContents(),['120元','80元']);
   assert(await pick.last().isDisabled());
-  assert(await pair.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.children[1].children[1].offsetTop>el.children[1].children[0].offsetTop));
+  assert(await pair.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert(await pair.locator('.am-excerpts').evaluate(el=>el.children[1].offsetTop>el.children[0].offsetTop));
+  assert.deepEqual(await pair.locator('.am-terms').allTextContents(),['归属待核对 · 含安装费','归属待核对 · 含安装费']);
   for (const [i,amount] of ['120元','80元'].entries()) {
     const btn = pair.getByRole('button').nth(i);
     await btn.press('Enter');
@@ -1099,8 +1101,9 @@ try {
   assert.equal(await pair.count(),0);
   await pick.last().check();
   assert.match(await pair.innerText(),/不同资料编号/);
-  assert.match(await pair.innerText(),/限定词不同/);
-  assert.deepEqual(await pair.locator('.am-terms').allTextContents(),['限定词 · 含安装费','限定词 · 运费另计']);
+  assert.match(await pair.innerText(),/适用范围不明确/);
+  assert.doesNotMatch(await pair.innerText(),/限定词不同/);
+  assert.deepEqual(await pair.locator('.am-terms').allTextContents(),['归属待核对 · 含安装费','归属待核对 · 运费另计']);
   assert.deepEqual(await pair.locator('mark').allTextContents(),['80元','90元']);
   if (process.env.PAIR_CAPTURE) await priceChart.screenshot({path:process.env.PAIR_CAPTURE+'-compact.png'});
   await page.setViewportSize({width:1320,height:860});

@@ -106,12 +106,29 @@ export function metricExcerpt(report:Report, point:MetricPoint) {
   const [source] = matches;
   const {start,text} = point.location;
   if (!text || !Number.isSafeInteger(start) || start < 0 || !source.text.startsWith(text,start)) return;
-  const boundary = /[。！？；;\r\n]/u;
-  const before = source.text.slice(0,start).split(boundary).pop()!;
-  const after = source.text.slice(start+text.length).split(boundary)[0];
-  // These are literal clues, not a determination that two figures are comparable.
-  const sentence = before+text+after;
-  const fees = /(?:不包含|未包含|包含|不含|未含|含|免|另计|另收)(?:安装费|服务费|运输费|配送费|手续费|运费|税费)|(?:安装费|服务费|运输费|配送费|手续费|运费|税费)(?:另计|另付|另收|自理)/gu;
-  const terms = [...new Set([...(sentence.match(qualifier) ?? []),...(sentence.match(fees) ?? [])])].sort();
-  return {source,before,after,terms};
+  const sentenceBreak = /【中间省略】|[。！？；;\r\n]/u;
+  const before = source.text.slice(0,start).split(sentenceBreak).pop()!;
+  const after = source.text.slice(start+text.length).split(sentenceBreak)[0];
+  const left = before.split(/[，,、]/u);
+  const right = after.split(/[，,、]/u);
+  const local = left.pop()! + text + right.shift()!;
+  const terms = new Set<string>();
+  const pendingTerms = new Set<string>();
+  const multiple = (local.match(quantity) ?? []).length > 1;
+  for (const term of conditionWords(local)) (multiple ? pendingTerms : terms).add(term);
+  for (const clause of [...left,...right]) {
+    // Clauses with their own quantities remain visible in the original sentence.
+    // A free-standing condition may qualify one, several, or none of the figures.
+    if (!clause.match(quantity)) for (const term of conditionWords(clause)) pendingTerms.add(term);
+  }
+  const partial = !!source.truncated || !!source.focusAt || /【中间省略】/u.test(source.text);
+  return {source,before,after,terms:[...terms].sort(),pendingTerms:[...pendingTerms].sort(),partial};
+}
+
+const quantity = /\d+(?:\.\d+)?\s*(?:亿元|万元|元|台|箱|吨|件|[%％])/gu;
+const fees = /(?:不包含|未包含|不包括|未包括|包含|包括|不含|未含|含|免|另计|另收)(?:安装费|服务费|运输费|配送费|手续费|运费|税费|税)|(?:安装费|服务费|运输费|配送费|手续费|运费|税费)(?:另计|另付|另收|自理)/gu;
+
+function conditionWords(clause:string) {
+  // Consume complete fee phrases first so 不含税费 cannot also yield 含税.
+  return [...(clause.match(fees) ?? []), ...(clause.replace(fees,' ').match(qualifier) ?? [])];
 }

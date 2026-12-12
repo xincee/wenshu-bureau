@@ -70,8 +70,37 @@ it('pairs exact occurrences with nearby qualifications without crossing excerpt 
   const points = analyze(text,['甲报价80 元','乙报价80 元']).charts[0][1];
   const source = {id:'S1',text,sensitive:true,layer:'选中' as const};
   const report:Report = {key:'',summary:'',question:'',disagreement:'',sourceHash:'',models:[],rows:[],sources:[source]};
-  expect(metricExcerpt(report,points[0])).toMatchObject({before:'🧾甲报价',after:'，含安装费',terms:['含安装费']});
-  expect(metricExcerpt(report,points[1])).toMatchObject({before:'乙报价',after:'，含运费',terms:['含运费']});
+  expect(metricExcerpt(report,points[0])).toMatchObject({before:'🧾甲报价',after:'，含安装费',terms:[],pendingTerms:['含安装费']});
+  expect(metricExcerpt(report,points[1])).toMatchObject({before:'乙报价',after:'，含运费',terms:[],pendingTerms:['含运费']});
   expect(metricExcerpt({...report,sources:[source,source]},points[0])).toBeUndefined();
   expect(metricExcerpt({...report,sources:[{...source,text:'修改后'}]},points[1])).toBeUndefined();
+});
+
+function inspectTerms(text:string, occurrence=0, truncated=false) {
+  const source = {id:'S1',text,sensitive:false,layer:'选中' as const,truncated};
+  const report:Report = {key:'',summary:'',question:'',disagreement:'',sourceHash:'',models:[],rows:[],sources:[source]};
+  const hit = [...text.matchAll(/\d+元/g)][occurrence];
+  const point = {ref:'S1',label:hit[0],indices:[0],quote:text,value:parseFloat(hit[0]),
+    caption:{before:'',amount:hit[0],after:''},location:{start:hit.index!,text:hit[0]}};
+  return metricExcerpt(report,point);
+}
+
+it.each([0,1])('does not assign trailing fees to either price in a list (%i)',i=>{
+  expect(inspectTerms('甲报价120元，乙报价80元，含安装费。',i)).toMatchObject({terms:[],pendingTerms:['含安装费']});
+});
+
+it('keeps repeated amounts distinct and preserves exclusions and dates verbatim',()=>{
+  const text = '甲1月报价80元不含安装费，乙2月报价80元含运费，税费另计。';
+  expect(inspectTerms(text)).toMatchObject({terms:['1月','不含安装费'],pendingTerms:['税费另计']});
+  expect(inspectTerms(text,1)).toMatchObject({terms:['2月','含运费'],pendingTerms:['税费另计']});
+});
+
+it('does not bind a fee to the first amount when the same clause contains another amount',()=>{
+  expect(inspectTerms('报价80元或90元不含税费')).toMatchObject({terms:[],pendingTerms:['不含税费']});
+});
+
+it('keeps a partial excerpt separate from conditions beyond omissions',()=>{
+  expect(inspectTerms('不含税【中间省略】报价80元，另收运费…',0,true)).toMatchObject({
+    terms:[],pendingTerms:['另收运费'],partial:true,
+  });
 });

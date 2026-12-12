@@ -16,6 +16,7 @@ function MetricChart({group,points,report,jump,stale}:{
   const excerpts = chosen.map(point=>metricExcerpt(report,point));
   const [a,b] = excerpts;
   const differentTerms = a && b && JSON.stringify(a.terms) !== JSON.stringify(b.terms);
+  const pending = !!(a?.pendingTerms.length || b?.pendingTerms.length);
   const shared = a && b && (a.source.id === b.source.id ||
     (!!a.source.card && a.source.card === b.source.card) || (!!a.source.entry && a.source.entry === b.source.entry));
   React.useLayoutEffect(()=>{
@@ -50,16 +51,22 @@ function MetricChart({group,points,report,jump,stale}:{
       {stale && <div className="lg-warning">历史片段 · 来源资料需复核</div>}
       {a && b ? <>
         <b>{shared ? '同一来源的两处记录' : '不同资料编号，独立性待核实'}</b>
-        {differentTerms && <div className="lg-warning">两段原文的限定词不同，请核对统计口径。</div>}
+        {(differentTerms || pending) && <div className="lg-warning">
+          {differentTerms && '数值所在分句的限定词不同，请核对统计口径。'}
+          {pending && '部分条件的适用范围不明确，请核对原文。'}
+        </div>}
         <div className="am-excerpts">
           {excerpts.map((excerpt,i)=>excerpt && <section key={i}>
             <b>第 {points.indexOf(chosen[i])+1} 项 · {excerpt.source.id}</b>
             <p>{excerpt.before}<mark className="metric-amount">{chosen[i].location.text}</mark>{excerpt.after}</p>
             {(differentTerms || excerpt.terms.length>0) && <div className="am-terms">
-              限定词 · {excerpt.terms.join('、') || '未识别到'}
+              同一分句 · {excerpt.terms.join('、') || '未识别到限定词'}
+            </div>}
+            {excerpt.pendingTerms.length > 0 && <div className="am-terms warn-text">
+              归属待核对 · {excerpt.pendingTerms.join('、')}
             </div>}
             <small>{excerpt.source.fileScope ? coverageLabel(excerpt.source) : excerpt.source.layer === '选中' ? '起始卡片' : excerpt.source.layer}
-              {excerpt.source.truncated && ' · 已截取'}</small>
+              {excerpt.partial && ' · 仅核对所示片段'}</small>
             <button type="button" className="lg-link" onClick={e=>jump(chosen[i].ref,e.currentTarget,chosen[i].location)}>
               定位第 {points.indexOf(chosen[i])+1} 项原文
             </button>
