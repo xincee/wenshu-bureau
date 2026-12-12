@@ -61,12 +61,16 @@ export function analysisCoverage(models: Lens[], rows: Finding[]) {
 }
 
 export function reviewedSummary(models: Lens[], rows: Finding[], summary: string, disagreement: string,
-  savedWarnings: string[] = []) {
+  savedWarnings: string[] = [], mode?: string) {
   const coverage = analysisCoverage(models, rows);
+  if (mode === 'ordinary') {
+    coverage.complete = coverage.supported > 0 && !coverage.notes.length;
+    coverage.line = '重要信息 ' + rows.length + ' 条 · 有匹配引文 ' + coverage.supported + ' 条';
+  }
   const conflicts = consistencyIssues(rows, summary, savedWarnings);
   const warnings = conflicts.map((item) => item.note);
   const accepted = coverage.complete && !warnings.length;
-  const reason = coverage.complete ? '综合判断与逐项判断不一致' : '分析覆盖不完整';
+  const reason = mode === 'ordinary' ? '摘要或引文需核对' : coverage.complete ? '综合判断与逐项判断不一致' : '分析覆盖不完整';
   return {
     coverage, warnings, accepted, issues: [...coverage.issues, ...conflicts],
     summary: accepted ? summary : reason + '，暂不采纳综合判断。请逐项核对下方结果。',

@@ -1,3 +1,4 @@
+import { AnalysisMap } from './AnalysisMap';
 import { indexPassages } from '../core/lattice-passages';
 import { reviewedSummary } from '../core/lattice-coverage';
 import { matchLenses, selectLenses } from '../core/lattice-match';
@@ -60,6 +61,7 @@ export function LatticeDialog({
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<Report | undefined>(history?.report);
   const [error, setError] = useState('');
+  const [ordinary, setOrdinary] = useState(history?.report.mode === 'ordinary');
   const [library, setLibrary] = useState(false);
   const handle = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -87,16 +89,16 @@ export function LatticeDialog({
     if (!history) void handle(() => refresh(''));
   }, []);
   const p = preview;
-  const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings), [report]);
+  const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode), [report]);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
   const primaryCount = sources.filter(s => s.layer === '选中').length;
   const extraCount = sources.filter(s => s.layer === '关联' || s.layer === '知识库').length;
   const passages = useMemo(() => indexPassages(sources), [sources]);
-  const matches = useMemo(() => matchLenses(p?.models ?? [], sources), [p, sources]);
+  const matches = useMemo(() => ordinary ? [] : matchLenses(p?.models ?? [], sources), [ordinary, p, sources]);
   const materialSize = sources.map((s) => s.text).join('\n').length;
   const selection = selectLenses(p?.models ?? [], matches, !!p?.local, (p?.budget ?? 0) - materialSize, choices);
-  const custom = selection.ids;
-  const size = (p?.budget ?? 0) - selection.remaining;
+  const custom = ordinary ? [] : selection.ids;
+  const size = ordinary ? materialSize : (p?.budget ?? 0) - selection.remaining;
   const choose = (id: string, value: boolean) => setChoices((prev) => new Map(prev).set(id, value));
   const models = chooseLenses(sources.map((s) => s.text).join(' '));
   const dates = datedSources(report?.sources ?? sources);
@@ -176,6 +178,7 @@ export function LatticeDialog({
           '。不附加旧方法和历史引文。新草稿须审核后才会启用。'))) return;
       }
       const input: Run = {
+        mode: ordinary ? 'ordinary' : 'grid',
         ids,
         question: query,
         hash: p.hash,
@@ -216,7 +219,7 @@ export function LatticeDialog({
     <Modal
       width={930}
       className="lattice"
-      title={history ? '思维格栅 · 历史矩阵' : '思维格栅 · 深度分析'}
+      title={history ? (ordinary ? '普通分析 · 历史记录' : '思维格栅 · 历史矩阵') : '看板资料分析'}
       onClose={onClose}
       footer={
         history ? (
@@ -247,16 +250,16 @@ export function LatticeDialog({
               </>
             ) : (
               <>
-                <button className="btn" disabled={!eligible} onClick={() => run(true)}>
+                {!ordinary && <button className="btn" disabled={!eligible} onClick={() => run(true)}>
                   提炼模型草稿
-                </button>
+                </button>}
                 <button
                   className="btn btn-primary"
                   disabled={!eligible}
                   data-testid="lattice-run"
                   onClick={() => run()}
                 >
-                  {busy ? '处理中…' : '开始交叉分析'}
+                  {busy ? '处理中…' : ordinary ? '开始普通分析' : '开始交叉分析'}
                 </button>
               </>
             )}
@@ -282,15 +285,15 @@ export function LatticeDialog({
             <h3 ref={title} tabIndex={-1}>{report.question}</h3>
             {review && (
               <section data-testid="analysis-coverage" className="lg-verdict" data-review={!review.accepted}>
-                <h4>{review.accepted ? '综合推断' : '待复核'}</h4>
+                <h4>{review.accepted ? (ordinary ? '内容摘要' : '综合推断') : '待复核'}</h4>
                 <p className="lg-lead">{review.summary}</p>
                 {review.accepted
-                  ? <div className="lg-dissent"><strong>分歧与盲区</strong><p>{review.disagreement}</p></div>
+                  ? <div className="lg-dissent"><strong>{ordinary ? '待确认' : '分歧与盲区'}</strong><p>{review.disagreement}</p></div>
                   : <ul>{review.issues.map(({ note, indices }, index) => (
                     <li key={index}>
                       {note}
                       <div className="lg-review-links">
-                        {indices.map((i) => {
+                        {!ordinary && indices.map((i) => {
                           const row = report.rows[i];
                           const name = report.models.find((model) => model.id === row.model)?.name;
                           return <button type="button" key={i} className="lg-link" onClick={e => {
@@ -310,6 +313,7 @@ export function LatticeDialog({
               </section>
             )}
           </div>
+          <AnalysisMap report={report} jump={jump} />
           {history && !!tasks?.length && (
             <section className="lg-tasks" data-testid="check-list">
               <h4>
@@ -342,6 +346,7 @@ export function LatticeDialog({
             </section>
           )}
           {timeline}
+          {!ordinary && <>
           <p>{citationOverview(report.rows)}</p>
           <EvidenceGrid report={report} jump={jump} />
           <h4>逐项判断</h4>
@@ -409,6 +414,7 @@ export function LatticeDialog({
               </tbody>
             </table>
           </div>
+          </>}
           <h4>本次资料 · {report.sources.length}</h4>
           {report.sources.map((s) => (
             <details
@@ -433,7 +439,7 @@ export function LatticeDialog({
           ))}
           {!history && (
             <p>
-              确认后将保存本次资料片段和矩阵到本机，添加锁定的分析卡和来源连线。
+              确认后将保存本次资料片段和分析结果到本机，添加锁定的分析卡和来源连线。
               {preserveLayout ? '新卡将放在空位，已有卡片保持原位。' : '将开启全图自动布局。'}
               可用撤销恢复原图。
             </p>
@@ -442,17 +448,26 @@ export function LatticeDialog({
       ) : (
         p && (
           <fieldset disabled={busy}>
+            <fieldset className="am-list am-modes">
+              <legend>分析方式</legend>
+              <button type="button" aria-pressed={ordinary} onClick={() => setOrdinary(true)}>
+                <b>普通分析</b><span>提取事实、数据、时间、风险和行动</span>
+              </button>
+              <button type="button" aria-pressed={!ordinary} onClick={() => setOrdinary(false)}>
+                <b>思维格栅交叉分析</b><span>用多个思维模型对照依据、分歧与反证</span>
+              </button>
+            </fieldset>
             <div className="lg-bar">
               <strong>
                 {p.local ? '本机推理' : '云端或局域网'} · {p.ready ? p.model : '未配置'}
               </strong>
               <span>{p.host}</span>
-              <button className="btn btn-sm" onClick={() => setLibrary(!library)}>
+              {!ordinary && <button className="btn btn-sm" onClick={() => setLibrary(!library)}>
                 模型库 · 待确认 {p.drafts.length}
                 {p.models.some((m) => m.warning) && ' · 待复核 ' + p.models.filter((m) => m.warning).length}
-              </button>
+              </button>}
             </div>
-            {library && (
+            {!ordinary && library && (
               <div className="lg-library">
                 {p.drafts.map((d) => {
                   const prior = p.models.find(
@@ -583,8 +598,8 @@ export function LatticeDialog({
                 {sources.some(s => s.layer === '问题') && ' · 问题 1 条'}
                 {custom.length > 0 && ' · 专业模型 ' + custom.length + ' 个'}
               </div>
-              <b>分析视角</b>　
-              {[...models, ...p.models.filter((m) => custom.includes(m.id))].map((m) => m.name).join('  ·  ')}
+              {!ordinary && <><b>分析视角</b>　
+              {[...models, ...p.models.filter((m) => custom.includes(m.id))].map((m) => m.name).join('  ·  ')}</>}
               <div>
                 已选 {sources.length} / {p.materials.length} 段　{size} / {p.budget} 字　
                 {p.omitted > 0 ? '未纳入 ' + p.omitted + ' 张卡片（无效或超出关联上限）' : ''}
@@ -596,7 +611,7 @@ export function LatticeDialog({
               按原句编号引用（试用） · {passages ? '本机还原引文，共 ' + passages.length + ' 句' :
                 '当前片段不适合分句，将使用逐字引用'}
             </label>
-            {matches.length > 0 && (
+            {!ordinary && matches.length > 0 && (
               <section className="lg-matches" data-testid="lens-matches">
                 <h4>专业模型推荐</h4>
                 <p>{p.local ? '本机最多自动选用两个本项目的高匹配模型，可取消。' :

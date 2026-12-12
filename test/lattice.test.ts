@@ -470,3 +470,28 @@ it('drops malformed records without losing the task or progress', () => {
   }
   expect(sanitizeItemMeta({ checkRecord: valid })?.checkRecord).toBeUndefined();
 });
+
+it('ordinary analysis accepts a single sourced item without sending reasoning models and restores its chart', async () => {
+  const { store, id, run, pre } = await setup();
+  const input: Run = { ...run, mode: 'ordinary', modelIds: ['private'] };
+  const request = latticeRequest({ ...pre, models: [{ id:'private', name:'PRIVATE', source:'secret', method:'hidden', limit:'', version:1 }] }, input);
+  expect(request.models).toEqual([]);
+  expect(JSON.stringify(request.messages)).not.toContain('PRIVATE');
+  const row = { category: '时间', judgment: '检测报告延期', ref:'S1', quote:'检测报告推迟至12月22日' };
+  const { report } = await runLattice(store, null, id, input, cfg, async () => JSON.stringify({
+    summary:'核对交付日期', rows:[row, row, { ...row, judgment:'已收款', quote:'已收款' }],
+  }));
+  expect(report?.rows).toHaveLength(1);
+  expect(report?.consistencyWarnings).toContain('已排除 1 条没有匹配引文的信息');
+  const card = addReport(getBoard(store, id), report!, () => 'e2').items.at(-1)!;
+  expect(readSnapshot(card.meta!.latticeSnapshot!)?.mode).toBe('ordinary');
+  expect(card.meta?.perspective).toBe('普通分析');
+  const { quotedMetrics } = await import('../src/core/analysis-metrics');
+  const quote = '甲报价120元，乙报价80元，丙报价1万元，预计报价-20元';
+  const metrics = quotedMetrics({ ...report!, sources:[{id:'S1', layer:'选中', text:quote, sensitive:false}],
+    rows:[{ ...report!.rows[0], citations:[{ref:'S1',quote},{ref:'S1',quote},{ref:'S2',quote:'报价50元'}] }] });
+  expect(metrics).toHaveLength(1);
+  expect(metrics[0][1].map(p => p.value)).toEqual([120,80]);
+  const fresh = previewLattice(store, null, id, input, cfg);
+  await expect(runLattice(store, null, id, { ...input, hash: fresh.hash }, cfg, async () => '{"rows":[]}')).rejects.toThrow(/没有匹配原文/);
+});

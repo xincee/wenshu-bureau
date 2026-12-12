@@ -1605,7 +1605,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             title={scopeCards.length ? '先预览卡片和关联资料，确认后再分析' : scopeLabel} onClick={async()=>{
               const ids = scopeCards.map(it => it.id);
               await flush();setGridIds(ids);
-            }}><Icon name="ai" size={14}/> 深度分析 · {scopeLabel}</button>
+            }}><Icon name="ai" size={14}/> AI 分析 · {scopeLabel}</button>
           <button className={'btn btn-sm '+(autoGrid?'btn-on':'')} data-testid="lattice-auto" aria-pressed={autoGrid}
             title={autoGrid ? '关闭后保留当前位置' : '开启前确认整板重排'}
             onClick={async e => {
@@ -2196,7 +2196,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           const card = boardRef.current.items[boardRef.current.items.length - 1];
           setSel(new Set([card.id]));
           centerOn(card);
-          toast('已生成思维格栅，整批操作可撤销','ok');
+          toast('已生成分析卡，整批操作可撤销','ok');
         }}/>}
       {harvestModal && (
         <BoardHarvestModal
@@ -2262,7 +2262,7 @@ function BoardItemView({
     const report = readSnapshot(snapshot);
     // Keep manually edited text visible, even when the original snapshot remains.
     if (!report || it.text !== reportText(report)) return null;
-    const review = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings);
+    const review = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode);
     return { report, review };
   }, [snapshot, it.text]);
   const derivedKind = it.meta?.derivedKind;
@@ -2327,7 +2327,7 @@ function BoardItemView({
           </button>
         </div>
 
-        {m.latticeSnapshot&&<button className="btn btn-sm" onMouseDown={stop} onDoubleClick={stop} onClick={e=>{e.stopPropagation();onHistory();}} data-testid="lattice-history">查看历史矩阵</button>}
+        {m.latticeSnapshot&&<button className="btn btn-sm" onMouseDown={stop} onDoubleClick={stop} onClick={e=>{e.stopPropagation();onHistory();}} data-testid="lattice-history">{insight?.report.mode === 'ordinary' ? '查看分析记录' : '查看历史矩阵'}</button>}
         {(pendingResynth || stale) && (
           <div className="pb-derived-alert-row" onMouseDown={stop} onDoubleClick={stop}>
             {pendingResynth && derivedKind === 'synthesis' ? (
@@ -2348,9 +2348,9 @@ function BoardItemView({
               <strong>{insight.report.question || '思维格栅'}</strong>
               {!collapsed && <>
                 <div className="pb-insight-meta" data-review={!insight.review.accepted}>
-                  <b>{insight.review.accepted ? '综合推断' : '待复核'}</b>
+                  <b>{insight.review.accepted ? (insight.report.mode === 'ordinary' ? '内容摘要' : '综合推断') : '待复核'}</b>
                   <span>{insight.report.sources.filter((source) => source.layer !== '问题').length} 份资料</span>
-                  <span>{insight.review.coverage.supported} / {insight.review.coverage.requested} 个视角有引文</span>
+                  <span>{insight.review.coverage.supported} / {insight.review.coverage.requested} {insight.report.mode === 'ordinary' ? '条信息有引文' : '个视角有引文'}</span>
                 </div>
                 {insight.review.accepted ? <p>{insight.review.summary}</p> : (
                   <ul>{insight.review.issues.map(({ note }, i) => <li key={i}>{note.replace(/^待复核 · /u, '')}</li>)}</ul>

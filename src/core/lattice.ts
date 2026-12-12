@@ -71,7 +71,9 @@ export interface Selection {
   question: string;
   modelIds?: string[];
 }
+export type AnalysisMode = 'ordinary' | 'grid';
 export interface Run extends Selection {
+  mode?: AnalysisMode;
   hash: string;
   include: string[];
   confirmed: string[];
@@ -90,6 +92,7 @@ export interface Finding {
   evidence: '原文匹配' | '部分匹配' | '证据不足';
 }
 export interface Report {
+  mode?: AnalysisMode;
   indexed?: boolean;
   rows: Finding[];
   sources: Material[];
@@ -182,20 +185,20 @@ export function arrange(board: Snap): Snap {
 }
 
 export function reportText(report: Report) {
-  const reviewed = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings);
+  const reviewed = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode);
   return [
     report.question || '思维格栅',
     reviewed.coverage.line,
     citationOverview(report.rows),
-    '综合判断（推论） ' + reviewed.summary,
-    '分歧与盲区 ' + reviewed.disagreement,
+    (report.mode === 'ordinary' ? '内容摘要 ' : '综合判断（推论） ') + reviewed.summary,
+    (report.mode === 'ordinary' ? '待确认 ' : '分歧与盲区 ') + reviewed.disagreement,
     ...report.rows.map((row) => {
       const model = report.models.find((m) => m.id === row.model)!;
       return [
-        '【' + model.name + ' v' + model.version + '】' + row.evidence,
+        '【' + model.name + (report.mode === 'ordinary' ? '' : ' v' + model.version) + '】' + row.evidence,
         row.judgment,
         row.citations.map((c) => '[' + c.ref + '] “' + c.quote + '”').join('\n') || '未找到可核实引文',
-        '其他解释或反例（推论） ' + row.counter,
+        ...(report.mode === 'ordinary' ? [] : ['其他解释或反例（推论） ' + row.counter]),
         ...(row.counterCitations ?? []).map((c) => '反向引文 [' + c.ref + '] “' + c.quote + '”'),
         ...reviewFinding(row),
         '核查 ' + row.check,
@@ -261,9 +264,9 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
       sourceItemIds: ids,
       sourceHash: report.sourceHash,
       latticeSnapshot: encodeSnapshot(report),
-      perspective: '思维格栅',
+      perspective: report.mode === 'ordinary' ? '普通分析' : '思维格栅',
       points: [...new Set(report.rows.map((r) => r.judgment).filter(usableJudgment))],
-      blindspot: reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings).disagreement,
+      blindspot: reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode).disagreement,
       actionHint: report.rows.map((r) => r.check).join('；'),
       updatedAt: Date.now(),
     },
@@ -276,7 +279,7 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
     label: '依据',
     kind: 'synthesis',
     color: '#ca8a19',
-    meta: { cardId: key, groupId: key, perspective: '思维格栅' },
+    meta: { cardId: key, groupId: key, perspective: report.mode === 'ordinary' ? '普通分析' : '思维格栅' },
   }));
   return { items: [...board.items, card], edges: [...board.edges, ...edges] };
 }
@@ -319,6 +322,7 @@ export function readSnapshot(raw: string): Report | null {
       )
     )
       return null;
+    if (r.mode !== undefined && r.mode !== 'ordinary' && r.mode !== 'grid') return null;
     const ids = new Set(r.models.map((model: Lens) => model.id));
     if (ids.size !== r.models.length || r.rows.some((row: Finding) => !ids.has(row.model))) return null;
     return r;

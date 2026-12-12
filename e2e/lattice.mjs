@@ -107,6 +107,14 @@ try {
         previewIds = args[1].ids;
         return core.previewLattice(db, null, id, args[1], config);
       case 'latticeRun':
+        if (args[1].mode === 'ordinary') return core.runLattice(db, null, id, args[1], config, async messages => {
+          assert.deepEqual(JSON.parse(messages[1].content).models, []);
+          return JSON.stringify({ summary:'两份报价待核对', rows:[
+            { category:'数据', judgment:'甲报价120元', ref:'S1', quote:'甲报价120元', check:'核对报价有效期' },
+            { category:'数据', judgment:'乙报价80元', ref:'S1', quote:'乙报价80元' },
+            { category:'数据', judgment:'丙报价90元', ref:'S2', quote:'丙报价90元' },
+          ] });
+        });
         return core.runLattice(db, null, id, args[1], config, chat);
       case 'saveViewport':
         return;
@@ -460,6 +468,39 @@ try {
   assert(!(await findingsForTask.innerText()).includes('编造内容'));
   assert.equal(await overview.getByRole('button', { name: /标记完成|重新打开/ }).count(), 0);
   assert.equal(calls, 1);
+  archived = false;
+  core.saveBoard(db, id, {items:[{...items[0],text:'甲报价120元，乙报价80元。'}, {...items[1],text:'丙报价90元。'}],edges:[]});
+  await page.reload();
+  await openAnalysis.click();
+  await page.getByRole('button', { name: /普通分析/ }).click();
+  assert.equal(await page.getByTestId('lens-matches').count(), 0);
+  const material = page.locator('.lattice article').getByRole('checkbox').first();
+  await material.check();
+  await page.locator('.lattice article').getByRole('checkbox').nth(1).check();
+  await page.getByRole('button', { name: /思维格栅交叉分析/ }).click();
+  assert(await material.isChecked());
+  await page.getByRole('button', { name: /普通分析/ }).click();
+  await page.getByRole('button', { name:'开始普通分析' }).click();
+  const map = page.getByTestId('analysis-map');
+  await map.waitFor();
+  assert.equal(await map.getByTestId('metric-chart').getByRole('button').count(), 3);
+  await map.getByRole('button', {name:/同指标.*丙报价/}).click();
+  assert.match(await map.locator('.am-tree strong').innerText(), /丙报价/);
+  await map.getByRole('button', {name:/同指标.*甲报价/}).click();
+  await map.getByRole('button', {name:/共用 S1/}).click();
+  assert.match(await map.locator('.am-tree strong').innerText(), /乙报价/);
+  await map.locator('.am-node .lg-link').click();
+  await backToCitation(map.locator('.am-node .lg-link'));
+  await page.setViewportSize({width:420,height:760});
+  assert(await map.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.setViewportSize({width:1320,height:860});
+  if (process.env.MAP_CAPTURE) await map.screenshot({path:process.env.MAP_CAPTURE});
+  await page.getByTestId('lattice-apply').click();
+  await waitCount(3);
+  await page.reload();
+  await page.getByTestId('lattice-history').click();
+  await map.getByTestId('metric-chart').waitFor();
+  assert.equal(await page.locator('.lg-findings').count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS: cloud review, matrix, source links, autosave and undo');
   db.close();
