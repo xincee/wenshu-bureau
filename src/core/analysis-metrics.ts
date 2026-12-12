@@ -1,4 +1,4 @@
-import type { Report } from './lattice';
+import type { Material, Report } from './lattice';
 
 export type MetricLocation = { start: number; text: string };
 export type MetricCaption = { before:string; amount:string; after:string };
@@ -162,7 +162,24 @@ function metricDifference(before:string, after:string, unit:string) {
 export function noteMetricChange(source:{text:string;truncated?:boolean}, current:string, quote:string) {
   const header = source.text.match(/^\[(?:便签|文字)\]\n/);
   if (!header || source.truncated || !quote || /\[(?:凭据|密钥|邮箱|号码)\]|…|【中间省略】/.test(source.text)) return;
-  const old = source.text.slice(header[0].length);
+  return bodyMetricChange(source.text.slice(header[0].length),current,quote);
+}
+
+export function indexedMetricBody(source:Material) {
+  if (source.fileScope!=='indexed' || source.truncated || source.focusAt || source.compareAt ||
+      !source.fileVersion?.revision || !source.text.startsWith('[文件卡] ') ||
+      /\[(?:凭据|密钥|邮箱|号码)\]|…|【中间省略】/.test(source.text)) return;
+  const parts = source.text.split('\n正文摘要：');
+  if (parts.length===2 && parts[1].trim()) return parts[1];
+}
+
+export function fileMetricChange(source:Material, indexed:string, quote:string) {
+  const previous = indexedMetricBody(source);
+  if (!previous || !quote || indexed.length>2400 || !previous.includes(quote)) return;
+  return bodyMetricChange(previous,indexed,quote);
+}
+
+function bodyMetricChange(old:string,current:string,quote:string) {
   const now = current.replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
   const offset = old.indexOf(quote);
   if (offset<0 || offset!==old.lastIndexOf(quote) || now.includes(quote)) return;

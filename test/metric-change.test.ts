@@ -60,3 +60,24 @@ it('按同一便签内的原文位置去重，保留各判断并分开单位、�
   expect([...charts.values()].at(-1)?.change.newValue).toBe(0);
   expect(changeCharts([]).size).toBe(0);
 });
+
+import {fileMetricChange,indexedMetricBody} from '../src/core/analysis-metrics';
+import type {Material} from '../src/core/lattice';
+
+const file:Material = {id:'S1',card:'card',layer:'选中',sensitive:true,fileScope:'indexed',
+  fileVersion:{id:1,revision:5},text:'[文件卡] 报价表.txt\n备注:乙预算50万元\n正文摘要：甲预算15万元。乙库存40件。'};
+
+it('按完整索引文字计算被引用的数值，不返回其他正文',()=>{
+  const next='甲预算16.25万元。乙库存20件。';
+  const change=fileMetricChange(file,next,'甲预算15万元');
+  expect(change).toMatchObject({before:'15万元',after:'16.25万元',difference:'+1.25万元'});
+  expect(JSON.stringify(change)).not.toMatch(/乙|库存|报价表|20件/);
+  expect(fileMetricChange(file,next,'乙预算50万元')).toBeUndefined();
+  expect(fileMetricChange(file,'甲预算16万元。乙库存40件。新增条件','甲预算15万元')).toBeUndefined();
+});
+
+it.each<Partial<Material>>([{truncated:true},{fileScope:'focused'},{fileScope:'excerpt'},
+  {fileScope:'unmatched'},{fileScope:'metadata'},{fileVersion:undefined},{focusAt:20},{compareAt:80},
+  {text:file.text+'[邮箱]'},{text:file.text+'\n正文摘要：甲预算15万元'}])('不从不完整或脱敏的文件片段推断变化 %j',patch=>{
+  expect(indexedMetricBody({...file,...patch})).toBeUndefined();
+});

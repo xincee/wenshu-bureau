@@ -1,4 +1,4 @@
-import { noteMetricChange } from './analysis-metrics';
+import { indexedMetricBody, noteMetricChange } from './analysis-metrics';
 import { computeSourceHash, type Board } from './projects';
 import { verifyCitations } from './lattice-evidence';
 import { protect, type Report } from './lattice';
@@ -57,6 +57,7 @@ export function sourceImpacts(report:Report, board:Pick<Board,'items'|'files'|'k
       return [{index,evidence,judgment:row.judgment,tags}];
     });
     const fileReview = file && card?.type==='file' && card.fileId===file.id ? {
+      canCompareValues: !!indexedMetricBody(source) && rows.some(row=>row.evidence.some(e=>/\d/.test(e.quote))),
       revision, unavailable: states[file.id]!=='ok' ? '原件不可访问，请检查文件位置和连接' :
         !revision ? '正文索引未就绪，暂不能比对' : '',
     } : undefined;

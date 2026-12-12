@@ -1,6 +1,7 @@
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
+import { fileMetricChange } from '../core/analysis-metrics';
 import { sourceImpacts, fileQuoteStatus } from '../core/lattice-impact';
 import {knowledgeWarnings, previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
 import type {Selection as GridSelection, Run as GridRun} from '../core/lattice';
@@ -2229,7 +2230,7 @@ export class Api {
     this.store.save();
     return res;
   }
-  latticeFileCheck(id:number, key:string, ref:string, revision:number) {
+  #reviewFile(id:number, key:string, ref:string, revision:number) {
     const board = projects.getBoard(this.store,id);
     const reports = board.items.flatMap(it=>{
       const report = it.meta?.latticeSnapshot && readReviewSnapshot(it.meta.latticeSnapshot);
@@ -2255,7 +2256,21 @@ export class Api {
     const group = sourceImpacts(report,board,[],{[fid]:{revision}},{[fid]:'ok'}).find(g=>g.ref===ref);
     if (!group?.fileReview) return null;
     const indexed = body.text.trim().replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n');
+    return {group,source,indexed};
+  }
+
+  latticeFileCheck(id:number, key:string, ref:string, revision:number) {
+    const review = this.#reviewFile(id,key,ref,revision);
+    if (!review) return null;
+    const {group,source,indexed} = review;
     return group.rows.map(row=>row.evidence.map(({quote})=>fileQuoteStatus(source.text,indexed,quote)));
+  }
+
+  latticeFileValues(id:number,key:string,ref:string,revision:number) {
+    const review = this.#reviewFile(id,key,ref,revision);
+    if (!review?.group.fileReview?.canCompareValues) return null;
+    const {group,source,indexed} = review;
+    return group.rows.map(row=>row.evidence.map(({quote})=>fileMetricChange(source,indexed,quote) ?? null));
   }
 
   latticePreview(id: number, input: GridSelection) {

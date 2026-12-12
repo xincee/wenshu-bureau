@@ -35,14 +35,16 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
 }) {
   const [confirmed,setConfirmed] = useState(false);
   const [result,setResult] = useState<string[][]|null>();
+  const [values,setValues] = useState<(MetricChange|null)[][]|null>();
+  const [reading,setReading] = useState(false);
   const [busy,setBusy] = useState(false);
   const {ref,fileReview:file,comparison,rows} = group;
   const needsConsent = comparison?.sensitive && !confirmed;
   const rowNodes = React.useRef(new Map<number,HTMLDivElement>());
   const preview = React.useMemo(()=>{
-    if (!comparison || needsConsent) return;
-    const entries = rows.flatMap(row=>row.evidence.flatMap(({quote},j)=>{
-      const change = comparison.change(quote);
+    if ((!comparison || needsConsent) && !values) return;
+    const entries = rows.flatMap((row,i)=>row.evidence.flatMap(({quote},j)=>{
+      const change = values ? values[i][j] : comparison?.change(quote);
       return change ? [{row:row.index,j,change}] : [];
     }));
     const charts = changeCharts(entries);
@@ -50,11 +52,22 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
     const first = new Map<number,string>();
     for (const [key,start] of locations) if (!first.has(start)) first.set(start,key);
     return {charts,locations,first};
-  },[comparison,needsConsent,rows]);
+  },[comparison,needsConsent,rows,values]);
   const locate = (index:number)=>{
     const el = rowNodes.current.get(index);
     el?.focus({preventScroll:true});
     el?.scrollIntoView({block:'nearest'});
+  };
+  const compareValues = async()=>{
+    if (values) { setValues(undefined); return; }
+    if (!file?.revision || !result || !file.canCompareValues || reading) return;
+    setReading(true);
+    try {
+      const next = await api.latticeFileValues(projectId,reportKey,ref,file.revision);
+      setValues(next && next.length===rows.length &&
+        next.every((list,i)=>list.length===rows[i].evidence.length) ? next : null);
+    } catch { setValues(null); }
+    finally { setReading(false); }
   };
   const check = async()=>{
     if (!file?.revision || busy || result) return;
@@ -78,6 +91,16 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
         {result===null && '无法确认索引版本，请刷新文件状态后重试。'}
         {result && '仅核对已提取的文字，可能未覆盖全文。'}
       </div>
+      {result && file.canCompareValues && <div className="lg-file-values">
+        <button type="button" className="lg-link" aria-pressed={!!values} aria-disabled={reading} onClick={compareValues}>
+          {reading ? '正在核对数值…' : values ? '撤销本次数值授权 '+ref : '允许本次在本机读取 '+ref+' 的可比数值'}
+        </button>
+        <div role="status">
+          {values===null ? '版本或范围无法确认，请刷新后重试。' :
+           values && !preview?.charts.size ? '未找到能可靠对照的数值变化，请核对原件。' :
+           !values ? '仅返回已引用指标的可比数值，关闭后清除。' : null}
+        </div>
+      </div>}
     </div>}
     {comparison?.sensitive && !!rows.length && <div>
       <button type="button" className="lg-link" aria-pressed={confirmed} onClick={()=>setConfirmed(!confirmed)}>

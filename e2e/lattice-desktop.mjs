@@ -491,13 +491,13 @@ try {
       if (event.type === 'file-text-updated') window.textEvents.push(event);
     });
   });
-  writeFileSync(paths[1],'RECOVERED_LOCAL_TEXT');
+  writeFileSync(paths[1],'RECOVERED_LOCAL_TEXT。甲预算16.25万元。乙库存35件。');
   assert.equal(await retry(fileIds[1]),true);
   for (let i=0;i<100;i++) {
     if ((await next.call('getBoard',textProject.id)).textInfo[fileIds[1]].indexed) break;
     await delay(100);
   }
-  assert.equal((await next.call('getFileText',fileIds[1])).text,'RECOVERED_LOCAL_TEXT');
+  assert.equal((await next.call('getFileText',fileIds[1])).text,'RECOVERED_LOCAL_TEXT。甲预算16.25万元。乙库存35件。');
   await next.page.waitForFunction(id => window.textEvents.some(e=>e.fileId===id),fileIds[1],{timeout:5000});
   const completion = await next.page.evaluate(id => {
     window.stopTextEvents();
@@ -508,6 +508,12 @@ try {
   assert(single.info.indexed);
   assert(!JSON.stringify(single).includes('RECOVERED_LOCAL_TEXT'));
   assert.equal(await next.call('boardFileTextState',other.id,fileIds[1]),null);
+  // The retry above re-extracted a formerly empty file before its scan metadata caught up.
+  await next.call('rescan',statusBoard.files.find(f=>f.id===fileIds[1]).rootId);
+  await ui.waitForFunction(async ([pid,fid])=>{
+    const state=await window.suku.call('boardFileTextState',pid,fid);
+    return state?.info?.indexed;
+  },[textProject.id,fileIds[1]],{timeout:8000});
   const recovered = await next.call('latticePreview',textProject.id,{ids:inserted.itemIds,question:''});
   const latest = await next.call('getBoard',textProject.id);
   const indexedSource = recovered.materials.find(m=>m.fileVersion?.id===fileIds[0]);
@@ -555,6 +561,46 @@ try {
   writeFileSync(paths[0],'NEW_UNINDEXED_TEXT');
   assert.equal(await compareFile(textProject.id,updated),null);
   assert.equal(await compareFile(textProject.id,revision),null);
+  const valueSource = recovered.materials.find(m=>m.fileVersion?.id===fileIds[1]);
+  const valueRevision = valueSource.fileVersion.revision;
+  const oldValue = {...valueSource,text:valueSource.text.replace('16.25万元','15万元').replace('35件','40件'),
+    fileVersion:{id:fileIds[1],revision:valueRevision-1}};
+  const valueReport = {...historical,key:'review78',sources:[oldValue],rows:[{
+    model:'x',judgment:'甲预算15万元',check:'核对预算',counter:'',evidence:'原文匹配',
+    citations:[{ref:oldValue.id,quote:'甲预算15万元'}]}]};
+  const valueCard = {...reportCard,meta:{...reportCard.meta,sourceItemIds:[oldValue.card],
+    latticeSnapshot:JSON.stringify({schema:1,report:valueReport})}};
+  await next.call('saveBoard',textProject.id,{items:[...latest.items,valueCard],edges:[]});
+  const readValues=(pid,rev,ref=oldValue.id)=>next.call('latticeFileValues',pid,valueReport.key,ref,rev);
+  assert.equal(await readValues(other.id,valueRevision),null);
+  assert.equal(await readValues(textProject.id,valueRevision-1),null);
+  assert.equal(await readValues(textProject.id,valueRevision,'S99'),null);
+  const got = await readValues(textProject.id,valueRevision);
+  assert.equal(got[0][0].difference,'+1.25万元');
+  assert.doesNotMatch(JSON.stringify(got),/RECOVERED_LOCAL_TEXT|乙库存|35件/);
+  await ui.reload();
+  await ui.getByTestId('nav-project').filter({hasText:'正文状态'}).click({timeout:6000});
+  await ui.getByTestId('lattice-history').click({timeout:6000});
+  const allowValues=fileReview.getByRole('button',{name:/允许本次在本机读取/});
+  assert.equal(await allowValues.count(),0);
+  await consent.press('Enter',{timeout:5000});
+  await allowValues.waitFor({timeout:5000});
+  assert.doesNotMatch(await fileReview.innerText(),/16.25|35件/);
+  await allowValues.press('Enter');
+  const valueChart=fileReview.getByTestId('metric-change');
+  await valueChart.waitFor({timeout:5000});
+  assert.match(await valueChart.innerText(),/16.25万元/);
+  assert.doesNotMatch(await fileReview.innerText(),/35件|RECOVERED_LOCAL_TEXT/);
+  if (process.env.FILE_CAPTURE) await ui.getByTestId('source-impact').screenshot({path:process.env.FILE_CAPTURE});
+  await fileReview.getByRole('button',{name:/撤销本次数值授权/}).press('Enter');
+  assert.doesNotMatch(await fileReview.innerText(),/16.25/);
+  assert.equal(await fileReview.locator('.lg-quote-status').count(),1);
+  await allowValues.press('Enter');
+  await valueChart.waitFor({timeout:5000});
+  await next.call('redoContent',fileIds[1]);
+  await consent.waitFor({timeout:8000});
+  assert.equal(await valueChart.count(),0);
+  assert.equal(await readValues(textProject.id,valueRevision),null);
   assert.deepEqual(recovered.materials.filter(m=>m.layer === '选中').map(m=>m.fileScope),['indexed','indexed']);
   assert.equal(cases.length,4);
   assert.deepEqual(errors,[]);
