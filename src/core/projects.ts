@@ -39,6 +39,8 @@ export const BOARD_PERSPECTIVES = ['通用洞察', '找商业机会', '复盘找
 export type BoardPerspective = (typeof BOARD_PERSPECTIVES)[number] | (string & {});
 
 export interface BoardItemMeta {
+  /** Versioned, local-only JSON for reviewing an applied lattice without another model call. */
+  latticeSnapshot?: string;
   role?: ClueRole;
   premise?: DecisionPremise;
   aiConfidence?: number;
@@ -292,6 +294,9 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const out: BoardItemMeta = {};
+  if (typeof r.latticeSnapshot === 'string' && r.latticeSnapshot.length <= 400000 && r.derivedKind === 'synthesis') {
+    out.latticeSnapshot = r.latticeSnapshot;
+  }
   if (member(CLUE_ROLES, r.role)) out.role = r.role;
   const premise = cleanPremise(r.premise);
   if (out.role === 'premise' && premise) out.premise = premise;

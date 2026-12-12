@@ -212,6 +212,7 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
       locked: true,
       sourceItemIds: ids,
       sourceHash: report.sourceHash,
+      latticeSnapshot: encodeSnapshot(report),
       perspective: '思维格栅',
       points: report.rows.map((r) => r.judgment),
       blindspot: report.disagreement,
@@ -230,4 +231,43 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
     meta: { cardId: key, groupId: key, perspective: '思维格栅' },
   }));
   return { items: [...board.items, card], edges: [...board.edges, ...edges] };
+}
+
+// Historical reports never execute stored instructions or re-fetch their sources.
+function encodeSnapshot(report: Report) {
+  const data = JSON.stringify({
+    schema: 1,
+    report: {
+      ...report,
+      models: report.models.map(({ id, name, version }) => ({ id, name, version, method: '', limit: '' })),
+    },
+  });
+  if (data.length > 400000) throw Error('分析快照过大，请减少资料后重新分析');
+  return data;
+}
+export function readSnapshot(raw: string): Report | null {
+  try {
+    if (raw.length > 400000) return null;
+    const { schema, report: r } = JSON.parse(raw);
+    const text = (s: unknown) => typeof s === 'string';
+    if (schema !== 1 || !r || ![r.key, r.sourceHash, r.summary, r.question, r.disagreement].every(text)) return null;
+    if (
+      !Array.isArray(r.models) ||
+      !Array.isArray(r.rows) ||
+      !Array.isArray(r.sources) ||
+      r.sources.length > 100 ||
+      !r.models.every((m: Lens) => text(m.id) && text(m.name) && Number.isInteger(m.version)) ||
+      !r.sources.every((s: Material) => [s.id, s.layer, s.text].every(text) && (!s.card || text(s.card))) ||
+      !r.rows.every(
+        (f: Finding) =>
+          [f.model, f.judgment, f.counter, f.check, f.evidence].every(text) &&
+          Array.isArray(f.citations) &&
+          f.citations.every((c) => text(c.ref) && text(c.quote)),
+      )
+    )
+      return null;
+    return r;
+  } catch {
+    return null;
+  }
 }

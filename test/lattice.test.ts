@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { Store } from '../src/core/store';
 import { createProject, getBoard, saveBoard, isDerivedCardStale } from '../src/core/projects';
-import { addReport, arrange, protect, type Run } from '../src/core/lattice';
+import { readSnapshot, addReport, arrange, protect, type Run } from '../src/core/lattice';
 import { previewLattice, runLattice, latticeRequest, reviewLens, revokeLattice } from '../src/core/lattice-service';
 import { WASM } from './helpers';
 
@@ -75,6 +75,13 @@ it('keeps reports in preview, rejects invented quotes, persists one traceable re
   const loaded = getBoard(store, id);
   const card = loaded.items.find((x) => x.id.startsWith('grid_'))!;
   expect(card.meta?.locked).toBe(true);
+  const restored = readSnapshot(card.meta!.latticeSnapshot!);
+  expect(restored?.rows).toEqual(report!.rows);
+  expect(restored?.sources).toEqual(report!.sources);
+  expect(restored?.models.map((m) => m.version)).toEqual(report!.models.map((m) => m.version));
+  expect(card.meta!.latticeSnapshot).not.toContain('6500');
+  expect(readSnapshot('{')).toBeNull();
+  expect(readSnapshot(JSON.stringify({ schema: 1, report: { ...report, rows: [null] } }))).toBeNull();
   expect(isDerivedCardStale(loaded, card)).toBe(false);
   loaded.items.find((i) => i.id === 'c28')!.text += '调整';
   expect(isDerivedCardStale(loaded, card)).toBe(true);

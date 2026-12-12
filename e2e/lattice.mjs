@@ -122,6 +122,10 @@ try {
   };
   await waitCount(4);
   assert.equal(core.getBoard(db, id).edges.length, 2);
+  await page.getByTestId('lattice-history').click();
+  await page.getByTestId('lattice-report').waitFor();
+  assert.equal(await page.getByTestId('lattice-apply').count(), 0);
+  await page.keyboard.press('Escape');
   await page.getByTestId('board-undo').click();
   await waitCount(3);
   assert.equal(core.getBoard(db, id).edges.length, 0);

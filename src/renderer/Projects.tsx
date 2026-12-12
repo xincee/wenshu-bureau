@@ -1,5 +1,5 @@
 import {LatticeDialog} from './LatticeDialog';
-import {arrange,addReport} from '../core/lattice';
+import {arrange,addReport,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, fmtDate, fmtSize, isDerivedCardStale, thumbUrl,
@@ -265,6 +265,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [saving, setSaving] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   const [drawer, setDrawer] = useState(false);
   const [dropHot, setDropHot] = useState(false);
+  const [historyGrid,setHistoryGrid]=useState<{report:Report;stale:boolean}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const [autoGrid,setAutoGrid]=useState(()=>localStorage.getItem('lattice-auto-'+projectId)==='on');
   const [harvestModal, setHarvestModal] = useState<null | { scopeKind: 'board' | 'frame' | 'selection' }>(null);
@@ -1957,6 +1958,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               onText={(t) => { setText(it.id, t); setEditing(null); }}
               onToggleCollapse={() => void toggleDerivedMeta(it, { collapsed: !it.meta?.collapsed })}
               onToggleLock={() => void toggleDerivedMeta(it, { locked: !it.meta?.locked })}
+              onHistory={()=>{
+                const saved=readSnapshot(it.meta?.latticeSnapshot??'');
+                if(saved)setHistoryGrid({report:saved,stale:!!staleById.get(it.id)});
+                else toast('无法读取历史矩阵，原卡摘要仍可查看','error');
+              }}
               onRecompute={() => recomputeDerivedCard(it)}
               onPromoteKb={() => void promoteDerivedCard(it)}
               onOpenKb={(id) => kb?.open(id)}
@@ -2078,6 +2084,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
+      {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={historyGrid}
+        onClose={()=>setHistoryGrid(null)} onApply={()=>{}}
+        onLocate={id=>{
+          const item=boardRef.current.items.find(i=>i.id===id);
+          if(!item)return toast('原卡已移除，仍可查看历史片段','info');
+          setHistoryGrid(null);setSel(new Set([id]));centerOn(item);
+        }}/>}
       {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds}
         onClose={()=>setGridIds(null)}
         onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);setSel(new Set([id])); centerOn(it);}}}
@@ -2120,7 +2133,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
 function BoardItemView({
   it, file, fstate, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
   clue, clueNumberValue, clueOptionNumber, clueArchived, clueClosed, frozen, premiseWarning, clueEvidence, onOpenSource, onClueInspect,
-  onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
+  onHistory, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
   it: BoardItem; file?: FileRow; fstate?: string; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
@@ -2128,7 +2141,7 @@ function BoardItemView({
   premiseWarning: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
-  onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
+  onHistory: () => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
   onMenu: (e: React.MouseEvent) => void;
 }) {
   const { locale } = useLocale();
@@ -2206,6 +2219,7 @@ function BoardItemView({
           </button>
         </div>
 
+        {m.latticeSnapshot&&<button className="btn btn-sm" onMouseDown={stop} onDoubleClick={stop} onClick={e=>{e.stopPropagation();onHistory();}} data-testid="lattice-history">查看历史矩阵</button>}
         {(pendingResynth || stale) && (
           <div className="pb-derived-alert-row" onMouseDown={stop} onDoubleClick={stop}>
             {pendingResynth && derivedKind === 'synthesis' ? (

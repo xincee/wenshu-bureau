@@ -6,12 +6,14 @@ import { chooseLenses, type Preview, type Report, type Run } from '../core/latti
 
 export function LatticeDialog({
   projectId,
+  history,
   ids,
   onClose,
   onLocate,
   onApply,
 }: {
   projectId: number;
+  history?: { report: Report; stale: boolean };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
@@ -24,7 +26,7 @@ export function LatticeDialog({
   const [query, setQuery] = useState('');
   const [grant, setGrant] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [report, setReport] = useState<Report>();
+  const [report, setReport] = useState<Report | undefined>(history?.report);
   const [error, setError] = useState('');
   const [library, setLibrary] = useState(false);
   const handle = async (fn: () => Promise<void>) => {
@@ -48,7 +50,7 @@ export function LatticeDialog({
     setReport(undefined);
   };
   useEffect(() => {
-    void handle(() => refresh(''));
+    if (!history) void handle(() => refresh(''));
   }, []);
   const p = preview;
   const sources = p?.materials.filter((m) => selected.includes(m.id)) ?? [];
@@ -118,33 +120,44 @@ export function LatticeDialog({
     <Modal
       width={930}
       className="lattice"
-      title="思维格栅 · 深度分析"
+      title={history ? '思维格栅 · 历史矩阵' : '思维格栅 · 深度分析'}
       onClose={onClose}
       footer={
-        <>
+        history ? (
           <button className="btn" onClick={onClose}>
-            {busy ? '关闭窗口' : '取消'}
+            关闭
           </button>
-          {report ? (
-            <>
-              <button className="btn" disabled={busy} onClick={() => void handle(() => refresh(question))}>
-                返回取材
-              </button>
-              <button className="btn btn-primary" disabled={busy} data-testid="lattice-apply" onClick={apply}>
-                确认生成分析卡并自动布局
-              </button>
-            </>
-          ) : (
-            <>
-              <button className="btn" disabled={!eligible} onClick={() => run(true)}>
-                提炼模型草稿
-              </button>
-              <button className="btn btn-primary" disabled={!eligible} data-testid="lattice-run" onClick={() => run()}>
-                {busy ? '处理中…' : '开始交叉分析'}
-              </button>
-            </>
-          )}
-        </>
+        ) : (
+          <>
+            <button className="btn" onClick={onClose}>
+              {busy ? '关闭窗口' : '取消'}
+            </button>
+            {report ? (
+              <>
+                <button className="btn" disabled={busy} onClick={() => void handle(() => refresh(question))}>
+                  返回取材
+                </button>
+                <button className="btn btn-primary" disabled={busy} data-testid="lattice-apply" onClick={apply}>
+                  确认生成分析卡并自动布局
+                </button>
+              </>
+            ) : (
+              <>
+                <button className="btn" disabled={!eligible} onClick={() => run(true)}>
+                  提炼模型草稿
+                </button>
+                <button
+                  className="btn btn-primary"
+                  disabled={!eligible}
+                  data-testid="lattice-run"
+                  onClick={() => run()}
+                >
+                  {busy ? '处理中…' : '开始交叉分析'}
+                </button>
+              </>
+            )}
+          </>
+        )
       }
     >
       {error && (
@@ -155,6 +168,11 @@ export function LatticeDialog({
       {busy && <p role="status">正在处理，请稍候。关闭窗口不会撤回已发送的请求。</p>}
       {report ? (
         <section data-testid="lattice-report">
+          {history && (
+            <p className="lg-warning">
+              {history.stale ? '来源卡片发生变化，请复核。' : '历史快照 · 请以最新原件为准。'} 本次查看不会调用模型。
+            </p>
+          )}
           <div className="lg-summary">
             <strong>{report.question}</strong>
             <p>{report.summary}</p>
@@ -176,7 +194,11 @@ export function LatticeDialog({
               <tbody>
                 {report.rows.map((r) => (
                   <tr key={r.model}>
-                    <th>{report.models.find((m) => m.id === r.model)?.name}</th>
+                    <th>
+                      {report.models.find((m) => m.id === r.model)?.name}
+                      <br />
+                      <small>v{report.models.find((m) => m.id === r.model)?.version}</small>
+                    </th>
                     <td>
                       {r.judgment}
                       <br />
@@ -210,7 +232,11 @@ export function LatticeDialog({
               )}
             </details>
           ))}
-          <p>确认后将在整个看板开启自动布局，并添加锁定的分析卡和来源连线。可用撤销恢复原图。</p>
+          {!history && (
+            <p>
+              确认后将保存本次资料片段和矩阵到本机，开启全图自动布局并添加锁定的分析卡和来源连线。可用撤销恢复原图。
+            </p>
+          )}
         </section>
       ) : (
         p && (
