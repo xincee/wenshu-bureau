@@ -1,3 +1,4 @@
+import { projectShare, shareDocx, type ShareChoice } from '../core/project-share';
 import {knowledgeWarnings, previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
 import type {Selection as GridSelection, Run as GridRun} from '../core/lattice';
 import fs from 'node:fs';
@@ -2091,6 +2092,24 @@ export class Api {
     return this.store.query({ allVersions: true, content: false })
       .filter((f) => !current.has(f.id) && p.clueSettings.folders.some((folder) => isInside(folder, f.path))).map((f) => f.id);
   }
+  previewProjectShare(id: number) {
+    return projectShare(this.store, id);
+  }
+
+  async saveProjectShare(id: number, choice: ShareChoice) {
+    const preview = projectShare(this.store, id);
+    const buf = await shareDocx(preview, choice);
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const result = await dialog.showSaveDialog(win, {
+      title: '保存对外分享副本', defaultPath: '项目分享-' + reminders.ymd() + '.docx',
+      filters: [{ name: 'Word 文档', extensions: ['docx'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    if (projectShare(this.store, id).hash !== preview.hash) throw Error('项目资料已变化，请重新预览');
+    fs.writeFileSync(result.filePath, buf);
+    return result.filePath;
+  }
+
   async exportProject(id: number, opts: { thumbnails?: boolean; snapshot?: string | null } = {}, target?: string) {
     const project = projects.getProject(this.store, id);
     if (!project) throw new Error('项目不存在');

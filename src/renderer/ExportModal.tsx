@@ -1,0 +1,95 @@
+import React, { useEffect, useState } from 'react';
+import type { SharePreview } from '../core/project-share';
+import { api, type ProjectRec } from './api';
+import { Icon, Modal, toast } from './ui';
+
+export function ExportModal({ project, onClose, snapshot }: {
+  project: ProjectRec; onClose: () => void; snapshot: () => Promise<string | null>;
+}) {
+  const [archive, setArchive] = useState(false);
+  const [thumbs, setThumbs] = useState(true);
+  const [snap, setSnap] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<SharePreview>();
+  const [include, setInclude] = useState<number[]>([]);
+  const [final, setFinal] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (archive) return;
+    let live = true;
+    setPreview(undefined);
+    setFinal(false);
+    setError('');
+    api.previewProjectShare(project.id).then(data => {
+      if (!live) return;
+      setInclude(data.parts.filter(p => !p.sensitive).map(p => p.id));
+      setPreview(data);
+    }).catch(e => { if (live) setError(String(e)); });
+    return () => { live = false; };
+  }, [project.id, archive, reload]);
+  const chosen = new Set(include);
+  const allowed = (p: SharePreview['parts'][number]) => !p.endpoints || p.endpoints.every(id => chosen.has(id));
+  const selected = preview?.parts.filter(p => chosen.has(p.id) && allowed(p)) ?? [];
+  const go = async () => {
+    if (!archive && !final) { setFinal(true); return; }
+    setBusy(true);
+    try {
+      const file = archive
+        ? await api.exportProject(project.id, { thumbnails: thumbs, snapshot: snap ? await snapshot() : null })
+        : await api.saveProjectShare(project.id, {
+          hash: preview!.hash, include: selected.map(p => p.id), confirmed: selected.filter(p => p.sensitive).map(p => p.id),
+        });
+      if (file) { toast('已导出：' + file, 'ok'); onClose(); }
+    } catch (e) {
+      setError(String(e));
+      if (!archive) { setPreview(undefined); setFinal(false); }
+    } finally { setBusy(false); }
+  };
+  return <Modal title={<><Icon name="word" /> 导出项目为 Word</>} width={660} className="project-export"
+    onClose={() => { if (!busy) onClose(); }}
+    footer={<>
+      {!archive && final && <button className="btn" disabled={busy} onClick={() => setFinal(false)}>返回调整</button>}
+      <button className="btn" disabled={busy} onClick={onClose}>取消</button>
+      <button className="btn btn-primary" disabled={busy || (!archive && !selected.length)} onClick={go} data-testid="export-go">
+        {busy ? '正在生成…' : archive ? '保存个人归档' : final ? '保存分享副本' : '预览分享副本'}
+      </button>
+    </>}>
+    <fieldset disabled={busy} className="export-options">
+      <div className="export-modes">
+        <img src="./share-document.png" alt="" width="76" height="76" />
+        <div role="radiogroup" aria-label="导出用途">
+          {[false, true].map(personal => <label key={String(personal)}>
+            <input type="radio" name="export-mode" checked={archive === personal}
+              data-testid={personal ? 'export-archive' : 'export-share'}
+              onChange={() => { setArchive(personal); setError(''); setFinal(false); setPreview(undefined); }} />
+            {personal ? '个人归档' : '对外分享'}
+          </label>)}
+          <p>{archive ? '保留原始文字、路径、字段和标签，仅供个人保存。' : '本地生成文字副本，原项目保持不变。'}</p>
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {archive ? <>
+        <label className="form-row checkbox"><input type="checkbox" checked={thumbs} onChange={e => setThumbs(e.target.checked)} data-testid="export-thumbs" /> 文件清单带缩略图</label>
+        <label className="form-row checkbox"><input type="checkbox" checked={snap} onChange={e => setSnap(e.target.checked)} data-testid="export-snapshot" /> 附上画布截图</label>
+        <div className="notice">关闭截图仍会保留便签和引文。Word 不含原始附件，完整迁移请使用项目备份。</div>
+      </> : <>
+        <p className="notice">文件使用代号，移除文件清单中的路径、标签和字段，不含图片与附件。自动识别可能遗漏姓名或商业信息，请逐项核对。</p>
+        {!final && <button type="button" className="btn btn-sm" onClick={() => setReload(v => v + 1)}>重新预览并重置选择</button>}
+        {!preview && !error && <p role="status">正在检查资料…</p>}
+        {preview && <section key={String(final)} data-testid={final ? 'share-final' : 'share-selection'}>
+          <h3>{final ? preview.title : '选择分享内容'} · {selected.length} 项</h3>
+          {!preview.parts.length && <p>项目暂无可分享的文字。</p>}
+          {(final ? selected : preview.parts).map(p => <article key={p.id}>
+            {final ? <strong>{p.label}</strong> : <label>
+              <input type="checkbox" disabled={!allowed(p)} checked={allowed(p) && chosen.has(p.id)}
+                onChange={e => setInclude(e.target.checked ? [...include, p.id] : include.filter(id => id !== p.id))} />
+              {p.label}{p.sensitive && <b>　敏感内容 · 单独确认</b>}{!allowed(p) && ' · 已排除关联卡片'}
+            </label>}
+            <p>{p.text}</p>
+          </article>)}
+        </section>}
+      </>}
+    </fieldset>
+  </Modal>;
+}

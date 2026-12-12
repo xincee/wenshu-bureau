@@ -138,6 +138,7 @@ export async function runClueWall({ electron, require, appDir, runDir, check, sh
     const { unzipSync } = require('fflate');
     const exportSnapshot = async () => {
       await page.getByTestId('project-export').click();
+      await page.getByTestId('export-archive').check();
       await page.getByTestId('export-go').click();
       await page.getByTestId('export-go').waitFor({ state: 'hidden' });
       const doc = unzipSync(fs.readFileSync(pngDoc));

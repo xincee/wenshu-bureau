@@ -1194,3 +1194,18 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-drawer-row .pb-fname {font-size: 13px; line-height: 1.55}
 [data-testid="project-files"] .plan-table {table-layout: fixed; font-variant-numeric: tabular-nums}
 [data-testid="project-files"] .plan-table td {word-break: normal; overflow-wrap: anywhere; line-height: 1.6}
+
+.project-export {max-width: calc(100vw - 32px)}
+.export-options {border: 0; margin: 0; padding: 0; min-width: 0; line-height: 1.65; overflow-wrap: anywhere}
+.export-modes {display: flex; gap: 16px; align-items: center; padding: 12px 16px; background: var(--bg); border-radius: 12px; margin-bottom: 16px}
+.export-modes div {flex: 1; min-width: 0}
+.export-options label {cursor: pointer; font-size: 14px; font-weight: 600}
+.export-modes label {display: inline-block; margin-right: 18px}
+.export-options input {accent-color: var(--primary); margin: 0 6px 0 0; vertical-align: middle}
+.export-options p {margin: 6px 0 0}
+.export-options .notice {margin: 10px 0}
+.export-options h3 {font-size: 17px; margin: 18px 0 10px}
+.export-options article {padding: 12px 0; border-top: 1px solid var(--line)}
+.export-options article p {white-space: pre-wrap; line-break: strict; font-size: 15px; line-height: 1.75}
+.export-options article b, .export-options [role="alert"] {color: var(--warn)}
+.project-export .modal-foot {flex-wrap: wrap}

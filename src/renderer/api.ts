@@ -1,3 +1,4 @@
+import type { ShareChoice, SharePreview } from '../core/project-share';
 import type {Selection as GridSelection,Run as GridRun,Preview as GridPreview,Report as GridReport,Lens} from '../core/lattice';
 import type {SkillInput,SkillOutput} from '../core/office-skills';
 import type {OfficeTask} from '../core/office-agenda';
@@ -375,6 +376,8 @@ export const api = {
   noteFiles: (id: number) => call<FileRow[]>('noteFiles', id),
   searchProjects: (q: string) => call<ProjectHit[]>('searchProjects', q),
   fileIdsByPaths: (paths: string[], clueProjectId?: number) => call<{ ids: number[]; missing: string[] }>('fileIdsByPaths', paths, clueProjectId),
+  previewProjectShare: (id: number) => call<SharePreview>('previewProjectShare', id),
+  saveProjectShare: (id: number, choice: ShareChoice) => call<string | null>('saveProjectShare', id, choice),
   exportProject: (id: number, opts: { thumbnails?: boolean; snapshot?: string | null }) => call<string | null>('exportProject', id, opts),
   // ---- 画布 ↔ 知识库
   kbFromCards: (projectId: number, itemIds: string[]) => call<CardPrefill>('kbFromCards', projectId, itemIds),

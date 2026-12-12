@@ -256,3 +256,45 @@ describe('project export to Word', () => {
     reopened.close();
   });
 });
+
+describe('project sharing', () => {
+  it('exports the reviewed copy without hidden metadata and keeps the private archive intact', async () => {
+    const { projectShare, shareDocx } = await import('../src/core/project-share');
+    const { store, id } = await setup();
+    const p = createProject(store, '内部客户XYZ');
+    const fid = id('销售合同');
+    store.addTags([fid], ['INTERNAL_TAG']);
+    addFilesToProject(store, p.id, [fid]);
+    const board = getBoard(store, p.id);
+    const file = board.files[0];
+    const secret = '合同报价 6500 元\n客户 abc@example.org\n' + file.path + '\nC:\\Users\\Private\\secret.txt';
+    saveNote(store, p.id, '内部客户XYZ ' + mentionText(fid, file.name));
+    saveBoard(store, p.id, { items: [...board.items,
+      { id: 'x', type: 'note', x: 0, y: 250, text: secret },
+      { id: 'y', type: 'note', x: 0, y: 500, text: '排期已更新' }],
+      edges: [{ id: 'e', from: 'x', to: 'y', label: 'EDGE_ONLY' }] });
+    const pre = projectShare(store, p.id);
+    const all = { hash: pre.hash, include: pre.parts.map(p => p.id), confirmed: [] as number[] };
+    await expect(shareDocx(pre, all)).rejects.toThrow(/确认敏感/);
+    const xml = async (include: number[]) => {
+      const zip = unzipSync(await shareDocx(pre, { ...all, include, confirmed: include }));
+      expect(Object.keys(zip).some(path => path.startsWith('word/media/'))).toBe(false);
+      return Object.values(zip).map(buf => Buffer.from(buf).toString()).join('');
+    };
+    const shared = await xml(all.include);
+    for (const text of ['内部客户XYZ', '6500', 'INTERNAL_TAG', 'abc@example.org', 'Private', file.name, file.path, 'secret.txt']) {
+      expect(shared.includes(text), text).toBe(false);
+    }
+    for (const text of ['[金额]', '[邮箱]', '排期已更新', 'EDGE_ONLY']) expect(shared).toContain(text);
+    const safe = await xml(pre.parts.filter(p => !p.sensitive).map(p => p.id));
+    expect(safe).not.toContain('EDGE_ONLY');
+    expect(safe).toContain('排期已更新');
+    const after = getBoard(store, p.id);
+    const personal = await exportProjectDocx({ project: p, note: getNote(store, p.id).body, items: after.items,
+      edges: after.edges, files: after.files, fields: [], kindLabels: KIND_LABEL }, { thumbnails: false });
+    const raw = Buffer.from(unzipSync(personal)['word/document.xml']).toString();
+    for (const text of [file.name, file.path, 'INTERNAL_TAG', '6500', 'abc@example.org']) expect(raw).toContain(text);
+    saveNote(store, p.id, '修改后的笔记');
+    await expect(shareDocx(projectShare(store, p.id), all)).rejects.toThrow(/重新预览/);
+  });
+});

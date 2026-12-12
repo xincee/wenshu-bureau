@@ -1,0 +1,110 @@
+import { createHash } from 'node:crypto';
+import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
+import { protect } from './lattice';
+import { getBoard, getProject, getNote, noteFiles } from './projects';
+import type { Store } from './store';
+
+export interface SharePart {
+  id: number;
+  label: string;
+  text: string;
+  sensitive: boolean;
+  endpoints?: number[];
+}
+export interface SharePreview {
+  hash: string;
+  title: string;
+  parts: SharePart[];
+}
+export interface ShareChoice {
+  hash: string;
+  include: number[];
+  confirmed: number[];
+}
+
+export function selectedParts(preview: SharePreview, choice: ShareChoice) {
+  if (preview.hash !== choice.hash) throw Error('项目资料已变化，请重新预览');
+  const selected = new Set(choice.include);
+  const confirmed = new Set(choice.confirmed);
+  const parts = preview.parts.filter(part => selected.has(part.id) &&
+    (!part.endpoints || part.endpoints.every(id => selected.has(id))));
+  if (!parts.length) throw Error('请至少选择一项内容');
+  if (parts.some(part => part.sensitive && !confirmed.has(part.id))) throw Error('请逐项确认敏感内容');
+  return parts;
+}
+
+// Construct a separate text-only document. Do not pass source objects, paths,
+// original metadata, image buffers or note links to the Word serializer.
+export function projectShare(store: Store, id: number): SharePreview {
+  const project = getProject(store, id);
+  if (!project) throw Error('项目不存在');
+  const { items, edges, files } = getBoard(store, id);
+  const note = getNote(store, id).body;
+  const references = noteFiles(store, id);
+  const hash = createHash('sha256').update(JSON.stringify([project, items, edges, files, note, references])).digest('hex');
+  const parts: SharePart[] = [];
+  const aliases = new Map<string, string>();
+  const identities = new Map<string, string>();
+  const alias = (key: string, name: string) => {
+    const code = identities.get(key) ?? '文件 ' + (identities.size + 1);
+    identities.set(key, code);
+    const normalized = name.normalize('NFKC');
+    if (normalized) {
+      const existing = aliases.get(normalized);
+      aliases.set(normalized, existing && existing !== code ? '同名文件' : code);
+    }
+    return code;
+  };
+  for (const f of [...files, ...references]) alias('id:' + f.id, f.name);
+  const fileCodes = new Map<string, string>();
+  for (const card of items) {
+    if (card.type !== 'file') continue;
+    const key = card.fileId !== null ? 'id:' + card.fileId : 'path:' + (card.filePath || card.id);
+    fileCodes.set(card.id, alias(key, card.fileName));
+  }
+  const names = [...aliases.keys()].sort((a, b) => b.length - a.length);
+  const add = (label: string, raw: string, endpoints?: number[]) => {
+    const original = raw.normalize('NFKC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/gu, '');
+    let value = original.replace(/@\[[^\n]*?\]\(file:\d+\)/gu, '[引用文件]')
+      .replace(/(?:https?:\/\/|file:\/\/|[A-Za-z]:[\\/]|\\\\|~?\/[a-zA-Z\p{Script=Han}_.-])[^\n，。；]*/giu, '[位置]')
+      .replace(/(?:密码|密钥|password|token|secret|api.key)\s*[:=][^\n，。；]*/giu, '[凭据]')
+      .replace(/(?:[¥$€]|人民币|USD|CNY)\s*[\d,.]+|[\d,.]+\s*(?:万元|元|美元|欧元)/giu, '[金额]');
+    if (project.name) value = value.replaceAll(project.name.normalize('NFKC'), '[项目]');
+    for (const name of names) value = value.replaceAll(name, '[' + aliases.get(name) + ']');
+    const masked = protect(value, false);
+    const part = {
+      id: parts.length, label, text: masked.text, endpoints,
+      sensitive: masked.sensitive || value !== original,
+    };
+    parts.push(part);
+    return part.id;
+  };
+  if (project.description?.trim()) add('项目说明', project.description);
+  if (note.trim()) add('项目笔记', note);
+  const ids = new Map<string, number>();
+  for (const card of items) {
+    const kind = card.type === 'file' ? '文件' : card.type === 'frame' ? '分组' :
+      card.type === 'knowledge' ? '知识' : card.meta?.latticeSnapshot ? '思维格栅' : '便签';
+    const text = fileCodes.get(card.id) ?? card.text;
+    if (text.trim()) ids.set(card.id, add(kind + ' · ' + (ids.size + 1), text));
+  }
+  for (const edge of edges) {
+    const from = ids.get(edge.from), to = ids.get(edge.to);
+    if (from === undefined || to === undefined) continue;
+    const arrow = edge.arrow === 'both' ? ' ↔ ' : edge.arrow === 'none' ? ' — ' : ' → ';
+    add('连线', parts[from].label + arrow + parts[to].label + (edge.label ? '　' + edge.label : ''), [from, to]);
+  }
+  return { title: '项目分享', hash, parts };
+}
+
+export async function shareDocx(preview: SharePreview, choice: ShareChoice) {
+  const parts = selectedParts(preview, choice);
+  const children = [new Paragraph({ heading: HeadingLevel.TITLE, text: preview.title })];
+  for (const part of parts) {
+    children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, text: part.label }));
+    for (const line of part.text.split(/\r?\n/u)) {
+      children.push(new Paragraph({ spacing: { line: 360, after: 100 }, children: [new TextRun({ text: line, size: 22 })] }));
+    }
+  }
+  return Packer.toBuffer(new Document({ creator: '文枢', title: preview.title, sections: [{ children }] }));
+}

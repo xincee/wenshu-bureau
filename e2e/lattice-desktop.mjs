@@ -3,7 +3,7 @@ import { _electron as electron } from 'playwright-core';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -117,6 +117,37 @@ try {
 
   await page.reload();
   await enter(page);
+  const beforeEdit = await call('previewProjectShare', id);
+  await call('saveProjectNote', id, '临时变更');
+  await assert.rejects(call('saveProjectShare', id, {
+    hash: beforeEdit.hash, include: [0], confirmed: [],
+  }), /重新预览/);
+  await call('saveProjectNote', id, '');
+  const sharePath = path.join(root, 'share.docx');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, sharePath);
+  await page.getByTestId('project-export').click();
+  const share = page.getByTestId('share-selection');
+  await share.waitFor();
+  assert(await page.getByTestId('export-share').isChecked());
+  await page.locator('.export-modes img').evaluate(img => img.decode());
+  const sensitive = share.locator('article').filter({ hasText: '敏感内容' }).getByRole('checkbox');
+  assert(!(await sensitive.isChecked()));
+  if (process.env.EXPORT_CAPTURE) await page.locator('.project-export').screenshot({ path: process.env.EXPORT_CAPTURE });
+  await page.getByTestId('export-go').click();
+  assert(!(await page.getByTestId('share-final').innerText()).includes('合同'));
+  await page.getByRole('button', { name: '返回调整' }).click();
+  await sensitive.check();
+  await page.getByTestId('export-go').click();
+  assert.match(await page.getByTestId('share-final').innerText(), /合同报价.*金额/);
+  await page.getByTestId('export-go').click();
+  await page.getByTestId('export-go').waitFor({ state: 'hidden' });
+  const shared = require('fflate').unzipSync(readFileSync(sharePath));
+  const xml = Buffer.from(shared['word/document.xml']).toString();
+  assert(xml.includes('[金额]') && !xml.includes('6500') && !xml.includes('模拟项目格栅'));
+  assert(!Object.keys(shared).some(key => key.startsWith('word/media/')));
+  console.log('PASS: masked preview, explicit selection and Word export');
   const toggle = page.getByTestId('lattice-auto');
   await toggle.click();
   await toggle.click();

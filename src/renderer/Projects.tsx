@@ -1,3 +1,4 @@
+import { ExportModal } from './ExportModal';
 import { FileLabel } from './FileLabel';
 import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
@@ -2664,30 +2665,6 @@ function fieldText(v: string) {
 }
 
 // ================================================================================================ export + snapshot
-
-function ExportModal({ project, onClose, snapshot }: { project: ProjectRec; onClose: () => void; snapshot: () => Promise<string | null> }) {
-  const [thumbs, setThumbs] = useState(true);
-  const [snap, setSnap] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    setBusy(true);
-    const s = snap ? await snapshot().catch(() => null) : null;
-    const file = await attempt(() => api.exportProject(project.id, { thumbnails: thumbs, snapshot: s }));
-    setBusy(false);
-    if (file) {
-      toast(`已导出：${file}`, 'ok');
-      onClose();
-    }
-  };
-  return (
-    <Modal title={<><Icon name="word" /> 导出项目为 Word</>} onClose={onClose} width={480} footer={<><button className="btn" onClick={onClose}>取消</button><button className="btn btn-primary" disabled={busy} onClick={go} data-testid="export-go">{busy ? '正在生成…' : '导出 .docx'}</button></>}>
-      <p style={{ marginTop: 0 }}>文档里会有：项目名称和说明、笔记（标题、列表、待办、引用的文件）、画布上的文件清单（按分组和类别排列，带路径、字段和标签）。</p>
-      <label className="form-row checkbox"><input type="checkbox" checked={thumbs} onChange={(e) => setThumbs(e.target.checked)} data-testid="export-thumbs" /> 文件清单带缩略图</label>
-      <label className="form-row checkbox"><input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} data-testid="export-snapshot" /> 附上画布截图</label>
-      <div className="notice">文档只包含文件的名称、位置和资料，不会把原文件打包进去。</div>
-    </Modal>
-  );
-}
 
 async function renderSnapshotFor(project: ProjectRec) {
   const b = await api.getBoard(project.id);

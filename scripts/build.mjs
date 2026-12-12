@@ -55,7 +55,7 @@ fs.copyFileSync(path.join(root, 'src/renderer/index.html'), path.join(dist, 'ren
 fs.copyFileSync(path.join(root, 'src/renderer/quick.html'), path.join(dist, 'renderer/quick.html'));
 fs.copyFileSync(path.join(root, 'src/renderer/styles.css'), path.join(dist, 'renderer/styles.css'));
 fs.copyFileSync(path.join(root, 'src/renderer/knowledge.css'), path.join(dist, 'renderer/knowledge.css'));
-for (const asset of ['clue.css', 'clue-cork.svg', 'office-forms.css', 'office-agenda.css']) {
+for (const asset of ['share-document.png', 'clue.css', 'clue-cork.svg', 'office-forms.css', 'office-agenda.css']) {
   fs.copyFileSync(path.join(root, 'src/renderer', asset), path.join(dist, 'renderer', asset));
 }
 if (fs.existsSync(path.join(root, 'src/renderer/v5.css'))) {
