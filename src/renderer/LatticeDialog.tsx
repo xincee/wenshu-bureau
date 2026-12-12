@@ -76,7 +76,7 @@ export function LatticeDialog({
     }
   };
   const fileChoices = (preview?.materials ?? []).flatMap(m =>
-    m.card && m.focusAt ? [{ card: m.card, position: m.focusAt }] : []);
+    m.card && m.focusAt ? [{ card: m.card, position: m.focusAt, compareAt: m.compareAt }] : []);
   const refresh = async (q: string, choices?: FileChoice[]) => {
     const next = await api.latticePreview(projectId, { ids, question: q, fileChoices: choices });
     setPreview(next);
@@ -151,6 +151,12 @@ export function LatticeDialog({
     }
     details.querySelector<HTMLElement>('summary, input')?.focus({ preventScroll: true });
     details.scrollIntoView({ block: 'center' });
+  };
+  const jumpQuote = (ref: string, quote: string, trigger: HTMLButtonElement) => {
+    const source = report?.sources.find(s => s.id === ref);
+    const start = source?.text.indexOf(quote) ?? -1;
+    const unique = source?.compareAt && start >= 0 && source.text.lastIndexOf(quote) === start;
+    jump(ref, trigger, unique ? { start, text: quote } : undefined);
   };
   const timeline = dates.length > 0 && (
     <details className="lg-dates">
@@ -339,7 +345,7 @@ export function LatticeDialog({
               </section>
             )}
           </div>
-          <AnalysisMap report={report} jump={jump} />
+          <AnalysisMap report={report} jump={jump} jumpQuote={jumpQuote} />
           {history && !!tasks?.length && (
             <section className="lg-tasks" data-testid="check-list">
               <h4>
@@ -411,7 +417,7 @@ export function LatticeDialog({
                             className="lg-link"
                             type="button"
                             aria-label={'查看来源 ' + c.ref}
-                            onClick={e => jump(c.ref, e.currentTarget)}
+                            onClick={e => jumpQuote(c.ref, c.quote, e.currentTarget)}
                           >
                             {c.ref}
                           </button>{' '}
@@ -425,7 +431,7 @@ export function LatticeDialog({
                       {r.counterCitations?.map((c, i) => (
                         <div className="lg-quote" key={i}>
                           <button className="lg-link" type="button" aria-label={'查看反向来源 ' + c.ref}
-                            onClick={e => jump(c.ref, e.currentTarget)}>{c.ref}</button>{' '}“{c.quote}”
+                            onClick={e => jumpQuote(c.ref, c.quote, e.currentTarget)}>{c.ref}</button>{' '}“{c.quote}”
                           <QuoteContext report={report} citation={c} />
                         </div>
                       ))}
@@ -462,7 +468,7 @@ export function LatticeDialog({
               {!hit && returnButton}
               <p>{hit ? <>
                 {s.text.slice(0, hit.start)}<mark tabIndex={-1} ref={metricMark} className="lg-metric-hit"
-                  aria-label={s.id + ' 原文数值 ' + hit.text}>{hit.text}</mark>{s.text.slice(hit.start + hit.text.length)}
+                  aria-label={s.id + ' 原文定位 ' + hit.text}>{hit.text}</mark>{s.text.slice(hit.start + hit.text.length)}
               </> : s.text}</p>
               {hit && <div className="lg-metric-return">{history?.stale && <b>历史数值 · 需复核</b>}{returnButton}</div>}
               {s.card && (
@@ -736,10 +742,23 @@ export function LatticeDialog({
                       aria-describedby={'lg-file-help-' + s.id}
                       onChange={e => {
                         const position = Number(e.currentTarget.value);
-                        const next = fileChoices.map(c => c.card === s.card ? { ...c, position } : c);
+                        const next = fileChoices.map(c => c.card === s.card ? { ...c, position, compareAt: position === c.compareAt ? undefined : c.compareAt } : c);
                         void handle(() => refresh(query, next));
                       }}>
                       {options.map((o, i) => (
+                        <option key={o.position} value={o.position}>{i + 1} / {options.length}　{o.snippet}</option>
+                      ))}
+                    </select>
+                    <label htmlFor={'lg-compare-' + s.id}>对照片段（可选）</label>
+                    <select id={'lg-compare-' + s.id} disabled={changed} value={s.compareAt ?? ''}
+                      aria-describedby={'lg-file-help-' + s.id}
+                      onChange={e => {
+                        const compareAt = Number(e.currentTarget.value) || undefined;
+                        const next = fileChoices.map(c => c.card === s.card ? { ...c, compareAt } : c);
+                        void handle(() => refresh(query, next));
+                      }}>
+                      <option value="">不对照，只看所选后文</option>
+                      {options.map((o, i) => o.position !== s.focusAt && (
                         <option key={o.position} value={o.position}>{i + 1} / {options.length}　{o.snippet}</option>
                       ))}
                     </select>

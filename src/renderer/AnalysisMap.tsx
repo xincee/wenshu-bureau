@@ -3,8 +3,9 @@ import React, { useState } from 'react';
 import type { Report } from '../core/lattice';
 import { citationKey } from '../core/lattice-evidence';
 
-export function AnalysisMap({ report, jump }: {
+export function AnalysisMap({ report, jump, jumpQuote }: {
   report: Report;
+  jumpQuote: (ref: string, quote: string, trigger: HTMLButtonElement) => void;
   jump: (ref: string, trigger: HTMLButtonElement, location?: MetricLocation) => void;
 }) {
   const [active, setActive] = useState(0);
@@ -59,7 +60,9 @@ export function AnalysisMap({ report, jump }: {
         <strong>{rows[active].judgment}</strong>
         {linked.map(s => <div key={s.id} className="am-node">
           <button type="button" className="lg-link" onClick={e => jump(s.id, e.currentTarget)}>查看原文 · {s.id}</button>
-          {s.refs[active].map((c, i) => <p key={i}><b className={c.opposing ? 'warn-text' : ''}>{c.opposing ? '反向' : '支持'}引文　</b>{c.quote}</p>)}
+          {s.refs[active].map((c, i) => <p key={i}><b className={c.opposing ? 'warn-text' : ''}>{c.opposing ? '反向' : '支持'}引文　</b>{c.quote}
+            {s.compareAt && <button type="button" className="lg-link" onClick={e => jumpQuote(c.ref, c.quote, e.currentTarget)}>定位引文</button>}
+          </p>)}
           {s.refs.map((refs, i) => i !== active && !!refs.length &&
             <button type="button" className="am-peer" key={i} onClick={() => setActive(i)}>
               共用 {s.id} · 第 {i + 1} 条　{rows[i].judgment}

@@ -4,6 +4,7 @@ import { MAX_ITEMS, frameOf, placeCards, sha256Hex, type Board, type BoardEdge, 
 
 export interface LensProof {
   focusAt?: number;
+  compareAt?: number;
   project: number;
   card?: string;
   entry?: number;
@@ -56,10 +57,15 @@ export function usableMaterial(m: Material) {
 }
 export function coverageLabel(m: Material) {
   if (!m.fileScope) return '';
+  if (m.compareAt && m.focusAt) {
+    const positions = [m.focusAt, m.compareAt].sort((a, b) => a - b);
+    return '双段对照 · 处理后正文第 ' + positions.join('、') + ' 位起，未覆盖全文';
+  }
   return fileCoverage[m.fileScope] + (m.focusAt ? ' · 相关片段从处理后正文第 ' + m.focusAt + ' 位起' : '');
 }
 export interface Material {
   focusAt?: number;
+  compareAt?: number;
   fileScope?: keyof typeof fileCoverage;
   id: string;
   layer: Layer;
@@ -70,7 +76,7 @@ export interface Material {
   entryRevision?: string;
   truncated?: boolean;
 }
-export interface FileChoice { card: string; position: number }
+export interface FileChoice { card: string; position: number; compareAt?: number }
 export interface Preview {
   // Preview-only. Never copy alternative excerpts into a report or model request.
   fileOptions?: (FileChoice & { snippet: string })[];

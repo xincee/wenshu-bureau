@@ -85,7 +85,7 @@ try {
   let fixture = [];
   let skin = 'standard';
   let previewIds;
-  let fileScope;
+  let fileScope, mockPair;
   const drops = [];
   const errors = [];
   page.on('pageerror', (e) => {
@@ -106,17 +106,31 @@ try {
         return core.saveBoard(db, id, args[1]);
       case 'latticePreview':
         previewIds = args[1].ids;
-        const preview = core.previewLattice(db, null, id, args[1], config);
+        const preview = core.previewLattice(db, null, id, fileScope ? { ...args[1], fileChoices: [] } : args[1], config);
         if (fileScope) Object.assign(preview.materials[0], { fileScope, sensitive: true, text: '[文件卡] 示例.txt' });
         if (fileScope === 'focused') {
+          preview.authorized = true;
           const m = preview.materials[0];
           preview.fileOptions = ['正式修订报价90元', '撤回通知取消该报价'].map((snippet, i) =>
             ({ card: m.card, position: 1000 + i * 900, snippet }));
           m.focusAt = args[1].fileChoices?.find(c => c.card === m.card)?.position ?? 1000;
-          m.text += '\n' + preview.fileOptions.find(o => o.position === m.focusAt).snippet;
+          m.compareAt = args[1].fileChoices?.find(c => c.card === m.card)?.compareAt;
+          m.text += preview.fileOptions.filter(o => [m.focusAt, m.compareAt].includes(o.position))
+            .map(o => '\n【中间省略】\n' + o.snippet).join('');
+          mockPair = m;
         }
         return preview;
       case 'latticeRun':
+        if (fileScope === 'focused') {
+          assert.equal(args[1].fileChoices[0].compareAt, 1000);
+          const rows = ['正式修订报价90元', '撤回通知取消该报价'].map((quote, i) => ({
+            model: 'item-' + i, judgment: quote, evidence: '原文匹配', counter: '', check: '',
+            citations: [{ ref: mockPair.id, quote }],
+          }));
+          return { report: { mode: 'ordinary', rows, sources: [mockPair], key:'pair', sourceHash:'pair',
+            question:'版本', summary:'核对撤回对象', disagreement:'生效日待核对',
+            models: rows.map(r => ({ id:r.model, name:'事实', version:1, method:'', limit:'' })) } };
+        }
         if (args[1].mode === 'ordinary') return core.runLattice(db, null, id, args[1], config, async messages => {
           assert.deepEqual(JSON.parse(messages[1].content).models, []);
           return JSON.stringify({ summary:'两份报价待核对', rows:[
@@ -231,6 +245,30 @@ try {
   assert.equal(await page.locator('.lg-source').filter({ hasText: '正式修订报价90元' }).count(), 0);
   await page.setViewportSize({ width:420, height:760 });
   assert(await switcher.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+  const compare = page.getByRole('combobox', { name: /对照片段/ });
+  assert(await compare.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+  await firstFile.check();
+  await compare.selectOption('1000');
+  await page.getByText(/双段对照 · 处理后正文/).first().waitFor();
+  assert(!(await firstFile.isChecked()));
+  const comparison = page.locator('.lg-source').filter({ hasText: '正式修订报价90元' });
+  assert.match(await comparison.innerText(), /正式修订报价90元[\s\S]*撤回通知/);
+  await firstFile.check();
+  await compare.selectOption('');
+  await comparison.waitFor({ state: 'hidden' });
+  assert(!(await firstFile.isChecked()));
+  assert.equal(await switcher.inputValue(), '1900');
+  await compare.selectOption('1000');
+  await comparison.waitFor();
+  await firstFile.check();
+  await page.getByRole('button', { name: /普通分析/ }).click();
+  await page.getByRole('button', { name: '开始普通分析' }).click();
+  for (const [i, quote] of ['正式修订报价90元', '撤回通知取消该报价'].entries()) {
+    await page.locator('.am-list button').nth(i).click();
+    await page.getByRole('button', { name:'定位引文', exact:true }).click();
+    assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), quote);
+    await page.getByRole('button', { name:'返回引用处' }).click();
+  }
   await page.setViewportSize({ width:1320, height:860 });
   fileScope = undefined;
   await page.keyboard.press('Escape');

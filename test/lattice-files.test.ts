@@ -177,3 +177,69 @@ it('keeps alternative revisions out of the model request and saved source snapsh
     }
   }
 });
+
+it('compares two non-overlapping windows in one file and withholds one-sided summaries', async () => {
+  const { store, content, root, rescan, file } = await demoLibrary();
+  const name = '版本对照.txt';
+  const draft = '报价草案为110元';
+  const issued = '正式修订报价90元';
+  const withdrawn = '撤回通知取消该报价';
+  const gap = '。' + '例行工作记录。'.repeat(270);
+  const body = ['原报价120元', draft, issued, withdrawn].join(gap);
+  fs.writeFileSync(path.join(root, name), body);
+  await rescan();
+  const id = createProject(store, '对照').id;
+  const { itemIds: ids } = addFilesToProject(store, id, [file(name).id]);
+  const cfg = { baseUrl: 'https://example.invalid/v1', model: 'test', enabled: true, budgetChars: 12000 };
+  const input = { ids, question: '报价有哪些变化？' };
+  const [, second, third] = previewLattice(store, content, id, input, cfg).fileOptions!;
+  const choice = { card: ids[0], position: third.position, compareAt: second.position };
+  const pair = { ...input, fileChoices: [choice] };
+  const preview = () => previewLattice(store, content, id, pair, cfg);
+  for (const compareAt of [third.position, second.position + 1]) {
+    expect(() => previewLattice(store, content, id, { ...input, fileChoices: [{ ...choice, compareAt }] }, cfg)).toThrow(/片段已变化/);
+  }
+  const pre = preview();
+  const m = pre.materials[1];
+  expect(m.text.split('【中间省略】')).toHaveLength(3);
+  expect(m.text).not.toContain(draft);
+  expect(m.text.indexOf(issued)).toBeLessThan(m.text.indexOf(withdrawn));
+  const split = m.text.lastIndexOf('【中间省略】');
+  expect(verifyCitations(m.id, m.text.slice(split - 10, split + 20), [m]).invalid).toBe(1);
+  const single = previewLattice(store, content, id, { ...input, fileChoices: [{ ...choice, compareAt: undefined }] }, cfg);
+  expect(single.materials[1].text).not.toContain(issued);
+  const run = { ...pair, include: ['S1', 'S2'], confirmed: ['S1', 'S2'], grant: true, hash: pre.hash };
+  expect(() => latticeRequest(single, run)).toThrow(/重新预览/);
+  expect(() => latticeRequest({ ...pre, budget: 1200 }, run)).toThrow(/预算/);
+  expect(() => latticeRequest(pre, { ...run, confirmed: ['S1'] })).toThrow(/单独确认/);
+  for (const mode of ['ordinary', 'grid'] as const) {
+    const current = preview();
+    const request = { ...run, mode, hash: current.hash };
+    const { models } = latticeRequest(current, request);
+    const { report } = await runLattice(store, content, id, request, cfg, async messages => {
+      expect(JSON.parse(String(messages[1].content)).materials).toEqual([{ id: m.id, text: m.text }]);
+      return JSON.stringify({ rows: [issued, withdrawn].map((quote, i) => ({
+        model: models[i]?.id, category: '事实', judgment: quote, ref: m.id, quote,
+      })) });
+    });
+    expect(report!.consistencyWarnings?.join()).not.toContain('两处对照');
+    const saved = addReport(getBoard(store, id), report!, () => 'link');
+    expect(saved.edges).toHaveLength(1);
+    const link = analysisLink(saved.edges[0], saved.items.at(-1))!;
+    expect(link.support).toBe(2);
+    expect(link.source.compareAt).toBe(second.position);
+    expect(link.source.text).toBe(m.text);
+  }
+  const updated = { ...run, hash: preview().hash };
+  const { report } = await runLattice(store, content, id, { ...updated, mode: 'ordinary' }, cfg, async () =>
+    JSON.stringify({ summary: '最新报价已生效', rows: [{ judgment: issued, ref: m.id, quote: issued }] }));
+  expect(report!.summary).not.toContain('最新报价已生效');
+  expect(report!.consistencyWarnings?.join()).toContain('两处对照');
+  const result = await runLattice(store, content, id, { ...updated, extract: true }, cfg, async () =>
+    JSON.stringify({ name: '双段复核', method: '检查撤回对象', limit: '要有原文', quote: withdrawn, ref: m.id }));
+  expect(result.draft?.proofs?.[0].compareAt).toBe(second.position);
+  content.set(file(name).id, body.replace(issued, '正式修订报价88元'), 'text');
+  expect(() => reviewLens(store, result.draft!.id, true, content)).toThrow(/来源已变化/);
+  content.set(file(name).id, body, 'text');
+  reviewLens(store, result.draft!.id, true, content);
+});

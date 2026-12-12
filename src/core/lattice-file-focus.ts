@@ -4,7 +4,7 @@ import { protect } from './lattice';
 import type { BoardCardContext } from './boardai';
 
 // Mask before cutting a window so a boundary cannot expose part of a credential.
-export function focusedFile(ctx: BoardCardContext, body: string, local: boolean, query: string | number, preferred?: number) {
+export function focusedFile(ctx: BoardCardContext, body: string, local: boolean, query: string | number, preferred?: number, compareAt?: number) {
   if (typeof ctx.fileBody !== 'object' || !body.trim()) return;
   const prefix = ctx.text.slice(0, ctx.fileBody.start);
   const safe = protect(prefix + body.trim().replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n'), local).text;
@@ -55,6 +55,15 @@ export function focusedFile(ctx: BoardCardContext, body: string, local: boolean,
   }
   if (start < 550 || start >= safe.length) return;
   const head = safe.slice(0, 550).replace(/([。！？\n])[^。！？\n]{1,80}$/u, '$1').trimEnd();
+  if (compareAt !== undefined) {
+    const second = bodyAt + compareAt - 1;
+    if (!Number.isInteger(compareAt) || second < 550 || second >= safe.length || Math.abs(second - start) < 600 ||
+        (typeof query === 'string' && !options.some(o => o.position === compareAt))) return;
+    const offsets = [start, second].sort((a, b) => a - b);
+    const parts = offsets.map(at => safe.slice(at, at + 600));
+    const text = [head, ...parts].join('\n【中间省略】\n') + (offsets[1] + 600 < safe.length ? '…' : '');
+    return { text, position: start - bodyAt + 1, compareAt, options };
+  }
   const tail = safe.slice(start, start + 600);
   const end = start + tail.length;
   const position = start - bodyAt + 1;
