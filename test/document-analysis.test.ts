@@ -83,3 +83,17 @@ it('只提示多条有效支持引文中明确重复的条件，保留否定和�
   expect(deps.rows.map(r=>r.notes.length)).toEqual([1,1,0,0,0]);
   expect(deps.rows[0].notes[0]).toContain('如果预算获批150万元」· 第 1、2 条');
 });
+
+import {premiseMatches} from '../src/core/evidence-dependencies';
+it('两份报价共享条件时可搜索未引用的审批记录，并保留否定与原文位置',()=>{
+  const sources:Material[]=['若预算获批，甲报价10万元','若预算获批，乙报价12万元','审批记录。预算未获批。预算待复审。'].map((text,i)=>({...a,id:'S'+(i+1),text}));
+  const rows=sources.slice(0,2).map(s=>finding(s.id,s.id,s.text));
+  const {premises}=evidenceDependencies({sources,rows});
+  expect(premises).toEqual([{text:'若预算获批',query:'预算',rows:[1,2]}]);
+  sources.push({...a,id:'Q',layer:'问题',text:'预算是否通过'});
+  expect(premiseMatches(sources,'预算获批').every(m=>m.conditional)).toBe(true);
+  const hits=premiseMatches(sources,premises[0].query);
+  expect(hits.map(m=>m.ref)).toEqual(['S3','S3','S1','S2']);
+  expect(hits[0].context).toBe('预算未获批');
+  expect(hits[1].start).toBe(sources[2].text.lastIndexOf('预算'));
+});

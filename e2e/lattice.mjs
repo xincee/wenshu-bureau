@@ -934,6 +934,13 @@ try {
   await page.getByTestId('lattice-report').waitFor();
   const audit108=page.getByTestId('evidence-audit');
   await audit108.locator('summary').click();
+  const search118=audit108.getByTestId('premise-search');
+  await search118.getByRole('searchbox').fill('检测报告');
+  assert.match(await search118.getByRole('status').innerText(),/找到 2 处/);
+  await search118.getByRole('button',{name:/查看原文 · S1/}).last().click();
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(),'检测报告');
+  await page.getByRole('button',{name:'返回引用处'}).click();
+  await search118.getByRole('searchbox').fill('');
   const impact116=audit108.getByTestId('source-impact-preview');
   await impact116.locator('select').selectOption('S2');
   assert.match(await impact116.getByRole('status').innerText(),/共影响 2 条判断 · 其中 1 条失去全部支持引文/);

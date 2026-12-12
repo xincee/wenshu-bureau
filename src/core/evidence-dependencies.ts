@@ -26,7 +26,7 @@ export function evidenceDependencies(report:Pick<Report,'sources'|'rows'>) {
   // Match only explicit leading conditions with a complete clause boundary.
   const conditions=new Map<string,{text:string;indices:Set<number>}>();
   for(const c of support){
-    const text=c.quote.match(/^((?:(?:如果|若|仅当|只要|除非)[^，,。！？；;\n]{2,60}?|在[^，,。！？；;\n]{2,60}?前提下|以[^，,。！？；;\n]{2,60}?为前提))，(?=\s*\S)/u)?.[1];
+    const text=c.quote.match(/^((?:(?:如果|若(?!干)|仅当|只要|除非)[^，,。！？；;\n]{2,60}?|在[^，,。！？；;\n]{2,60}?前提下|以[^，,。！？；;\n]{2,60}?为前提))，(?=\s*\S)/u)?.[1];
     if(!text) continue;
     const key=citationKey(text);
     if(!conditions.has(key)) conditions.set(key,{text,indices:new Set()});
@@ -47,7 +47,10 @@ export function evidenceDependencies(report:Pick<Report,'sources'|'rows'>) {
     }
     return {notes};
   });
-  return {groups:[...groups.values()],rows,without(ref:string){
+  return {premises:common.map(({text,indices})=>({
+    text,rows:[...indices].map(i=>i+1),
+    query:text.match(/预算|立项|付款|采购|合同|报价|验收|交付|发票|检测报告/u)?.[0] ?? text.replace(/^(?:如果|若(?!干)|仅当|只要|除非)|^在(?=.+前提下$)|^以(?=.+为前提$)/u,'').replace(/(?:前提下|为前提)$/u,'').trim()
+  })),groups:[...groups.values()],rows,without(ref:string){
     const source=sources.get(ref);
     if(!source) return [];
     const removed=identity(source);
@@ -63,4 +66,23 @@ export function evidenceDependencies(report:Pick<Report,'sources'|'rows'>) {
       return [{index,change,counter}];
     });
   }};
+}
+
+// Keep raw offsets for the existing source viewer, including repeated occurrences.
+export function premiseMatches(sources:Material[],query:string) {
+  const text=query.trim();
+  const hits:{ref:string;start:number;text:string;context:string;conditional:boolean}[]=[];
+  if(text.length<2 || text.includes('【中间省略】')) return hits;
+  for(const source of sources){
+    if(source.layer==='问题') continue;
+    const raw=source.text;
+    for(let start=raw.indexOf(text);start>=0;start=raw.indexOf(text,start+text.length)){
+      const before=raw.slice(Math.max(0,start-72),start).split(/【中间省略】|[。！？；\n]/u).pop()!;
+      const after=raw.slice(start+text.length,start+text.length+72).split(/【中间省略】|[。！？；\n]/u)[0];
+      const context=before+text+after;
+      const conditional=/(?:如果|若(?!干)|仅当|只要|除非|前提下|为前提)/u.test(context);
+      hits.push({ref:source.id,start,text,context,conditional});
+    }
+  }
+  return hits.sort((a,b)=>Number(a.conditional)-Number(b.conditional));
 }

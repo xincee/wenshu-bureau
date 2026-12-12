@@ -1,4 +1,4 @@
-import {evidenceDependencies} from '../core/evidence-dependencies';
+import {evidenceDependencies,premiseMatches} from '../core/evidence-dependencies';
 import {sourceLocation} from '../core/source-position';
 import {confirmDialog} from './ui';
 import React,{useMemo,useState} from 'react';
@@ -44,6 +44,10 @@ export function TemplatePicker({projectId,apply}:{projectId:number;apply:(q:stri
 }
 export function EvidencePanel({report,jump}:{report:Report;jump:(ref:string,trigger:HTMLButtonElement,loc:{text:string;start:number})=>void}) {
   const deps=useMemo(()=>evidenceDependencies(report),[report]);
+  const [query,setSearch]=useState('');
+  const [limit,setLimit]=useState(20);
+  const setQuery=(value:string)=>{setSearch(value);setLimit(20);};
+  const matches=useMemo(()=>premiseMatches(report.sources,query),[report,query]);
   const [excluded,setExcluded]=useState('');
   const impact=useMemo(()=>deps.without(excluded),[deps,excluded]);
   const pairs=useMemo(()=>candidatePairs(report.sources),[report]);
@@ -57,6 +61,20 @@ export function EvidencePanel({report,jump}:{report:Report;jump:(ref:string,trig
   return <details className="lg-plan lg-document" data-testid="evidence-audit">
     <summary>证据检查 · {checks.filter(c=>c.length).length} 条需留意 · {pairs.length} 对候选片段</summary>
     <p>位置以本次资料快照为准，每条引文最多显示 20 处。数值按原文和单位比对，未自动换算。引文匹配不代表判断成立。</p>
+    <section className="lg-plan" data-testid="premise-search">
+      {deps.premises.map(p=><div key={p.text}>
+        <button type="button" className="lg-link" onClick={()=>setQuery(p.query)}>查找条件依据 · {p.text}</button>（第 {p.rows.join('、')} 条）
+      </div>)}
+      <label>在本次资料中核实前提 <input type="search" value={query} placeholder="输入关键词，如预算" maxLength={80}
+        onChange={e=>setQuery(e.target.value)}/></label>
+      {query.trim() && <p role="status">{query.trim().length<2?'请输入至少两个字符':
+        matches.length?'找到 '+matches.length+' 处'+(matches.length>limit?'，显示前 '+limit+' 处':'')+'。请核对否定词、金额和审批状态，条件句不能证明条件已满足。':
+        '快照中没有完全匹配的文字。可缩短关键词，查找不同表述。'}</p>}
+      {matches.slice(0,limit).map(m=><div key={m.ref+':'+m.start}>
+        {link(m.ref,m.text,m.start,m.conditional?'含条件词':'查看原文')} {m.context}
+      </div>)}
+      {matches.length>limit && <button type="button" className="lg-link" onClick={()=>setLimit(limit+20)}>查看更多匹配</button>}
+    </section>
     {!!deps.groups.length && <section className="lg-plan" data-testid="source-impact-preview">
       <label>如果这份资料失效 <select value={excluded} onChange={e=>setExcluded(e.target.value)}>
         <option value="">选择资料</option>
