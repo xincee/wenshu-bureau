@@ -799,7 +799,9 @@ try {
   board126.items.at(-1).meta.checkRecord=record126;
   const original126=latest.items.find(it=>it.id===oldSource.card);
   const copies126=[1,2].map(n=>({...original126,id:'same126_'+n,x:n*300,y:100,text:'候选批注'+n}));
-  await next.call('saveBoard',textProject.id,{items:[...board126.items.filter(it=>it.id!==oldSource.card),...copies126],edges:[]});
+  const frame127={...sampleCard,id:'frame127',type:'frame',text:'采购复核',x:290,y:90,w:copies126[0].w+20,h:copies126[0].h+20};
+  await next.call('saveBoard',textProject.id,{items:[...board126.items.filter(it=>it.id!==oldSource.card),...copies126,frame127],
+    edges:[{id:'edge127',from:copies126[0].id,to:owner126,label:'',arrow:'end',color:''}]});
   await ui.reload();
   await ui.getByTestId('nav-project').filter({hasText:'正文状态'}).click();
   await ui.getByTestId('open-checks').click();
@@ -808,6 +810,7 @@ try {
   const picker126=ui.getByLabel('选择同源文件卡');
   assert.equal(await picker126.inputValue(),'');
   assert.equal(await picker126.locator('option').count(),3);
+  assert.match(await picker126.locator('option').nth(1).innerText(),/采购复核 · 关联 1 张卡片/);
   assert.equal(await ui.getByTestId('review-preview').count(),0);
   for(const copy of copies126){
     await picker126.selectOption(copy.id);
@@ -821,6 +824,22 @@ try {
     await ui.getByRole('button',{name:'返回核查总览'}).click();
     assert.equal(await picker126.inputValue(),copy.id);
   }
+  const locate127=ui.getByRole('button',{name:'定位来源卡片'});
+  await locate127.click();
+  const back127=ui.getByRole('button',{name:/返回来源复查/});
+  await back127.click();
+  assert.equal(await picker126.inputValue(),copies126[1].id);
+  assert(await locate127.evaluate(el=>el===document.activeElement));
+  await locate127.click();
+  await back127.waitFor();
+  await ui.keyboard.press('Delete');
+  await back127.click();
+  await ui.getByText(/所选卡片已移除或改绑/).waitFor();
+  assert.equal(await picker126.inputValue(),'');
+  assert.equal(await ui.getByTestId('review-preview').count(),0);
+  assert(await picker126.evaluate(el=>el===document.activeElement));
+  await picker126.selectOption(copies126[0].id);
+  await ui.getByTestId('review-preview').waitFor();
   assert.deepEqual((await next.call('getBoard',textProject.id)).items.find(it=>it.id===task126.id).meta.checkRecord,record126);
   assert.equal(cases.length,4);
   assert.deepEqual(errors,[]);

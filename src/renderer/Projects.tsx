@@ -331,6 +331,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [saving, setSaving] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   const [drawer, setDrawer] = useState(false);
   const [dropHot, setDropHot] = useState(false);
+  const [locatingCheck,setLocatingCheck]=useState(false);
   const [showChecks, setShowChecks] = useState(false);
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
   const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;citation?:FindingQuote;fromList?:boolean;trigger?:HTMLButtonElement;ref?:string;metric?:string;date?:string}|null>(null);
@@ -1916,9 +1917,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             setSel(new Set([target.id]));
             centerOn(target);
           }}>返回分析卡</button>}
-        {taskItems.length > 0 && (
-          <button className="btn btn-sm" data-testid="open-checks" onClick={() => setShowChecks(true)}>
-            核查总览 · 完成 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}{notices.size>0 && ` · 期限提醒 ${notices.size}`}{(archived || readOnly) && ' · 只读'}
+        {(taskItems.length > 0 || locatingCheck) && (
+          <button className="btn btn-sm" data-testid="open-checks" onClick={() => {setLocatingCheck(false);setShowChecks(true);}}>
+            {locatingCheck?'返回来源复查':'核查总览'} · 完成 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}{notices.size>0 && ` · 期限提醒 ${notices.size}`}{(archived || readOnly) && ' · 只读'}
           </button>
         )}
         {!readOnly && <>
@@ -2616,7 +2617,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
-      {showChecks && <CheckOverview suspended={!!reviewKey && !!gridIds && !readOnly && !archived}
+      {showChecks && <CheckOverview edges={board.edges} suspended={locatingCheck || (!!reviewKey && !!gridIds && !readOnly && !archived)}
         unavailable={item=>{
           if(saving!=='saved') return saving==='error'?'看板保存失败，请先重试保存。':'正在保存看板，请稍候。';
           if(item.type==='file' && (!item.fileId || !files.has(item.fileId) || fileState[item.fileId]!=='ok'))
@@ -2639,10 +2640,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         }}
         onToggle={readOnly || archived ? undefined : toggleTask}
         onClose={() => setShowChecks(false)}
-        onLocate={(id) => {
+        onLocate={(id,returnToSource) => {
           const item = boardRef.current.items.find((it) => it.id === id);
           if (!item) return;
-          setShowChecks(false);
+          if(returnToSource) setLocatingCheck(true);
+          else setShowChecks(false);
           setSelEdge(null);
           setSel(new Set([id]));
           centerOn(item);

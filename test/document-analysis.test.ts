@@ -210,3 +210,16 @@ it('同源候选优先原卡，移除后按画布位置排序，排除同名异�
   expect(reviewFileChoices('card:old','old',items)).toEqual([]);
   expect(items[1].id).toBe('bottom');
 });
+
+import {reviewCardLabels} from '../src/core/pin-comparison';
+it('卡片标签取最内层分区，去重双向连线并排除驳回、断链和分区',()=>{
+  const card:BoardItem={id:'a',type:'file',fileId:12,fileName:'采购',filePath:'',kbId:null,text:'',x:0,y:0,w:80,h:80,z:1,color:''};
+  const outer:BoardItem={...card,id:'outer',type:'frame',text:'外层',w:200,h:200};
+  const inner={...outer,id:'inner',text:'合同\n复查',w:100,h:100};
+  const b={...card,id:'b',x:300};
+  const edge={from:'a',to:'b',id:'1',label:'',color:'',arrow:'end' as const};
+  expect(reviewCardLabels([card,b],[card,b,inner,outer,{...card,id:'c'}],[edge,
+    {...edge,id:'2',from:'b',to:'a'},{...edge,to:'outer'},{...edge,to:'missing'},
+    {...edge,to:'c',meta:{status:'rejected'}},{...edge,to:'a'}]))
+    .toEqual(['合同 复查 · 关联 1 张卡片','未分组 · 关联 1 张卡片']);
+});

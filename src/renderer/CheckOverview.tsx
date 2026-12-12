@@ -1,4 +1,4 @@
-import {reviewBySource,reviewSourceKey,reviewTarget,reviewFileChoices} from '../core/pin-comparison';
+import {reviewBySource,reviewSourceKey,reviewTarget,reviewFileChoices,reviewCardLabels} from '../core/pin-comparison';
 import {PinComparison} from './PinComparison';
 import React, { useMemo, useState } from 'react';
 import {evidenceDependencies,premiseMatches} from '../core/evidence-dependencies';
@@ -7,19 +7,20 @@ import { QuoteContext } from './QuoteContext';
 import { reviewFinding } from '../core/lattice-evidence';
 import { usableJudgment } from '../core/lattice-coverage';
 import { pinSource, projectChecks, type Report } from '../core/lattice';
-import { CHECK_OUTCOMES, type CheckPin, type CheckRecord, type BoardItem } from '../core/projects';
+import { CHECK_OUTCOMES, type CheckPin, type CheckRecord, type BoardItem, type BoardEdge } from '../core/projects';
 import { confirmDialog, Modal } from './ui';
 
-export function CheckOverview({ items, stale, notices, suspended, recheck, unavailable, onToggle, onRecord, onLocate, onClose }: {
+export function CheckOverview({ items, edges, stale, notices, suspended, recheck, unavailable, onToggle, onRecord, onLocate, onClose }: {
   suspended?:boolean;
   recheck?:(card:string,key:string)=>void;
   unavailable?:(item:BoardItem)=>string;
   notices:import('./useRiskDeadlines').Notices;
   items: BoardItem[];
+  edges: BoardEdge[];
   stale: ReadonlyMap<string, boolean>;
   onRecord?: (id: string, record?: CheckRecord) => void;
   onToggle?: (id: string) => void;
-  onLocate: (id: string) => void;
+  onLocate: (id: string, returnToSource?:boolean) => void;
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState<string>();
@@ -33,15 +34,24 @@ export function CheckOverview({ items, stale, notices, suspended, recheck, unava
   const setSourceKey=(key:string)=>{setKey(key);choose(undefined);};
   const groups=useMemo(()=>filter==='需复查'?reviewBySource(tasks,items,stale):[],[filter,tasks,items,stale]);
   const active=groups.find(g=>g.key===sourceKey);
-  const choices=active?reviewFileChoices(active.key,active.card,items):[];
+  const choices=useMemo(()=>active?reviewFileChoices(active.key,active.card,items):[],[active,items]);
+  const labels=useMemo(()=>choices.length?reviewCardLabels(choices,items,edges):[],[choices,items,edges]);
   const original=active && reviewTarget(active.key,active.card,items);
-  const showPicker=choices.length>1 || (choices.length===1 && !original?.item);
+  const lostChoice=!!choice && !choices.some(c=>c.id===choice);
+  const showPicker=choices.length>1 || (choices.length===1 && (!original?.item || lostChoice));
   const target=active && choice?reviewTarget(active.key,choice,items):original;
   const reason=target?.error || (target?.item && unavailable?.(target.item));
   const previewButton=React.useRef<HTMLButtonElement>(null);
+  const locateButton=React.useRef<HTMLButtonElement>(null);
+  const picker=React.useRef<HTMLSelectElement>(null);
+  const locating=React.useRef(false);
   const wasSuspended=React.useRef(false);
   React.useLayoutEffect(()=>{
-    if(wasSuspended.current && !suspended) previewButton.current?.focus();
+    if(wasSuspended.current && !suspended){
+      const target=locating.current?locateButton.current:previewButton.current;
+      (target??picker.current??list.current?.querySelector<HTMLInputElement>('input[type=search]'))?.focus();
+      locating.current=false;
+    }
     wasSuspended.current=!!suspended;
   },[suspended]);
   const done = tasks.filter((t) => t.done).length;
@@ -107,20 +117,20 @@ export function CheckOverview({ items, stale, notices, suspended, recheck, unava
           </div>
           {active && showPicker && <div className="review-file-choice">
             <label>选择同源文件卡
-              <select value={target?.item?.id??''} onChange={e=>choose(e.target.value)}>
-                {!original?.item && <option value="">请选择一张卡片</option>}
+              <select ref={picker} value={target?.item?.id??''} onChange={e=>choose(e.target.value)}>
+                {(!original?.item||lostChoice) && <option value="">请选择一张卡片</option>}
                 {choices.map((item,i)=><option key={item.id} value={item.id}>
-                  {item.id===active.card?'原卡片':'文件卡 '+(i+1)} · 横向 {Math.round(item.x)} · 纵向 {Math.round(item.y)}
+                  {item.id===active.card?'原卡片':'文件卡 '+(i+1)} · {labels[i]}
                 </option>)}
               </select>
             </label>
-            <p>{!original?.item && '原卡已移除或改绑。'}这些卡片指向同一文件，卡片批注和关联资料可能不同。选择仅用于本次复查。</p>
+            <p>{lostChoice?'所选卡片已移除或改绑，请重新选择。':!original?.item && '原卡已移除或改绑。'}这些卡片指向同一文件，卡片批注和关联资料可能不同。选择仅用于本次复查。</p>
           </div>}
           {active && <p role="status">{active.label} · 当前显示 {visible.length} 项　
-            {active.missing>0 && recheck && (showPicker && !target?.item && !choice?null:reason?<span>{reason} </span>:target?.item &&
+            {active.missing>0 && recheck && (showPicker && !target?.item?null:reason?<span>{reason} </span>:target?.item &&
               <button type="button" className="btn btn-sm btn-primary" ref={previewButton} data-testid="review-preview"
                 onClick={()=>recheck(target.item.id,active.key)}>预览重新分析</button>)}
-            {target?.item && <button className="btn btn-sm" onClick={()=>onLocate(target.item.id)}>定位来源卡片</button>}
+            {target?.item && <button ref={locateButton} className="btn btn-sm" onClick={()=>{locating.current=true;onLocate(target.item.id,true);}}>定位来源卡片</button>}
             <button className="btn btn-sm" onClick={()=>setSourceKey('')}>全部来源</button></p>}
         </section>}
         {!visible.length && <p role="status">没有符合条件的核查任务　<button className="btn btn-sm"

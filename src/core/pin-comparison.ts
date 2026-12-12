@@ -1,6 +1,6 @@
 import {verifyCitations} from "./lattice-evidence";
 import {type projectChecks,pinSource,readSnapshot,reportCardId,type Material} from './lattice';
-import type {BoardItem,CheckPin} from './projects';
+import {frameOf,type BoardEdge,type BoardItem,type CheckPin} from './projects';
 
 export function sameMaterial(old:Material,next:Material){
   if(old.layer==='问题'||next.layer==='问题') return false;
@@ -182,4 +182,21 @@ export function reviewFileChoices(key:string,original:string|undefined,items:Boa
   if(!key.startsWith('file:')) return [];
   return items.filter(item=>item.type==='file' && !!item.fileId && key==='file:'+item.fileId)
     .sort((a,b)=>Number(b.id===original)-Number(a.id===original)||a.y-b.y||a.x-b.x||a.id.localeCompare(b.id));
+}
+
+// Match the canvas grouping rule; parallel edges represent one neighbouring card.
+export function reviewCardLabels(choices:BoardItem[],items:BoardItem[],edges:BoardEdge[]){
+  const frames=items.filter(i=>i.type==='frame');
+  const ids=new Set(items.filter(i=>i.type!=='frame').map(i=>i.id));
+  const links=new Map(choices.map(i=>[i.id,new Set<string>()]));
+  for(const e of edges){
+    if(e.meta?.status==='rejected'||e.from===e.to||!ids.has(e.from)||!ids.has(e.to)) continue;
+    links.get(e.from)?.add(e.to);
+    links.get(e.to)?.add(e.from);
+  }
+  return choices.map(item=>{
+    const frame=frameOf(item,frames);
+    const title=frame?(Array.from(frame.text.trim().replace(/\s+/g,' ')).slice(0,24).join('')||'未命名分组'):'未分组';
+    return title+' · 关联 '+links.get(item.id)!.size+' 张卡片';
+  });
 }
