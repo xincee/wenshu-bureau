@@ -1,3 +1,4 @@
+import { EvidenceGrid } from './EvidenceGrid';
 import { citationContexts, type Citation, reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
@@ -251,6 +252,7 @@ export function LatticeDialog({
           </div>
           {timeline}
           <p>{citationOverview(report.rows)}</p>
+          <EvidenceGrid report={report} jump={jump} />
           <p>以下为模型推断。原文匹配仅说明引文存在，仍需核对它是否支持判断。</p>
           <div className="lg-scroll">
             <table>

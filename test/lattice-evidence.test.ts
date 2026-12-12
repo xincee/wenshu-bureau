@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { timelineGroups, citationContexts, reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
+import { evidenceGrid, timelineGroups, citationContexts, reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
 import { verifyRows } from '../src/core/lattice-service';
 import { lenses, type Material } from '../src/core/lattice';
 const sources: Material[] = [
@@ -104,4 +104,27 @@ it('groups equivalent dates and calculates calendar gaps across leap days and ye
   expect(full.days[2].events.map((e) => e.kind)).toEqual(['实际', '实际']);
   expect(partial.days.map((d) => d.gap)).toEqual([null, null]);
   expect(partial.days[1].events[0].kind).toBe('待辨别');
+});
+it('separates opposing excerpts within one perspective from reuse across perspectives', () => {
+  const models = lenses.slice(0, 3);
+  const rows = verifyRows([
+    { model: models[0].id, ref: 'S2', quote: '新品原计划12月18日上线', counterRef: 'S2', counterQuote: '必须先拿到检测报告' },
+    { model: models[1].id, counterRef: 'S2', counterQuote: '必须先拿到检测报告' },
+    { model: models[2].id, ref: 'S1', quote: sources[0].text },
+  ], models, sources);
+  rows[0].citations.push(rows[0].citations[0]);
+  const grid = evidenceGrid(rows, sources);
+  expect(grid.materials.map((m) => m.id)).toEqual(['S2', 'S3', 'S4']);
+  expect(grid.materials[0].cells.map((c) => c.label)).toEqual(['正反并存', '反向', '未引用']);
+  expect(grid.materials[0].cells[0].support).toHaveLength(1);
+  expect(grid.shared).toBe(1);
+  expect(grid.unused).toBe(2);
+  expect(grid.unsupported).toEqual([models[1].id, models[2].id]);
+});
+it('keeps unused rows and last-column evidence in a dense evidence grid', () => {
+  const many = Array.from({ length: 96 }, (_, i) => ({ ...sources[1], id: 'S' + (i + 1) }));
+  const rows = verifyRows([{ model: lenses.at(-1)!.id, ref: 'S96', quote: '必须先拿到检测报告' }], lenses, many);
+  const grid = evidenceGrid(rows, many);
+  expect(grid.unused).toBe(95);
+  expect(grid.materials.at(-1)?.cells.at(-1)?.label).toBe('支持');
 });

@@ -1083,3 +1083,19 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
   overflow: auto;
   overflow-wrap: anywhere;
 }
+
+.lg-grid-scroll {max-height: min(42vh, 420px); overflow: auto; margin-top: 12px}
+.lattice .lg-grid table {border-collapse: separate; border-spacing: 0; font-size: 13px}
+.lattice .lg-grid th, .lattice .lg-grid td {text-align: center; padding: 6px; border: none; border-bottom: 1px solid var(--line)}
+.lattice .lg-grid th {position: sticky; background: var(--bg); z-index: 1}
+.lattice .lg-grid th:first-child {left: 0; width: 80px}
+.lg-grid thead th {top: 0}
+.lattice .lg-grid thead th:first-child {z-index: 2}
+.lg-grid [data-direction] {width: 100%; border: 1px solid transparent; color: var(--primary); background: var(--primary-soft); border-radius: 6px; padding: 6px; cursor: pointer; font: inherit; font-weight: 600}
+.lg-grid [data-direction="反向"] {color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent)}
+.lg-grid [data-direction="正反并存"] {color: inherit; background: var(--bg); border-style: dashed; border-color: currentColor}
+.lg-grid [data-direction]:hover, .lg-grid [aria-expanded="true"] {border-color: currentColor}
+.lattice .lg-grid .lg-inspect {padding: 12px; text-align: left; background: var(--bg)}
+.lg-filters {display: flex; flex-wrap: wrap; gap: 6px; align-items: center}
+.lg-filters [aria-pressed="true"] {background: var(--primary-soft); border-color: var(--primary); color: var(--primary)}
+.lg-filters span {margin-left: auto; font-size: 12px}

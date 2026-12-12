@@ -56,6 +56,11 @@ async function open() {
 }
 async function checkEvidence(page) {
   await page.getByTestId('lattice-report').getByText(/S1、S2 存在相同引文/).waitFor();
+  const grid = page.locator('.lg-grid');
+  await grid.locator('summary').click();
+  await grid.getByRole('button', { name: 'S2 前置条件 反向' }).click();
+  assert.match(await grid.locator('.lg-inspect').innerText(), /报告延期至12月22日/);
+  await grid.locator('summary').click();
   await page.locator('.lg-dates summary').click();
   assert.match(await page.locator('.lg-dates').innerText(), /年份未明/);
   assert.equal(await page.locator('.lg-dates small').count(), 0);
@@ -158,7 +163,7 @@ try {
   await next.page.getByTestId('lattice-history').click();
   await next.page.getByTestId('lattice-report').waitFor();
   await checkEvidence(next.page);
-  assert.equal(await next.page.locator('.lattice tbody tr').count(), 3);
+  assert.equal(await next.page.locator('.lattice .lg-scroll tbody tr').count(), 3);
   assert.equal(await next.page.getByTestId('lattice-apply').count(), 0);
   assert.equal(cases.length, 1);
   await next.page.getByTestId('lattice-report').getByText('历史快照', { exact: false }).waitFor();

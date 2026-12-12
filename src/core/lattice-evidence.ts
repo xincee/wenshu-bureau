@@ -166,3 +166,23 @@ export function timelineGroups(events: DatedEvent[]) {
     return { known, days };
   }).filter((group) => group.days.length);
 }
+
+// Keep direction relative to each judgment. Different perspectives can ask different questions.
+export function evidenceGrid(rows: Finding[], sources: Material[]) {
+  const materials = sources.filter((s) => s.layer !== '问题').map(({ id }) => {
+    const cells = rows.map((row) => {
+      const collect = (quotes: Citation[]) => [...new Set(quotes.filter((q) => q.ref === id).map((q) => q.quote))];
+      const support = collect(row.citations);
+      const counter = collect(row.counterCitations ?? []);
+      const label = support.length ? (counter.length ? '正反并存' : '支持') : counter.length ? '反向' : '未引用';
+      return { model: row.model, support, counter, label };
+    });
+    return { id, cells, used: cells.filter((c) => c.label !== '未引用').length };
+  });
+  return {
+    materials,
+    shared: materials.filter((m) => m.used > 1).length,
+    unused: materials.filter((m) => !m.used).length,
+    unsupported: rows.filter((_, i) => !materials.some((m) => m.cells[i].support.length)).map((r) => r.model),
+  };
+}
