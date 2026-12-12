@@ -17,7 +17,7 @@ import type { Store } from './store';
 /** The document text index as far as this module needs it (ContentIndex satisfies it). */
 export interface TextIndex {
   search(term: string): number[];
-  get(fileId: number): { text: string } | undefined;
+  get(fileId: number): { text: string; updatedAt?: number } | undefined;
   count(): number;
 }
 

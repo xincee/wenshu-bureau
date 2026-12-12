@@ -466,7 +466,7 @@ export function LatticeDialog({
               {history.warnings?.map((message, i) => <span key={i}><br />{message}</span>)}
             </p>
           )}
-          {history?.stale && history.impacts && <ImpactList expanded={!history.ref} key={projectId} items={history.impacts} projectId={projectId} jump={jump} />}
+          {history?.stale && history.impacts && <ImpactList reportKey={report.key} expanded={!history.ref} key={projectId} items={history.impacts} projectId={projectId} jump={jump} />}
           <div className="lg-summary">
             <h3 ref={title} tabIndex={-1}>{report.question}</h3>
             {review && (

@@ -196,6 +196,8 @@ export function previewLattice(
     const layer = selected.has(it.id) ? '选中' : '关联';
     add(ctx.text, layer, {
       card: it.id,
+      ...(it.type==='file' && it.fileId && {fileVersion:{id:it.fileId,
+        revision:typeof ctx.fileBody==='object' ? ctx.fileBody.updatedAt ?? 0 : 0}}),
       ...(it.type === 'file' || it.type === 'knowledge' || it.meta?.derivedKind ? { sensitive: true } : {}),
     }, ctx.fileBody);
     const m = materials[materials.length - 1];

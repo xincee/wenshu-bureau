@@ -1,4 +1,4 @@
-import { sourceImpacts } from '../core/lattice-impact';
+import { indexChanged, sourceImpacts } from '../core/lattice-impact';
 import type { FileTextInfo } from '../core/content';
 import { citedDates, type FindingQuote } from '../core/lattice-evidence';
 import { quotedMetrics, metricExcerpt, metricHints } from '../core/analysis-metrics';
@@ -1483,14 +1483,15 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     const map = new Map<string, boolean>();
     const snap = { items, files: fileSnapshotList, kb: kbSnapshotList };
     for (const it of items) {
-      if (it.meta?.derivedKind) map.set(it.id, kbWarnings.has(it.id) || isDerivedCardStale(snap, it));
+      if (it.meta?.derivedKind) map.set(it.id, kbWarnings.has(it.id) || isDerivedCardStale(snap, it) || !!(it.meta.latticeSnapshot &&
+        indexChanged(readSnapshot(it.meta.latticeSnapshot),textInfo)));
     }
     return map;
-  }, [items, fileSnapshotList, kbSnapshotList, kbWarnings]);
+  }, [items, fileSnapshotList, kbSnapshotList, kbWarnings,textInfo]);
 
   const impacts = useMemo(()=>historyGrid && staleById.get(historyGrid.source) ?
-    sourceImpacts(historyGrid.report,{items,files:fileSnapshotList,kb:kbSnapshotList},kbWarnings.get(historyGrid.source)) : [],
-    [historyGrid,staleById,items,fileSnapshotList,kbSnapshotList,kbWarnings]);
+    sourceImpacts(historyGrid.report,{items,files:fileSnapshotList,kb:kbSnapshotList},kbWarnings.get(historyGrid.source),textInfo,fileState) : [],
+    [historyGrid,staleById,items,fileSnapshotList,kbSnapshotList,kbWarnings,textInfo,fileState]);
   const traced = useMemo(() => {
     if (!trace || pendingResynthId === trace.id || staleById.get(trace.id)) return;
     const target = items.find(it => it.id === trace.id);

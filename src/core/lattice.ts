@@ -64,6 +64,7 @@ export function coverageLabel(m: Material) {
   return fileCoverage[m.fileScope] + (m.focusAt ? ' · 相关片段从处理后正文第 ' + m.focusAt + ' 位起' : '');
 }
 export interface Material {
+  fileVersion?: {id:number; revision:number};
   focusAt?: number;
   compareAt?: number;
   fileScope?: keyof typeof fileCoverage;
@@ -428,6 +429,9 @@ export function readSnapshot(raw: string): Report | null {
     const { schema, report: r } = JSON.parse(raw);
     const text = (s: unknown) => typeof s === 'string';
     const warnings = r?.consistencyWarnings;
+    if (Array.isArray(r?.sources) && r.sources.some((s:Material)=>s.fileVersion!==undefined &&
+      (!Number.isSafeInteger(s.fileVersion?.id) || s.fileVersion.id<=0 ||
+       !Number.isSafeInteger(s.fileVersion.revision) || s.fileVersion.revision<0))) return null;
     if (r?.sourceVersions !== undefined && (!r.sourceVersions || typeof r.sourceVersions !== 'object' || Array.isArray(r.sourceVersions) ||
       Object.keys(r.sourceVersions).length > 100 || !Object.values(r.sourceVersions).every(v=>typeof v==='string' && /^[a-f0-9]{16}$/.test(v)))) return null;
     if (warnings !== undefined && (!Array.isArray(warnings) || warnings.length > 100 ||

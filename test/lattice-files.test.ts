@@ -244,3 +244,33 @@ it('compares two non-overlapping windows in one file and withholds one-sided sum
   content.set(file(name).id, body, 'text');
   reviewLens(store, result.draft!.id, true, content);
 });
+
+it('正文复核仅报告索引内匹配，排除标题、脱敏文字和跨片段拼接',async()=>{
+  const {fileQuoteStatus} = await import('../src/core/lattice-impact');
+  const old='[文件卡] 同名文件.txt\n正文摘要：交货时间待定【中间省略】联系[邮箱]';
+  expect(fileQuoteStatus(old,'交货时间待定','交货时间待定')).toBe('索引中找到一处');
+  expect(fileQuoteStatus(old,'交货时间待定，交货时间待定','交货时间待定')).toBe('索引中有多处相同引文');
+  expect(fileQuoteStatus(old,'索引不完整','交货时间待定')).toBe('索引中未找到，需核对原件');
+  for (const quote of ['同名文件','联系[邮箱]','待定联系']) expect(fileQuoteStatus(old,quote,quote)).toBe('历史正文无法准确定位');
+});
+
+it('文件属性未变时按索引版本复核，不混入另一文件或把离线缓存当作原件',async()=>{
+  const {sourceImpacts,indexChanged} = await import('../src/core/lattice-impact');
+  const {computeSourceHash} = await import('../src/core/projects');
+  const {store,root,rescan,file} = await demoLibrary();
+  fs.writeFileSync(path.join(root,'更新.txt'),'核对正文');
+  await rescan();
+  const id=createProject(store,'版本核对').id;
+  const fid=file('更新.txt').id;
+  const card=addFilesToProject(store,id,[fid]).itemIds[0];
+  const board=getBoard(store,id);
+  const report:import('../src/core/lattice').Report={key:'test',models:[],rows:[],question:'',summary:'',disagreement:'',
+    sourceHash:'',sourceVersions:{[card]:computeSourceHash(board,[card])},sources:[{card,layer:'选中',id:'S1',text:'核对正文',
+      sensitive:true,fileVersion:{id:fid,revision:10}}]};
+  const info={[fid]:{revision:11}};
+  expect(indexChanged(report,{[fid]:{revision:10},[fid+1]:{revision:11}})).toBe(false);
+  expect(indexChanged(report,info)).toBe(true);
+  expect(sourceImpacts(report,board,[],info,{[fid]:'offline'})[0].fileReview?.unavailable).toMatch(/不可访问/);
+  expect(sourceImpacts(report,board,[],{},{} )[0].reason).toBe('正文索引已变化');
+  expect(sourceImpacts(report,board,[],info,{[fid]:'ok'})[0].fileReview?.revision).toBe(11);
+});

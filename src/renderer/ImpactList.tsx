@@ -1,8 +1,9 @@
+import { api } from './api';
 import React, {useState} from 'react';
 import {priorities, type sourceImpacts} from '../core/lattice-impact';
 
-export function ImpactList({items,projectId,jump,expanded}:{
-  expanded:boolean; items:ReturnType<typeof sourceImpacts>; projectId:number; jump:(ref:string,trigger:HTMLButtonElement)=>void;
+export function ImpactList({items,projectId,jump,expanded,reportKey}:{
+  reportKey:string; expanded:boolean; items:ReturnType<typeof sourceImpacts>; projectId:number; jump:(ref:string,trigger:HTMLButtonElement)=>void;
 }) {
   const key = 'lattice-priorities-'+projectId;
   const [enabled,setEnabled] = useState(()=>priorities.filter((_,i)=>localStorage.getItem(key)?.[i]!=='0'));
@@ -32,6 +33,9 @@ export function ImpactList({items,projectId,jump,expanded}:{
           允许本次在本机比对 {group.ref} 敏感便签
         </button>
       </div>}
+      {group.fileReview && group.rows.length>0 && <FileReview
+        key={JSON.stringify([projectId,reportKey,group.ref,group.fileReview])}
+        projectId={projectId} reportKey={reportKey} group={group} />}
       {group.rows.map(row=><div key={row.index}>
         <p><strong>{row.active.join(' · ')}</strong> {row.direction} · {row.judgment}</p>
         {comparison && !needsConsent && row.quotes.map(quote=><div className="lg-quote-status" key={quote}>
@@ -40,4 +44,28 @@ export function ImpactList({items,projectId,jump,expanded}:{
       </div>)}
     </section>;})}
   </details>;
+}
+
+function FileReview({projectId,reportKey,group}:{
+  projectId:number;reportKey:string;group:ReturnType<typeof sourceImpacts>[number];
+}) {
+  const [result,setResult] = useState<string[][]|null>();
+  const [busy,setBusy] = useState(false);
+  const file = group.fileReview!;
+  if (file.unavailable || !file.revision) return <p>{file.unavailable}</p>;
+  return <div data-testid="file-quote-review">
+    {!result && <button type="button" className="lg-link" disabled={busy} onClick={async()=>{
+      setBusy(true);
+      try { setResult(await api.latticeFileCheck(projectId,reportKey,group.ref,file.revision!)); }
+      catch { setResult(null); }
+      finally { setBusy(false); }
+    }}>{busy ? '正在比对…' : '允许本次在本机比对 '+group.ref+' 文件正文'}</button>}
+    <div role="status">
+      {result===null && '无法确认索引版本，请刷新文件状态后重试。'}
+      {result && <p>仅核对已提取的文字，可能未覆盖全文。</p>}
+      {result?.map((matches,i)=>matches.map((status,j)=><div key={i+'-'+j} className="lg-quote-status">
+        {status} · {group.rows[i]?.quotes[j]}
+      </div>))}
+    </div>
+  </div>;
 }

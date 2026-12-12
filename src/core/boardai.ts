@@ -44,7 +44,7 @@ export type {
 };
 
 export interface BoardCardContext {
-  fileBody?: 'missing' | 'unavailable' | { start: number; clipped: boolean };
+  fileBody?: 'missing' | 'unavailable' | { start: number; clipped: boolean; updatedAt?:number };
   itemId: string;
   cardKind: 'file' | 'knowledge' | 'note' | 'text' | 'relation' | 'synthesis';
   title: string;
@@ -247,7 +247,8 @@ export function buildBoardCardContext(
   if (item.type === 'file') {
     const f = item.fileId !== null ? (board.files.find((x) => x.id === item.fileId) ?? store.getFile(item.fileId)) : undefined;
     const title = f?.name || item.fileName || '未知文件';
-    const docText = f?.textStatus === 'ok' ? content?.get(f.id)?.text.trim() ?? '' : '';
+    const indexedBody = f?.textStatus === 'ok' ? content?.get(f.id) : undefined;
+    const docText = indexedBody?.text.trim() ?? '';
     const limit = Math.max(120, maxChars - 120);
     const meta = [
       f?.category ? `类别:${f.category}` : '',
@@ -263,6 +264,7 @@ export function buildBoardCardContext(
       itemId: item.id,
       cardKind: 'file',
       fileBody: !f ? 'missing' : !docText ? 'unavailable' : {
+        updatedAt: indexedBody?.updatedAt,
         start: compactText([...lines.slice(0, -1), '正文摘要：'].join('\n'), Infinity).length,
         clipped: docText.length > limit || compactText(lines.join('\n'), Infinity).length > maxChars,
       },

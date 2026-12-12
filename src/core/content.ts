@@ -33,6 +33,7 @@ export function contentJobKind(ext: string, mode: ContentMode): ContentJobKind |
 }
 
 export interface FileTextInfo {
+  revision?: number;
   canRetry?: boolean;
   indexed: boolean;
   label: string;
@@ -436,10 +437,14 @@ export class ContentIndex implements ContentSearch {
 
   // Index writes normalize and trim the text. Do not transfer document bodies to the board.
   withText(ids: number[]): Set<number> {
-    const found = new Set<number>();
+    return new Set(this.textRevisions(ids).keys());
+  }
+
+  textRevisions(ids:number[]) {
+    const found = new Map<number,number>();
     for (const batch of chunks(ids, 300)) {
-      const rows = this.all(`SELECT file_id FROM texts WHERE file_id IN (${batch.map(() => '?').join(',')}) AND text <> ''`, batch);
-      for (const row of rows) found.add(Number(row.file_id));
+      const rows = this.all(`SELECT file_id, updated_at FROM texts WHERE file_id IN (${batch.map(() => '?').join(',')}) AND text <> ''`, batch);
+      for (const row of rows) found.set(Number(row.file_id),Number(row.updated_at));
     }
     return found;
   }

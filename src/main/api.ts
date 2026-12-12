@@ -1,5 +1,7 @@
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
+import { readSnapshot as readReviewSnapshot } from '../core/lattice';
+import { sourceImpacts, fileQuoteStatus } from '../core/lattice-impact';
 import {knowledgeWarnings, previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
 import type {Selection as GridSelection, Run as GridRun} from '../core/lattice';
 import fs from 'node:fs';
@@ -1048,8 +1050,8 @@ export class Api {
     if (!f) return null;
     const root = this.store.getRoot(f.rootId);
     const state = !root?.online ? 'offline' : fs.existsSync(f.path) ? 'ok' : 'missing';
-    const indexed = f.textStatus === 'ok' && !!this.content?.withText([fileId]).has(fileId);
-    return {state,info:fileTextInfo(f.ext,f.textStatus,root?.contentMode ?? 'off',indexed,state,this.contentPaused)};
+    const revision = f.textStatus === 'ok' ? this.content?.textRevisions([fileId]).get(fileId) : undefined;
+    return {state,info:{...fileTextInfo(f.ext,f.textStatus,root?.contentMode ?? 'off',revision!==undefined,state,this.contentPaused),revision}};
   }
 
   retryBoardText(projectId:number, fileId:number) {
@@ -1945,12 +1947,13 @@ export class Api {
     const roots = new Map(this.store.listRoots().map((r) => [r.id, r]));
     const state: Record<number, 'ok' | 'offline' | 'missing'> = {};
     const textInfo: Record<number, ReturnType<typeof fileTextInfo>> = {};
-    const indexed = b.boardSkin === 'standard' ? this.content?.withText(b.files.filter(f => f.textStatus === 'ok').map(f => f.id)) : undefined;
+    const indexed = b.boardSkin === 'standard' ? this.content?.textRevisions(b.files.filter(f => f.textStatus === 'ok').map(f => f.id)) : undefined;
     for (const f of b.files) {
       const r = roots.get(f.rootId);
       state[f.id] = !r?.online ? 'offline' : fs.existsSync(f.path) ? 'ok' : 'missing';
       if (b.boardSkin === 'standard') textInfo[f.id] = fileTextInfo(f.ext,f.textStatus,r?.contentMode ?? 'off',
         !!indexed?.has(f.id),state[f.id],this.contentPaused);
+      if (indexed?.has(f.id)) textInfo[f.id].revision = indexed.get(f.id);
     }
     const evidence: Record<number, projects.BoardEvidence> = {};
     if (b.boardSkin === 'clue') {
@@ -2226,6 +2229,35 @@ export class Api {
     this.store.save();
     return res;
   }
+  latticeFileCheck(id:number, key:string, ref:string, revision:number) {
+    const board = projects.getBoard(this.store,id);
+    const reports = board.items.flatMap(it=>{
+      const report = it.meta?.latticeSnapshot && readReviewSnapshot(it.meta.latticeSnapshot);
+      return report && report.key===key ? [report] : [];
+    });
+    const report = reports[0];
+    if (reports.length!==1 || board.boardSkin!=='standard') return null;
+    const sources = report.sources.filter(s=>s.id===ref);
+    const source = sources[0];
+    const fid = source?.fileVersion?.id;
+    if (!fid || sources.length!==1 || !Number.isSafeInteger(revision) || revision<=0 ||
+      !board.items.some(i=>i.id===source.card && i.type==='file' && i.fileId===fid)) return null;
+    const file = board.files.find(f=>f.id===fid);
+    if (!file || file.textStatus!=='ok') return null;
+    const root = this.store.getRoot(file.rootId);
+    if (!root?.online || root.contentMode==='off') return null;
+    try {
+      const st = fs.statSync(file.path);
+      if (st.size!==file.size || Math.round(st.mtimeMs)!==file.mtime) return null;
+    } catch { return null; }
+    const body = this.content?.get(fid);
+    if (!body?.text.trim() || body.updatedAt!==revision) return null;
+    const group = sourceImpacts(report,board,[],{[fid]:{revision}},{[fid]:'ok'}).find(g=>g.ref===ref);
+    if (!group?.fileReview) return null;
+    const indexed = body.text.trim().replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n');
+    return group.rows.map(row=>row.quotes.map(q=>fileQuoteStatus(source.text,indexed,q)));
+  }
+
   latticePreview(id: number, input: GridSelection) {
     return previewLattice(this.store, this.content, id, input, this.aiConfig());
   }

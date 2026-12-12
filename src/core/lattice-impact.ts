@@ -19,11 +19,13 @@ export function noteQuoteStatus(previous:string, current:string, quote:string) {
   return to===from ? '原位置仍有引文' : '引文位置已变';
 }
 
-export function sourceImpacts(report:Report, board:Pick<Board,'items'|'files'|'kb'>, warnings:string[] = []) {
+export function sourceImpacts(report:Report, board:Pick<Board,'items'|'files'|'kb'>, warnings:string[] = [], info:IndexInfo = {}, states:Record<number,string> = {}) {
   return report.sources.flatMap(source=>{
     const ref = source.id;
     const digest = source.card && Object.prototype.hasOwnProperty.call(report.sourceVersions ?? {},source.card) ? report.sourceVersions?.[source.card] : undefined;
-    const reason = source.entry && warnings.some(w=>w.startsWith(ref+' · 知识 #'+source.entry+' · ')) ? '知识条目需复核' :
+    const file = source.fileVersion;
+    const revision = file && info[file.id]?.revision;
+    const reason = file && (revision ?? 0)!==file.revision ? '正文索引已变化' : source.entry && warnings.some(w=>w.startsWith(ref+' · 知识 #'+source.entry+' · ')) ? '知识条目需复核' :
       !source.card ? '' : !board.items.some(item=>item.id===source.card) ? '来源卡已移除' :
       !digest ? '缺少单项版本' : digest!==computeSourceHash(board,[source.card]) ? '来源卡或文件已变化' : '';
     if (!reason) return [];
@@ -48,6 +50,27 @@ export function sourceImpacts(report:Report, board:Pick<Board,'items'|'files'|'k
       const quotes = [...new Set([...support,...counter].map(c=>c.quote))];
       return [{index,quotes,judgment:row.judgment,tags,direction:counter.length ? support.length ? '正反引文' : '反向引文' : '支持引文'}];
     });
-    return [{ref,reason,rows,comparison}];
+    const fileReview = file && card?.type==='file' && card.fileId===file.id ? {
+      revision, unavailable: states[file.id]!=='ok' ? '原件不可访问，请检查文件位置和连接' :
+        !revision ? '正文索引未就绪，暂不能比对' : '',
+    } : undefined;
+    return [{ref,reason,rows,comparison,fileReview}];
   });
+}
+
+type IndexInfo = Record<number,{revision?:number}>;
+export function indexChanged(report:Report|null, info:IndexInfo) {
+  return !!report?.sources.some(s=>s.fileVersion && (info[s.fileVersion.id]?.revision ?? 0)!==s.fileVersion.revision);
+}
+
+export function fileQuoteStatus(previous:string, indexed:string, quote:string) {
+  const separator = '\n正文摘要：';
+  const start = previous.indexOf(separator);
+  if (start<0 || previous.lastIndexOf(separator)!==start || !quote.trim() ||
+    /\[(?:凭据|密钥|邮箱|号码)\]|…|【中间省略】/.test(quote) ||
+    !previous.slice(start+separator.length).split('【中间省略】').some(part=>part.includes(quote)))
+    return '历史正文无法准确定位';
+  const pos = indexed.indexOf(quote);
+  if (pos<0) return '索引中未找到，需核对原件';
+  return indexed.lastIndexOf(quote)===pos ? '索引中找到一处' : '索引中有多处相同引文';
 }

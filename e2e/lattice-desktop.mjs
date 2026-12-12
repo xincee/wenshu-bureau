@@ -509,6 +509,36 @@ try {
   assert(!JSON.stringify(single).includes('RECOVERED_LOCAL_TEXT'));
   assert.equal(await next.call('boardFileTextState',other.id,fileIds[1]),null);
   const recovered = await next.call('latticePreview',textProject.id,{ids:inserted.itemIds,question:''});
+  const latest = await next.call('getBoard',textProject.id);
+  const indexedSource = recovered.materials.find(m=>m.fileVersion?.id===fileIds[0]);
+  const revision = latest.textInfo[fileIds[0]].revision;
+  assert(revision>0 && indexedSource.fileVersion.revision===revision);
+  const oldSource = {...indexedSource,text:'[文件卡] ready.txt\n正文摘要：READINESS 历史数据已修改',
+    fileVersion:{id:fileIds[0],revision:revision-1}};
+  const historical = {key:'review74',question:'核对正文',summary:'复核旧版',disagreement:'',sourceHash:'older',
+    models:[{id:'x',name:'复核',version:1}],sources:[oldSource],mode:'ordinary',
+    rows:[{model:'x',judgment:'历史资料需要核实',check:'核对',counter:'',evidence:'原文匹配',
+      citations:['READINESS','历史数据已修改'].map(quote=>({ref:oldSource.id,quote}))}]};
+  const reportCard = {...sampleCard,x:36,y:320,w:390,h:340,z:10,id:'review74',text:'历史报告',type:'note',fileId:null,kbId:null,
+    meta:{derivedKind:'synthesis',sourceHash:'older',sourceItemIds:[oldSource.card],
+      latticeSnapshot:JSON.stringify({schema:1,report:historical})}};
+  await next.call('saveBoard',textProject.id,{items:[...latest.items,reportCard],edges:[]});
+  const compareFile = (pid,rev,ref=oldSource.id)=>next.call('latticeFileCheck',pid,historical.key,ref,rev);
+  assert.equal(await compareFile(other.id,revision),null);
+  assert.equal(await compareFile(textProject.id,revision-1),null);
+  assert.equal(await compareFile(textProject.id,revision,'S99'),null);
+  assert.deepEqual(await compareFile(textProject.id,revision),[['索引中找到一处','索引中未找到，需核对原件']]);
+  await ui.reload();
+  await ui.getByTestId('nav-project').filter({hasText:'正文状态'}).click({timeout:6000});
+  await ui.getByTestId('lattice-history').click({timeout:6000});
+  const fileReview = ui.getByTestId('file-quote-review');
+  assert.equal(await fileReview.locator('.lg-quote-status').count(),0);
+  await fileReview.getByRole('button').click({timeout:5000});
+  await fileReview.getByText(/索引中找到一处/).waitFor({timeout:5000});
+  assert(!((await ui.getByTestId('source-impact').innerText()).includes('PRIVATE_EXCERPT')));
+  if (process.env.FILE_CAPTURE) await ui.getByTestId('source-impact').screenshot({path:process.env.FILE_CAPTURE});
+  writeFileSync(paths[0],'NEW_UNINDEXED_TEXT');
+  assert.equal(await compareFile(textProject.id,revision),null);
   assert.deepEqual(recovered.materials.filter(m=>m.layer === '选中').map(m=>m.fileScope),['indexed','indexed']);
   assert.equal(cases.length,4);
   assert.deepEqual(errors,[]);
