@@ -284,6 +284,11 @@ try {
   const overview = next.page.getByTestId('check-overview');
   await overview.getByRole('button', { name: '需复查 1' }).click();
   await overview.getByText('来源资料已变化，请复查').waitFor();
+  await overview.getByRole('button', { name: '追溯依据 · 2 个视角' }).click();
+  assert.equal(await overview.locator('.check-finding').count(), 2);
+  assert.match(await overview.locator('[data-direction="反向"]').innerText(), /报告延期至12月22日/);
+  assert(!(await overview.innerText()).includes('6500'));
+  assert.equal(cases.length, 1);
   await next.page.keyboard.press('Escape');
   await next.page.getByTestId('lattice-history').click();
   await next.page.getByTestId('check-list').getByText(/已完成 1 \/ 1 · 待创建 1/).waitFor();

@@ -1073,12 +1073,12 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
   color: var(--primary);
   font-size: 12px;
 }
-.lattice .lg-context mark {
+:is(.lattice, .check-trace) .lg-context mark {
   background: color-mix(in srgb, var(--primary) 20%, transparent);
   color: inherit;
   font-weight: 600;
 }
-.lattice .lg-context[open] {
+:is(.lattice, .check-trace) .lg-context[open] {
   max-height: 14rem;
   overflow: auto;
   overflow-wrap: anywhere;
@@ -1210,3 +1210,16 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .export-options article b, .export-options [role="alert"] {color: var(--warn)}
 .project-export .modal-foot {flex-wrap: wrap}
 .export-options .share-diagram {display: block; width: 100%; height: auto; border-radius: 10px; margin: 12px 0}
+
+.check-trace {flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; line-break: strict}
+.check-trace[hidden] {display: none}
+.check-trace header {font-weight: 600; padding: 10px 14px; background: var(--bg); border-radius: 8px}
+.check-finding {padding: 14px 0 0}
+.check-finding + .check-finding {margin-top: 14px; border-top: 1px solid var(--line)}
+.check-finding h4 {margin: 0; font-size: 16px}
+.check-finding p {font-size: 14px; line-height: 1.75; white-space: pre-wrap}
+.check-finding blockquote {border-inline-start: 3px solid var(--primary); padding: 8px 12px; margin: 10px 0; background: var(--bg)}
+.check-finding blockquote[data-direction="反向"] {border-color: var(--warn)}
+.check-finding .check-caution {color: var(--warn)}
+.check-finding summary {cursor: pointer; color: var(--primary); font-weight: 600}
+.check-finding summary:focus-visible {outline: 2px solid var(--primary); outline-offset: 2px}

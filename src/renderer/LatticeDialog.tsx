@@ -2,32 +2,12 @@ import { indexPassages } from '../core/lattice-passages';
 import { reviewedSummary } from '../core/lattice-coverage';
 import { matchLenses, selectLenses } from '../core/lattice-match';
 import { EvidenceGrid } from './EvidenceGrid';
-import { citationContexts, type Citation, reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
+import { QuoteContext } from './QuoteContext';
+import { reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
 import { chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
-
-function QuoteContext({ report, citation }: { report: Report; citation: Citation }) {
-  const source = report.sources.find((s) => s.id === citation.ref && s.layer !== '问题');
-  const matches = citationContexts(source?.text ?? '', citation.quote);
-  if (!matches.length) return <small>无法在快照中定位引文</small>;
-  const warnings = matches.filter((m) => m.warning);
-  return (
-    <>
-      {warnings.length > 0 && <div style={{ color: 'var(--warn)' }}>有 {warnings.length} 处需复核限定条件</div>}
-      <details className="lg-context">
-        <summary>上下文 · {matches.length} 处</summary>
-        {matches.map((m, i) => (
-          <p key={i}>
-            {m.warning && <strong>{m.warning} · </strong>}
-            {m.before}<mark>{m.excerpt}</mark>{m.after}
-          </p>
-        ))}
-      </details>
-    </>
-  );
-}
 
 export function LatticeDialog({
   projectId,

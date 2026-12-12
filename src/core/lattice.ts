@@ -233,9 +233,13 @@ function reportPosition(items: BoardItem[], ids: string[], w: number, h: number)
   return { x, y };
 }
 
+function reportCardId(report: Report) {
+  return 'grid_' + sha256Hex(report.key).slice(0, 22);
+}
+
 export function addReport(board: Snap, report: Report, newId: () => string): Snap {
   if (board.items.length >= MAX_ITEMS) throw Error('已达到看板卡片上限，请先移除部分卡片');
-  const key = 'grid_' + sha256Hex(report.key).slice(0, 22);
+  const key = reportCardId(report);
   if (board.items.some((i) => i.id === key)) throw Error('此分析已在看板中');
   const ids = report.sources.flatMap((s) => (s.card ? [s.card] : []));
   const card: BoardItem = {
@@ -327,6 +331,7 @@ export interface CheckTask {
   id: string;
   text: string;
   perspectives: string[];
+  findings: Finding[];
   status: '待创建' | '待核查' | '已完成';
 }
 
@@ -340,11 +345,12 @@ export function checkTasks(board: Snap, source: string, report: Report): CheckTa
     const id = 'check_' + sha256Hex(JSON.stringify([source, key])).slice(0, 24);
     const saved = existing.get(id);
     const task: CheckTask = tasks.get(id) ?? {
-      id, text, perspectives: [],
+      id, text, perspectives: [], findings: [],
       status: !saved ? '待创建' : saved.meta?.taskDone ? '已完成' : '待核查',
     };
     const name = report.models.find((m) => m.id === row.model)?.name ?? row.model;
     if (!task.perspectives.includes(name)) task.perspectives.push(name);
+    task.findings.push(row);
     tasks.set(id, task);
   }
   return [...tasks.values()];
@@ -374,22 +380,28 @@ export function addCheckTasks(board: Snap, source: string, selected: string[], n
 // Read each referenced snapshot once, and only while the project overview is open.
 export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boolean>) {
   const byId = new Map(items.map((it) => [it.id, it]));
-  const originals = new Map<string, Map<string, string>>();
+  const originals = new Map<string, Map<string, { task: CheckTask; report: Report }>>();
   return items.flatMap((item) => {
     const source = item.meta?.taskSource;
     if (!source || item.type !== 'note') return [];
     const parent = byId.get(source);
     if (!originals.has(source)) {
       const report = readSnapshot(parent?.meta?.latticeSnapshot ?? '');
-      const suggestions = report ? checkTasks({ items: [], edges: [] }, source, report) : [];
-      originals.set(source, new Map(suggestions.map((t) => [t.id, t.text])));
+      const matches = new Map<string, { task: CheckTask; report: Report }>();
+      if (report && reportCardId(report) === source) {
+        for (const task of checkTasks({ items: [], edges: [] }, source, report)) {
+          matches.set(task.id, { task, report });
+        }
+      }
+      originals.set(source, matches);
     }
-    const original = originals.get(source)?.get(item.id);
+    const trace = originals.get(source)?.get(item.id);
+    const original = trace?.task.text;
     const warning = !parent ? '原分析卡已移除' : !original ? '无法匹配原始建议' :
       stale.get(source) ? '来源资料已变化' : '';
     return [{
-      id: item.id, text: item.text, done: !!item.meta?.taskDone, perspective: item.meta?.perspective,
-      source: parent?.id, original, warning,
+      id: item.id, text: item.text, done: !!item.meta?.taskDone, perspective: trace?.task.perspectives.join('、') ?? item.meta?.perspective,
+      source: parent?.id, original, warning, trace,
     }];
   });
 }

@@ -246,6 +246,15 @@ it('merges checks per snapshot, keeps edited tasks unique and roundtrips complet
   expect(projectChecks(saved.items, new Map())[0].warning).toBe('');
   const broken = saved.items.map((i) => i.id === parent.id ? { ...i, meta: { latticeSnapshot: '{' } } : i);
   expect(projectChecks(broken, stale)[0].warning).toBe('无法匹配原始建议');
+  expect(projectChecks(broken, stale)[0].trace).toBeUndefined();
+  const trace = projectChecks(saved.items, stale)[0].trace!;
+  expect(trace.task.findings.map(row => row.model)).toEqual(['dependency', 'alternatives']);
+  expect(trace.task.findings[0].citations).toEqual([{ ref: 'S1', quote: '检测报告推迟' }]);
+  expect(trace.task.findings[1].citations).toEqual([]);
+  const swapped = JSON.parse(parent.meta!.latticeSnapshot!);
+  swapped.report.key = 'different report with same check';
+  const wrong = saved.items.map(i => i.id === parent.id ? { ...i, meta: { latticeSnapshot: JSON.stringify(swapped) } } : i);
+  expect(projectChecks(wrong, stale)[0].trace).toBeUndefined();
   expect(() => addCheckTasks(saved, parent.id, ids, () => 'again')).toThrow(/没有可新建/);
   expect(() => addCheckTasks(saved, 'missing', ids, () => 'again')).toThrow(/移除/);
 });
