@@ -161,12 +161,23 @@ try {
   if (process.env.GRID_CAPTURE) await grid.screenshot({ path: process.env.GRID_CAPTURE });
   await page.setViewportSize({ width: 420, height: 760 });
   assert(await grid.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  const findings = page.locator('.lg-findings');
+  assert(await findings.evaluate((el) => {
+    const cell = el.querySelector('td');
+    const probe = document.createTextNode('A'.repeat(160));
+    cell.append(probe);
+    const fits = el.scrollWidth <= el.clientWidth + 1 && cell.scrollWidth <= cell.clientWidth + 1;
+    probe.remove();
+    return fits && getComputedStyle(cell).display === 'block';
+  }));
+  if (process.env.FINDING_CAPTURE) await findings.locator('tbody tr').first().screenshot({ path: process.env.FINDING_CAPTURE });
   await grid.getByRole('button', { name: 'S2 竞争性假设 支持' }).click();
   assert.match(await grid.locator('.lg-inspect').innerText(), /存在调整排期的可能/);
   await grid.getByRole('button', { name: '查看 S2 原文' }).click();
   assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
   assert(await timeline.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   await page.setViewportSize({ width: 1320, height: 860 });
+  assert.equal(await findings.locator('td').first().evaluate((cell) => getComputedStyle(cell).display), 'table-cell');
   await page.getByRole('button', { name: '时间轴来源 S1' }).click();
   assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S1'));
   assert.equal(await page.locator('.lattice td b').filter({ hasText: '原文匹配' }).count(), 2);

@@ -250,7 +250,7 @@ export function LatticeDialog({
       )}
       {busy && <p role="status">正在处理。关闭窗口将停止等待，已发送的资料无法撤回。</p>}
       {report ? (
-        <section data-testid="lattice-report">
+        <section className="lg-report" data-testid="lattice-report">
           {history && (
             <p className="lg-warning">
               {history.stale ? '来源资料需复核。' : '历史快照 · 请以最新原件为准。'} 本次查看不会调用模型。
@@ -258,7 +258,7 @@ export function LatticeDialog({
             </p>
           )}
           <div className="lg-summary">
-            <strong>{report.question}</strong>
+            <h3>{report.question}</h3>
             {report.indexed === true && <p>编号引用 · 引文由本次资料还原，仍需核对引用方向和判断。</p>}
             {!history && (
               <div>
@@ -270,12 +270,13 @@ export function LatticeDialog({
               </div>
             )}
             {review && (
-              <section data-testid="analysis-coverage" className={review.accepted ? '' : 'lg-warning'}>
-                <p><strong>{review.coverage.line}</strong></p>
-                <p>{review.accepted ? '综合推断 · ' : ''}{review.summary}</p>
+              <section data-testid="analysis-coverage" className="lg-verdict" data-review={!review.accepted}>
+                <h4>{review.accepted ? '综合推断' : '待复核'}</h4>
+                <p>{review.summary}</p>
                 {review.accepted
-                  ? <p>分歧与盲区 · {review.disagreement}</p>
-                  : [...review.coverage.notes, ...review.warnings].map((note) => <p key={note}>{note}</p>)}
+                  ? <p><strong>分歧与盲区</strong>　{review.disagreement}</p>
+                  : <ul>{[...review.coverage.notes, ...review.warnings].map((note) => <li key={note}>{note}</li>)}</ul>}
+                <footer>{review.coverage.line}</footer>
               </section>
             )}
           </div>
@@ -313,33 +314,33 @@ export function LatticeDialog({
           {timeline}
           <p>{citationOverview(report.rows)}</p>
           <EvidenceGrid report={report} jump={jump} />
-          <p>以下为模型推断。原文匹配仅说明引文存在，仍需核对它是否支持判断。</p>
-          <div className="lg-scroll">
+          <h4>逐项判断</h4>
+          <p className="lg-caption">以下为模型推断。原文匹配仅说明引文存在，仍需核对它是否支持判断。</p>
+          <div className="lg-scroll lg-findings">
             <table>
               <thead>
                 <tr>
-                  <th>视角</th>
-                  <th>判断与依据</th>
-                  <th>反证或其他解释</th>
-                  <th>下一步核查</th>
+                  <th scope="col">视角</th>
+                  <th scope="col">判断与依据</th>
+                  <th scope="col">反证或其他解释</th>
+                  <th scope="col">下一步核查</th>
                 </tr>
               </thead>
               <tbody>
                 {report.rows.map((r) => (
                   <tr key={r.model}>
-                    <th>
+                    <th scope="row">
                       {report.models.find((m) => m.id === r.model)?.name}
                       <br />
                       <small>v{report.models.find((m) => m.id === r.model)?.version}</small>
                     </th>
-                    <td>
-                      {r.judgment}
-                      <br />
+                    <td data-label="判断与依据">
+                      <p className="lg-judgment">{r.judgment}</p>
                       <b style={{ color: r.evidence === '原文匹配' ? 'var(--primary)' : 'var(--warn)' }}>
                         {r.evidence}
                       </b>
                       {r.citations.map((c, i) => (
-                        <div key={i}>
+                        <div className="lg-quote" key={i}>
                           <button
                             className="lg-link"
                             type="button"
@@ -353,10 +354,10 @@ export function LatticeDialog({
                         </div>
                       ))}
                     </td>
-                    <td>
+                    <td data-label="反证或其他解释">
                       {r.counter}
                       {r.counterCitations?.map((c, i) => (
-                        <div key={i}>
+                        <div className="lg-quote" key={i}>
                           <button className="lg-link" type="button" aria-label={'查看反向来源 ' + c.ref}
                             onClick={() => jump(c.ref)}>{c.ref}</button>{' '}“{c.quote}”
                           <QuoteContext report={report} citation={c} />
@@ -364,7 +365,7 @@ export function LatticeDialog({
                       ))}
                       {!r.counterCitations?.length && <p>无可核对的反向引文</p>}
                     </td>
-                    <td>
+                    <td data-label="下一步核查">
                       {reviewFinding(r).map((note) => <p key={note} style={{ color: 'var(--warn)' }}>{note}</p>)}
                       {r.check}
                     </td>
