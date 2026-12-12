@@ -309,15 +309,19 @@ export function latticeRequest(pre: Preview, run: Run) {
     : '针对 question，按指定视角各写一条不同判断。先区分已知事实与推测。计划不代表执行，缺少证据不能证明相反结论，同日不证明因果。' +
       '逐条比较资料，记录冲突时保留双方说法，不能擅自判定哪份有效。' +
       (passages
-        ? '每个视角独立选择依据，允许不同视角引用同一编号。对每一行先选 ref 再写 judgment。ref 必须是最相关的一条 materials.id，完整保留点号和序号，不得拼接。即使结论不确定，也应引用能体现证据局限的那条资料。counter 必须用文字解释替代可能，counterRef 仅在另一条记录明确反驳时填对应编号，否则留空。禁止编造依据。'
+        ? '每个视角独立选择依据，允许不同视角引用同一编号。对每一行先选 ref 再写 judgment。ref 必须是最相关的一条 materials.id，完整保留点号和序号，不得拼接。即使结论不确定，也应引用能体现证据局限的那条资料。counter 必须用文字解释替代可能，counterRef 仅在另一条原句明确反驳时填对应编号，否则留空。禁止编造依据。'
         : '每行 ref 只能是 materials 中一个 id，禁止列举多个编号。quote 只复制该条 text 内的一段连续原文，不能合并多份资料。' +
       '如有反证，counterRef 填一个反向资料编号，counterQuote 填该条逐字原文。没有引用时对应字段填空字符串。') +
-      '每行 judgment 写具体判断，counter 写反证或替代解释，check 写核查行动。顶层 summary 写综合判断，disagreement 写分歧或盲区。保持 model 字段不变。按此结构返回：' +
+      '同一判断需要多条证据时，用 extraSupport 补充支持依据，用 extraCounter 补充反向依据。各最多两条，无则用空数组。每项单独引用，优先不同来源，不重复主引文。同一文件的不同版本要保留各自的限定条件。每项格式为' +
+      JSON.stringify(passages ? {ref:'原句编号'} : {ref:'材料编号', quote:'连续原文'}) +
+      '。每行 judgment 写具体判断，counter 写反证或替代解释，check 写核查行动。顶层 summary 写综合判断，disagreement 写分歧或盲区。保持 model 字段不变。按此结构返回：' +
       JSON.stringify({
         rows: active.map((m) => ({
           model: m.id,
           ...(passages ? { ref: '', judgment: '' } : { judgment: '', ref: '', quote: '' }),
           counter: '',
+          extraSupport: [],
+          extraCounter: [],
           counterRef: '',
           ...(passages ? {} : { counterQuote: '' }),
           check: '',
@@ -337,7 +341,32 @@ export function latticeRequest(pre: Preview, run: Run) {
   return { sources, models: active, messages, target, passages };
 }
 
-export function verifyRows(raw: unknown, models: Lens[], sources: Material[], passages: Passage[] | null = null): Finding[] {
+// A supplemental entry is one exact reference. Never split IDs or fall back to
+// a different source when an entry is malformed or outside the authorized set.
+function appendEvidence(result: ReturnType<typeof verifyCitations>, entries: unknown,
+  passages: Passage[] | null, sources: Material[]) {
+  if (entries === undefined) return;
+  if (!Array.isArray(entries)) { result.invalid++; return; }
+  if (entries.length > 2) result.invalid++;
+  for (const entry of entries.slice(0, 2)) {
+    const ref = entry?.ref;
+    if (typeof ref !== 'string' || !(passages ? /^S[0-9]+[.][0-9]+$/ : /^S[0-9]+$/).test(ref)) {
+      result.invalid++;
+      continue;
+    }
+    const checked = passages ? resolvePassage(ref, entry.quote, passages, sources)
+      : verifyCitations(ref, entry.quote, sources);
+    const citation = checked.citations[0];
+    if (checked.invalid || !citation || result.citations.some(c =>
+      c.ref === citation.ref && citationKey(c.quote) === citationKey(citation.quote))) {
+      result.invalid++;
+      continue;
+    }
+    result.citations.push(citation);
+  }
+}
+
+export function verifyRows(raw: unknown, models: Lens[], sources: Material[], passages: Passage[] | null = null, mode: Run['mode'] = 'grid'): Finding[] {
   if (!Array.isArray(raw)) throw Error('未收到分析矩阵，请重试');
   return models.map((m) => {
     const matches = raw.filter((x) => x?.model === m.id);
@@ -346,17 +375,25 @@ export function verifyRows(raw: unknown, models: Lens[], sources: Material[], pa
     const row = usable ? matches[0] : undefined;
     // A local model may echo the input field "text" instead of "quote". Never repair a bad quote.
     const alternate = !passages && row?.quote === undefined && typeof row?.text === 'string' && /^S[0-9]+$/.test(row?.ref);
-    const { citations, invalid } = passages
+    const support = passages
       ? resolvePassage(row?.ref, row?.quote ?? row?.text, passages, sources)
       : verifyCitations(row?.ref, alternate ? row.text : row?.quote, sources);
     const opposing = passages
       ? resolvePassage(row?.counterRef, row?.counterQuote, passages, sources)
       : verifyCitations(row?.counterRef, row?.counterQuote, sources);
+    const hasCounter = !!(row?.counterRef || row?.counterQuote);
+    if (mode !== 'ordinary') {
+      if (!hasCounter) opposing.invalid = 0;
+      appendEvidence(support, row?.extraSupport, passages, sources);
+      appendEvidence(opposing, row?.extraCounter, passages, sources);
+    }
+    const { citations, invalid } = support;
     const counterCitations = opposing.citations.filter((c) =>
       !citations.some((s) => citationKey(s.quote) === citationKey(c.quote)),
     );
-    const badCounter = passages && (row?.counterRef || row?.counterQuote) &&
-      (opposing.invalid || !counterCitations.length);
+    const badCounter = mode === 'ordinary'
+      ? passages && hasCounter && (opposing.invalid || !counterCitations.length)
+      : opposing.invalid || counterCitations.length !== opposing.citations.length;
     return {
       model: m.id,
       judgment: matches.length > 1 ? '模型重复返回该视角' : usable ? judgment : '模型未返回判断',
@@ -457,7 +494,7 @@ export async function runLattice(
       const name = ['事实','数据','时间','风险','行动'].includes(item?.category) ? item.category : '要点';
       const model = 'item-' + (rows.length + 1);
       const field = { id: model, name, version: 1, method: '', limit: '' };
-      const [row] = verifyRows([{ ...item, model }], [field], sources, passages);
+      const [row] = verifyRows([{ ...item, model }], [field], sources, passages, 'ordinary');
       if (!row.citations.length) { rejected++; continue; }
       if (rows.some(r => r.judgment === row.judgment)) continue;
       rows.push(row);

@@ -808,6 +808,32 @@ try {
   await metricCard.getByTestId('card-recompute-stale').waitFor();
   assert.equal(await mini.count(), 0);
   assert.equal(await traceButtons.count(), 0);
+  // Exercise the actual grid parser, snapshot and scoped links together.
+  core.saveBoard(db,id,{items:[{...items[0],text:'原计划周五开售。开售前必须检测。'},
+    {...items[1],text:'检测报告尚未交付。销售部称已获豁免。'}],edges:[]});
+  const crossInput = {ids:['n0','n1'],question:'',mode:'grid',include:['S1','S2'],confirmed:['S1','S2'],grant:true};
+  const crossPreview = core.previewLattice(db,null,id,crossInput,config);
+  const cross = await core.runLattice(db,null,id,{...crossInput,hash:crossPreview.hash},config,async () =>
+    JSON.stringify({rows:[
+      {model:'dependency', judgment:'开售条件仍待复核', ref:'S1',quote:'开售前必须检测',
+        extraSupport:[{ref:'S2',quote:'检测报告尚未交付'}],extraCounter:[{ref:'S2',quote:'销售部称已获豁免'}]},
+      {model:'alternatives', judgment:'需要核对原计划',ref:'S1',quote:'原计划周五开售'},
+      {model:'premortem', judgment:'应核实豁免授权',ref:'S2',quote:'销售部称已获豁免'},
+    ]}));
+  let crossEdge = 0;
+  core.saveBoard(db,id,core.addReport(core.getBoard(db,id),cross.report,()=> 'cross-'+crossEdge++));
+  await page.reload();
+  await traceButtons.first().press('Enter');
+  assert.match(await traceStatus.innerText(),/支持 2 · 反向 1 · 未引用 0/);
+  await page.getByRole('button',{name:'查看 3 条引文'}).click();
+  const crossList = page.locator('.pb-quote-list');
+  assert.deepEqual(await crossList.locator('h4').allTextContents(),['S1 · 支持引文（1）','S2 · 支持引文（1）','S2 · 反向引文（1）']);
+  await crossList.getByRole('button',{name:'销售部称已获豁免'}).click();
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(),'销售部称已获豁免');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await traceStatus.waitFor({state:'hidden'});
   const milestones = ['计划2026年12月30日交付', '2027-01-03交付延期', '2027-01-04会议已取消', '1月5日已完成验收'];
   core.saveBoard(db, id, { items:[{...items[0], text: milestones.join('。') + '。2月3日内部备注。'}], edges:[] });
   const dateInput = { ids:['n0'], question:'' };

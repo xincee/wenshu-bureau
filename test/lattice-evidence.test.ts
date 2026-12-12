@@ -179,3 +179,15 @@ it('同源正反引文分别定位，重复、否定和失效引文不猜位置'
   expect(choices[0].reason).toContain('2 处');
   expect(choices[4].direction).toBe('反向');
 });
+
+it('keeps ordinary analysis isolated and flags reused or malformed grid counterevidence', () => {
+  const primary = {model:lenses[0].id, judgment:'上线节点待核实', ref:'S2', quote:'必须先拿到检测报告'};
+  const other = {ref:'S3', quote:'检测机构通知报告推迟至12月22日'};
+  const grid = (update:object) => verifyRows([{...primary,...update}],lenses.slice(0,1),sources)[0];
+  const supplement = {extraSupport:[other], extraCounter:[{ref:'S4',quote:'最迟12月14日可免费改期'}]};
+  expect(grid(supplement).citations).toHaveLength(2);
+  expect(grid({extraSupport:[other],extraCounter:[other]})).toMatchObject({evidence:'部分匹配', counterCitations:[]});
+  expect(grid({counterRef:'S9', counterQuote:'杜撰的资料'}).evidence).toBe('部分匹配');
+  const normal = verifyRows([{...primary,...supplement}],lenses.slice(0,1),sources,null,'ordinary')[0];
+  expect(normal).toEqual(grid({}));
+});

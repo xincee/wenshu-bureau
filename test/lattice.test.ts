@@ -548,3 +548,41 @@ it('traces a single finding through existing verified edges without counting dup
   expect(findingLinks({ ...target, id:'other' }, edges, first.model)).toBeUndefined();
   expect(edge.label).toBe('来源');
 });
+
+it.each([false,true])('verifies a multi-source judgment through the board snapshot, indexed=%s', async indexed => {
+  const {store,id,run} = await setup();
+  const board = getBoard(store,id);
+  board.items.find(i => i.id === 'c27')!.text = '开售前必须完成检测。原定周五开售。';
+  board.items.find(i => i.id === 'c28')!.text = '检测报告尚未交付。销售部称已获豁免。';
+  saveBoard(store,id,board);
+  const selection = {...run, ids:['c28','c27'], indexed, include:['S1','S2']};
+  const input = {...selection, hash:previewLattice(store,null,id,selection,cfg).hash};
+  const cite = (id:string, n:number, quote:string) => indexed ? {ref:id+'.'+n} : {ref:id,quote};
+  const {report} = await runLattice(store,null,id,input,cfg,async messages => {
+    const data = JSON.parse(String(messages[1].content)).materials;
+    expect(data[0].id).toBe(indexed ? 'S1.1' : 'S1');
+    expect(data[0].text).toContain('开售前必须完成检测');
+    expect(data.at(-1).text).toContain('销售部称已获豁免');
+    expect(messages[0].content).toContain('extraSupport');
+    expect(messages[0].content).toContain('extraCounter');
+    expect(messages[1].content).not.toContain('6500');
+    return JSON.stringify({rows:[
+      {model:'dependency',judgment:'开售条件仍待核实', ...cite('S1',1,'开售前必须完成检测。'),
+        extraSupport:[cite('S2',1,'检测报告尚未交付。')],
+        extraCounter:[cite('S2',2,'销售部称已获豁免。')]},
+      {model:'alternatives',judgment:'需确认原排期',...cite('S1',2,'原定周五开售。'),
+        extraSupport:[cite('S3',1,'未授权的内容')]},
+      {model:'premortem',judgment:'开售前核实豁免范围', ...cite('S2',2,'销售部称已获豁免。')},
+    ]});
+  });
+  let sequence = 0;
+  const saved = addReport(board,report!,()=>'edge-'+sequence++).items.at(-1)!.meta!.latticeSnapshot!;
+  expect(saved).not.toContain('未授权的内容');
+  const restored = readSnapshot(saved)!;
+  expect(restored.indexed).toBe(indexed);
+  expect(restored.rows[0]).toMatchObject({evidence:'原文匹配',citations:[
+    {ref:'S1',quote:'开售前必须完成检测。'},{ref:'S2',quote:'检测报告尚未交付。'}],
+    counterCitations:[{ref:'S2',quote:'销售部称已获豁免。'}]});
+  expect(restored.rows[1].evidence).toBe('部分匹配');
+  expect(restored.rows[1].citations).toHaveLength(1);
+});

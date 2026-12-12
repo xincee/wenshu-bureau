@@ -40,3 +40,23 @@ it('falls back instead of cutting long or incomplete source text into numbered f
   expect(indexPassages([{ ...sources[1], text: '甲'.repeat(301) }])).toBeNull();
   expect(indexPassages([{ ...sources[1], text: '资料内容。'.repeat(25) }])).toBeNull();
 });
+
+it('checks supplemental passages separately and keeps only authorized, distinct original sentences', () => {
+  const row = { model:lenses[0].id, judgment:'开售审批与限制条件需同时核实', ref:'S3.1',
+    extraSupport:[{ref:'S3.2'}], counterRef:'S4.1' };
+  const check = (update:object) => verifyRows([{...row,...update}], lenses.slice(0,1), sources, passages)[0];
+  expect(check({})).toMatchObject({evidence:'原文匹配', citations:[
+    {ref:'S3',quote:passages[0].quote},{ref:'S3',quote:passages[1].quote}],
+    counterCitations:[{ref:'S4',quote:passages[2].quote}]});
+  for (const bad of [null, {ref:'S1.1'}, {ref:'S2.1'}, {ref:'S3.1'}, {ref:'S3.2'},
+    {ref:'S3.1,S4.1'}, {ref:'S4.1',quote:'杜撰的批准记录'}]) {
+    const partial = check({extraSupport:[{ref:'S3.2'}, bad]});
+    expect(partial.evidence).toBe('部分匹配');
+    expect(partial.citations).toEqual(check({}).citations);
+  }
+  expect(check({extraCounter:[{ref:'S3.2'}]})).toMatchObject({evidence:'部分匹配',
+    counterCitations:[{ref:'S4',quote:passages[2].quote}]});
+  expect(check({extraCounter:'S3.1'}).evidence).toBe('部分匹配');
+  expect(check({extraSupport:[{ref:'S3.2'},{ref:'S4.1'},{ref:'S1.1'}],counterRef:''}).evidence).toBe('部分匹配');
+  expect(check({ref:'S2.1',extraSupport:[{ref:'S1.1'}]}).evidence).toBe('证据不足');
+});
