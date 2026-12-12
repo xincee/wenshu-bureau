@@ -1,6 +1,7 @@
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
+import {projectReviewFocus} from '../core/review-focus';
 import {scheduleDecision,type DecisionScope,type DecisionWrite} from '../core/schedule-decision';
 import { budgetLimit,deadlineLimit } from '../core/budget-limit';
 import { fileChanges } from '../core/file-changes';
@@ -2319,6 +2320,10 @@ export class Api {
     if (!group?.fileReview) return null;
     const indexed = body.text.trim().replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n');
     return {group,source,indexed};
+  }
+
+  projectReviewFocus(id:number,write?:import('../core/schedule-priority').ReviewFocus) {
+    return projectReviewFocus(this.store,id,write);
   }
 
   projectScheduleDecision(id:number,scope:DecisionScope,write?:DecisionWrite) {

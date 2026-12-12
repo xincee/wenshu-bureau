@@ -1,6 +1,7 @@
 import {BudgetReview} from './BudgetReview';
 import type {budgetConflicts} from '../core/budget-conflicts';
-import {budgetPriority,type LimitSignal} from '../core/schedule-priority';
+import {api} from './api';
+import {budgetPriority,compareReview,type ReviewFocus,type LimitSignal} from '../core/schedule-priority';
 import React,{useRef,useState} from 'react';
 import {ScheduleDecision} from './ScheduleDecision';
 import {ProjectLimit} from './ProjectLimit';
@@ -13,6 +14,24 @@ export function ConflictReview({projectId,label,jump,conflicts,budgets}:{
   budgets:ReturnType<typeof budgetConflicts>;projectId:number;label:string;conflicts:ReturnType<typeof scheduleConflicts>;
   jump:(id:string,trigger:HTMLButtonElement,location:MetricLocation)=>void;
 }) {
+  const [preference,setPreference]=useState<{focus:ReviewFocus;editable:boolean}>();
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState('');
+  const mixed=!!budgets.length && !!conflicts.length;
+  React.useEffect(()=>{
+    if (!mixed) return;
+    let active=true;
+    api.projectReviewFocus(projectId).then(data=>{if(active)setPreference(data);})
+      .catch(()=>{if(active)setError('无法读取项目偏好，已按均衡顺序展示。');});
+    return ()=>{active=false;};
+  },[projectId,mixed]);
+  async function saveFocus(value:ReviewFocus) {
+    setSaving(true);
+    setError('');
+    try { setPreference(await api.projectReviewFocus(projectId,value)); }
+    catch {setError('偏好保存失败，已保留原顺序。');}
+    finally {setSaving(false);}
+  }
   const nodes=useRef(new Map<string,HTMLElement>());
   const [signals,setSignals]=useState<Record<string,Record<number,ReviewSignal>>>({});
   function update(key:string,file:number,value:ReviewSignal) {
@@ -27,7 +46,7 @@ export function ConflictReview({projectId,label,jump,conflicts,budgets}:{
     const unavailable=evidence.some(e=>group[e.file]==='unknown');
     const priority=ready ? reviewPriority(Object.values(group).includes('late'),unavailable?'unknown':group[0]) :
       {rank:100,reason:evidence.every(e=>e.card)?'正在核对…':'缺少来源卡'};
-    return {key,name:first.project+' · '+first.subject+first.kind,...priority};
+    return {key,kind:'schedule' as const,name:first.project+' · '+first.subject+first.kind,...priority};
   });
   const [limits,setLimits]=useState<Record<string,Record<string,LimitSignal>>>({});
   const amounts=budgets.map(({key,project,subject,evidence})=>{
@@ -35,9 +54,9 @@ export function ConflictReview({projectId,label,jump,conflicts,budgets}:{
     const ready=evidence.every(e=>!e.card || values[e.ref]);
     const priority=ready ? budgetPriority(evidence.map(e=>values[e.ref]??'unknown')) :
       {rank:100,reason:'正在核对…'};
-    return {key,name:project+' · '+subject+'预算',...priority};
+    return {key,kind:'budget' as const,name:project+' · '+subject+'预算',...priority};
   });
-  const ranked=[...schedules,...amounts].sort((a,b)=>a.rank-b.rank);
+  const ranked=[...schedules,...amounts].sort((a,b)=>compareReview(a,b,preference?.focus??'balanced'));
   const register=(key:string,el:HTMLElement|null)=>{
     if (el) nodes.current.set(key,el);
     else nodes.current.delete(key);
@@ -45,7 +64,17 @@ export function ConflictReview({projectId,label,jump,conflicts,budgets}:{
   return <>
 
     {ranked.length>1 && <nav className="lg-review-order" aria-label="建议复核顺序">
-      <strong>建议复核顺序</strong>
+      <div className="lg-order-heading">
+        <strong>建议复核顺序</strong>
+        {mixed && preference && <select aria-label="本项目复核偏好" value={preference.focus}
+          disabled={!preference.editable || saving} onChange={e=>void saveFocus(e.target.value as ReviewFocus)}>
+          <option value="balanced">均衡</option>
+          <option value="budget">预算优先</option>
+          <option value="schedule">交期优先</option>
+        </select>}
+      </div>
+      {mixed && <small>先看超限和超期事项，同级按本项目偏好排序。</small>}
+      {error && <div role="alert">{error}</div>}
       {ranked.map(({key,name,reason},i)=><button className="lg-link" type="button" key={key}
         onClick={()=>{
           const target=nodes.current.get(key);
@@ -54,7 +83,8 @@ export function ConflictReview({projectId,label,jump,conflicts,budgets}:{
           target?.focus({preventScroll:true});
           target?.scrollIntoView({block:'center'});
         }}>
-        {i+1}. {name} · {reason}
+        <span className="lg-order-number">{i+1}</span>
+        <span><b>{name}</b><small>{reason}</small></span>
       </button>)}
     </nav>}
     {budgets.length>0 && <BudgetReview projectId={projectId} conflicts={budgets} jump={jump} label={label}

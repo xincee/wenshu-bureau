@@ -29,3 +29,11 @@ export function budgetPriority(signals:LimitSignal[]) {
   if (signals.includes('unknown')) return {rank:reviewPriority(false,'unknown').rank,reason:'预算上限需核对'};
   return {rank:reviewPriority(false,'open').rank,reason:'预算金额不一致'};
 }
+
+export type ReviewFocus='balanced'|'budget'|'schedule';
+type Ranked={rank:number;kind:Exclude<ReviewFocus,'balanced'>};
+export function compareReview(a:Ranked,b:Ranked,focus:ReviewFocus) {
+  // Preserve risk tiers. A preference can break ties within one tier only.
+  const tier=Math.floor(a.rank/order.length)-Math.floor(b.rank/order.length);
+  return tier || Number(b.kind===focus)-Number(a.kind===focus) || a.rank-b.rank;
+}

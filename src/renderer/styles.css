@@ -1510,3 +1510,9 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-conflict-group:focus-visible {outline:2px solid var(--primary);outline-offset:4px}
 .lg-budget-track {height:7px;border-radius:4px;background:var(--line);margin:6px 0 4px 36px}
 .lg-budget-track > div {height:100%;border-radius:inherit;background:var(--primary)}
+.lg-order-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.lg-order-heading select {font:inherit;font-size:13px;border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:var(--panel);color:var(--text)}
+.lg-review-order .lg-link {display:flex;gap:10px;align-items:baseline;padding:8px 10px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.lg-review-order .lg-link:hover {border-color:var(--primary)}
+.lg-review-order small {display:block;color:var(--text-2);font-size:13px;font-weight:400;line-height:1.5}
+.lg-order-number {font-weight:700;color:var(--primary);min-width:1.5em;text-align:center;background:var(--primary-soft);border-radius:5px}

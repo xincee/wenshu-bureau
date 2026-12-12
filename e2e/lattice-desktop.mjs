@@ -519,6 +519,10 @@ try {
   const indexedSource = recovered.materials.find(m=>m.fileVersion?.id===fileIds[0]);
   const revision = latest.textInfo[fileIds[0]].revision;
   assert(revision>0 && indexedSource.fileVersion.revision===revision);
+  assert.equal((await next.call('projectReviewFocus',textProject.id,'budget')).focus,'budget');
+  assert.equal((await next.call('projectReviewFocus',other.id)).focus,'balanced');
+  assert.equal((await next.call('projectReviewFocus',textProject.id)).focus,'budget');
+  await next.call('projectReviewFocus',textProject.id,'balanced');
   const scope86={issue:'c'.repeat(64),files:recovered.materials.filter(m=>m.fileVersion).map(m=>({...m.fileVersion,card:m.card}))};
   const decide86=(pid,scope,write)=>next.call('projectScheduleDecision',pid,scope,write);
   const before86=await decide86(textProject.id,scope86);

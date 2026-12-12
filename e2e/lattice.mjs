@@ -20,7 +20,7 @@ try {
       ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
     });
   await bundle(
-    `export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    `export {projectReviewFocus} from './src/core/review-focus';export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
     'node',
     'service.cjs',
   );
@@ -118,6 +118,7 @@ try {
         const f = db.getFile(args[1]);
         return {state:'ok',info:core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)};
       }
+      case 'projectReviewFocus': return core.projectReviewFocus(db,...args);
       case 'projectScheduleDecision': return core.scheduleDecision(db,args[0],args[1],()=>true,args[2]);
       case 'projectDeadlineLimit': return core.deadlineLimit(db,...args);
       case 'projectBudgetLimit': return core.budgetLimit(db,...args);
@@ -659,6 +660,7 @@ try {
     const budgets90=page.getByTestId('budget-conflicts');
     const issues=panel.locator('.lg-conflict-group').filter({hasText:'甲交付日'});
     const order=page.getByRole('navigation',{name:'建议复核顺序'});
+    const focus93=order.getByLabel('本项目复核偏好');
     const boxes=page.locator('.lattice article input[type=checkbox]');
     await boxes.first().check();
     assert.equal(await issues.count(),0);
@@ -674,7 +676,7 @@ try {
     await limits91.last().getByText('预算超出上限 2500.25元').waitFor({timeout:4000});
     assert(!await limits91.first().getByRole('status').count());
     assert.equal(await order.getByRole('button').count(),3);
-    const budgetShortcut=order.getByRole('button',{name:/甲采购预算 · 预算超过上限/});
+    const budgetShortcut=order.getByRole('button',{name:/甲采购预算\s*预算超过上限/});
     await budgetShortcut.waitFor({timeout:4000});
     if(ordinaryMode) assert.match(await order.getByRole('button').first().innerText(),/甲采购预算/);
     await budgets90.locator('summary').click();
@@ -703,7 +705,12 @@ try {
       await rules.last().getByText('保存日期').click();
     }
     await priority.waitFor({timeout:4000});
-    await order.getByRole('button').first().filter({hasText:'甲交付日 · 计划超过最晚日期'}).waitFor({timeout:4000});
+    if (!ordinaryMode) {
+      assert.equal(await focus93.inputValue(),'budget');
+      await order.getByRole('button').first().filter({hasText:'甲采购预算'}).waitFor({timeout:4000});
+      await focus93.selectOption('schedule');
+    }
+    await order.getByRole('button').first().filter({hasText:/甲交付日.*计划超过最晚日期/s}).waitFor({timeout:4000});
     await order.getByRole('button').first().click();
     assert(await issues.evaluate(el=>el===document.activeElement));
     assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -712,6 +719,10 @@ try {
     assert(await issues.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await issues.getByRole('button',{name:/排期来源 S2/}).click();
     assert(await boxes.last().evaluate(el=>document.activeElement===el));
+    if (ordinaryMode) {
+      await focus93.selectOption('budget');
+      await order.getByRole('button').first().filter({hasText:'甲采购预算'}).waitFor({timeout:4000});
+    }
     await boxes.last().uncheck();
     assert.equal(await budgets90.count(),0);
     assert.equal(await order.count(),0);
@@ -725,8 +736,9 @@ try {
     assert.match(await decision.innerText(),ordinaryMode?/暂用 S2/:/文件已更新，请重新复核。上次选择 S2/);
     if (!ordinaryMode) {
       await order.getByRole('button').first().filter({hasText:'对照文件已改期'}).waitFor({timeout:4000});
-      assert.match(await order.getByRole('button').nth(1).innerText(),/甲采购预算 · 预算超过上限/);
+      assert.match(await order.getByRole('button').nth(1).innerText(),/甲采购预算\s*预算超过上限/);
       assert(await order.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      assert.equal(await focus93.inputValue(),'schedule');
       if(process.env.ORDER_CAPTURE) await order.screenshot({path:process.env.ORDER_CAPTURE});
     }
     await limits91.last().getByText('预算超出上限 2500.25元').waitFor({timeout:4000});
@@ -735,7 +747,7 @@ try {
       await limits91.last().getByText('修改预算上限').click();
       await limits91.last().getByText('移除上限').click();
       await limits91.last().getByText('设置预算上限').waitFor({timeout:4000});
-      await order.getByRole('button').last().filter({hasText:'甲采购预算 · 预算金额不一致'}).waitFor({timeout:4000});
+      await order.getByRole('button').last().filter({hasText:/甲采购预算.*预算金额不一致/s}).waitFor({timeout:4000});
       assert.equal(await budgetShortcut.count(),0);
     }
     const budgetOrigin=budgets90.getByRole('button',{name:/预算来源 S2/});
