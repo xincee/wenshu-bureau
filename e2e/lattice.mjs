@@ -1345,15 +1345,48 @@ try {
   assert.equal(await changes.count(),0);
   assert.doesNotMatch(await impact.innerText(),/16.25万元|72件/);
   await impact.getByRole('button',{name:/允许本次在本机比对 S1/}).press('Enter');
-  assert.deepEqual(await changes.allTextContents(),['原值 80件现值 72件变化 −8件','原值 15万元现值 16.25万元变化 +1.25万元']);
+  assert.deepEqual(await changes.locator('figcaption').allTextContents(),['库存 · 件变化 −8件','预算 · 万元变化 +1.25万元']);
+  assert.deepEqual(await changes.locator('div b').allTextContents(),['80件','72件','15万元','16.25万元']);
+  assert.deepEqual(await changes.locator('i').evaluateAll(bars=>bars.map(el=>Math.round(parseFloat(el.style.width)))),[100,90,92,100]);
+  assert.match(await impact.innerText(),/仅含 S1 可比引文/);
   await page.setViewportSize({width:420,height:840});
   assert(await impact.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-  if (process.env.PAIR_CAPTURE) await impact.screenshot({path:process.env.PAIR_CAPTURE+'-changes.png'});
+  assert(await changes.evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)));
+  assert(await changes.evaluateAll(els=>els.every(el=>{
+    const [a,b]=el.querySelectorAll('[aria-hidden=true]');
+    return a.clientWidth>0 && a.clientWidth===b.clientWidth;
+  })));
+  if (process.env.PAIR_CAPTURE) {
+    await page.setViewportSize({width:420,height:1180});
+    await impact.screenshot({path:process.env.PAIR_CAPTURE+'-changes.png'});
+  }
+  await impact.getByRole('button',{name:'撤销本次比对 S1'}).press('Enter');
+  assert.equal(await changes.count(),0);
+  assert.doesNotMatch(await impact.innerText(),/16.25万元|72件/);
+  await impact.getByRole('button',{name:/允许本次在本机比对 S1/}).press('Enter');
+  assert.equal(await changes.count(),2);
   await page.keyboard.press('Escape');
   await page.getByTestId('lattice-history').click();
   assert.equal(await changes.count(),0);
   await page.keyboard.press('Escape');
   await page.setViewportSize({width:1320,height:860});
+  assert.equal(calls,impactCalls);
+  const sharedBoard = core.getBoard(db,id);
+  const sharedCard = sharedBoard.items.find(it=>it.meta?.latticeSnapshot);
+  const snapshot77 = JSON.parse(sharedCard.meta.latticeSnapshot);
+  const sharedRows = snapshot77.report.rows;
+  sharedRows.find(r=>r.judgment==='甲预算15万元').counterCitations=sharedRows.find(r=>r.judgment==='甲库存80件').citations;
+  sharedCard.meta.latticeSnapshot=JSON.stringify(snapshot77);
+  core.saveBoard(db,id,{items:sharedBoard.items,edges:sharedBoard.edges});
+  await page.reload();
+  await page.getByTestId('lattice-history').click();
+  await impact.getByRole('button',{name:/允许本次在本机比对 S1/}).press('Enter');
+  assert.equal(await changes.count(),2);
+  await changes.first().getByRole('button',{name:/判断/}).press('Enter',{timeout:4000});
+  assert.match(await impact.locator('.lg-impact-row:focus').innerText(),/甲预算15万元/);
+  await impact.getByRole('button',{name:'查看同一引文的变化图'}).press('Enter');
+  assert.match(await impact.locator('.lg-impact-row:focus').innerText(),/甲库存80件/);
+  await page.keyboard.press('Escape');
   assert.equal(calls,impactCalls);
   // Exercise the actual grid parser, snapshot and scoped links together.
   core.saveBoard(db,id,{items:[{...items[0],text:'原计划周五开售。开售前必须检测。'},

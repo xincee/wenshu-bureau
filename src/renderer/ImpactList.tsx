@@ -1,3 +1,4 @@
+import { changeCharts, type MetricChange } from '../core/analysis-metrics';
 import { api } from './api';
 import React, {useState} from 'react';
 import {priorities, type sourceImpacts} from '../core/lattice-impact';
@@ -37,6 +38,24 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
   const [busy,setBusy] = useState(false);
   const {ref,fileReview:file,comparison,rows} = group;
   const needsConsent = comparison?.sensitive && !confirmed;
+  const rowNodes = React.useRef(new Map<number,HTMLDivElement>());
+  const preview = React.useMemo(()=>{
+    if (!comparison || needsConsent) return;
+    const entries = rows.flatMap(row=>row.evidence.flatMap(({quote},j)=>{
+      const change = comparison.change(quote);
+      return change ? [{row:row.index,j,change}] : [];
+    }));
+    const charts = changeCharts(entries);
+    const locations = new Map(entries.map(e=>[e.row+':'+e.j,e.change.start]));
+    const first = new Map<number,string>();
+    for (const [key,start] of locations) if (!first.has(start)) first.set(start,key);
+    return {charts,locations,first};
+  },[comparison,needsConsent,rows]);
+  const locate = (index:number)=>{
+    const el = rowNodes.current.get(index);
+    el?.focus({preventScroll:true});
+    el?.scrollIntoView({block:'nearest'});
+  };
   const check = async()=>{
     if (!file?.revision || busy || result) return;
     setBusy(true);
@@ -61,23 +80,47 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
       </div>
     </div>}
     {comparison?.sensitive && !!rows.length && <div>
-      <button type="button" className="lg-link" aria-disabled={confirmed} onClick={()=>setConfirmed(true)}>
-        {confirmed ? ref+' 已在本机比对' : '允许本次在本机比对 '+ref+' 敏感便签'}
+      <button type="button" className="lg-link" aria-pressed={confirmed} onClick={()=>setConfirmed(!confirmed)}>
+        {confirmed ? '撤销本次比对 '+ref : '允许本次在本机比对 '+ref+' 敏感便签'}
       </button>
     </div>}
-    {rows.map((row,i)=><div key={row.index} className="lg-impact-row">
+    {!!preview?.charts.size && <p className="lg-change-summary" role="status">
+      当前预览 · {preview.charts.size} 项变化，仅含 {ref} 可比引文。历史报告保留原值。
+    </p>}
+    {rows.map((row,i)=><div key={row.index} className="lg-impact-row" tabIndex={-1}
+      ref={el=>{if(el) rowNodes.current.set(row.index,el); else rowNodes.current.delete(row.index);}}>
       <p>{row.active.length>0 && <strong>{row.active.join(' · ')} · </strong>}{row.judgment}</p>
       {row.evidence.map(({quote,direction},j)=>{
         const status = comparison && !needsConsent ? comparison.check(quote) : result?.[i]?.[j];
-        const change = status==='当前未找到原句' && !needsConsent ? comparison?.change(quote) : undefined;
+        const key = row.index+':'+j;
+        const start = preview?.locations.get(key);
+        const chart = start===undefined ? undefined : preview?.charts.get(start);
         const same = quote===row.judgment;
         return <div className="lg-impact-proof" key={quote}>
           <span>{direction}{same && !status && ' · 与判断相同'}</span>{!same && quote}
-          {change ? <div className="lg-metric-change" data-testid="metric-change">
-            <span>原值 {change.before}</span><b>现值 {change.after}</b><span>变化 {change.difference}</span>
-          </div> : status && <div className="lg-quote-status"  data-inline={same}>{status}</div>}
+          {chart ? (preview?.first.get(chart.change.start)===key ?
+            <ChangeChart change={chart.change} max={chart.max} rows={[...chart.rows]} locate={locate}/> :
+            <button type="button" className="lg-link" onClick={()=>locate([...chart.rows][0])}>
+              查看同一引文的变化图
+            </button>) : status && <div className="lg-quote-status"  data-inline={same}>{status}</div>}
         </div>;
       })}
     </div>)}
   </section>;
+}
+
+function ChangeChart({change,max,rows,locate}:{
+  change:MetricChange;max:number;rows:number[];locate:(index:number)=>void;
+}) {
+  return <figure className="lg-metric-change" data-testid="metric-change">
+    <figcaption>{change.group}<b>变化 {change.difference}</b></figcaption>
+    {([['原值',change.before,change.oldValue],['现值',change.after,change.newValue]] as const).map(([label,text,value])=>
+      <div key={label} data-current={label==='现值'}>
+        <span>{label}</span>
+        <span aria-hidden="true"><i style={{width:(max ? value/max*100 : 0)+'%'}} /></span>
+        <b>{text}</b>
+      </div>)}
+    {rows.length>1 && <footer>同一引文还用于{rows.slice(1).map(index=>
+      <button key={index} type="button" className="lg-link" onClick={()=>locate(index)}>判断 {index+1}</button>)}</footer>}
+  </figure>;
 }

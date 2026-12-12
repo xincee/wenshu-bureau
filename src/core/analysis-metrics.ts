@@ -189,5 +189,28 @@ export function noteMetricChange(source:{text:string;truncated?:boolean}, curren
     prev[2].length>24 || next[2].length>24) return;
   const difference = metricDifference(prev[2],next[2],prev[3]);
   if (!difference) return;
-  return {before:prev[0].slice(prev[0].indexOf(prev[2])),after:next[0].slice(next[0].indexOf(next[2])),difference};
+  const scope = [...new Set(prefix.match(qualifier) ?? [])].sort();
+  return {start,group:[prev[1],prev[3],...scope].join(' · '),oldValue:Number(prev[2]),newValue:Number(next[2]),
+    before:prev[0].slice(prev[0].indexOf(prev[2])),after:next[0].slice(next[0].indexOf(next[2])),difference};
+}
+
+export type MetricChange = NonNullable<ReturnType<typeof noteMetricChange>>;
+
+// Build one chart per source position, retaining all judgments that cite it.
+// Only values in the same metric, unit and scope share a zero-based scale.
+export function changeCharts(entries: {row:number; change:MetricChange}[]) {
+  const charts = new Map<number,{change:MetricChange; rows:Set<number>; max:number}>();
+  const scales = new Map<string,number>();
+  for (const {row,change} of entries) {
+    const {start,group,oldValue,newValue} = change;
+    const existing = charts.get(start);
+    if (existing) {
+      existing.rows.add(row);
+      continue;
+    }
+    charts.set(start,{change,rows:new Set([row]),max:0});
+    scales.set(group,Math.max(scales.get(group) ?? 0,oldValue,newValue));
+  }
+  for (const chart of charts.values()) chart.max = scales.get(chart.change.group)!;
+  return charts;
 }
