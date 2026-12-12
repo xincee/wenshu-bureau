@@ -1,76 +1,135 @@
 // Browser-level integration of the real board, store and analysis service with a deterministic model.
-import {build} from 'esbuild';
-import {chromium} from 'playwright-core';
-import {createRequire} from 'node:module';
-import {mkdtempSync,writeFileSync,rmSync,copyFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import { build } from 'esbuild';
+import { chromium } from 'playwright-core';
+import { createRequire } from 'node:module';
+import { mkdtempSync, writeFileSync, rmSync, copyFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-const dir=mkdtempSync(path.join(tmpdir(),'wenshu-grid-'));
-const require=createRequire(import.meta.url);
+const dir = mkdtempSync(path.join(tmpdir(), 'wenshu-grid-'));
+const require = createRequire(import.meta.url);
 let browser;
 try {
-  const bundle=async(contents,platform,file)=>build({stdin:{contents,resolveDir:process.cwd(),loader:'tsx'},outfile:path.join(dir,file),
-    bundle:true,platform,define:{'process.env.SUKU_DEFAULT_THEME':'"standard"'},...(platform==='node'?{alias:{'sql.js':require.resolve('sql.js')}}:{})});
-  await bundle(`export {Store} from './src/core/store';export * from './src/core/projects';export * from './src/core/lattice-service'`,'node','service.cjs');
-  const core=require(path.join(dir,'service.cjs'));
-  const db=await core.Store.open(null,path.resolve('node_modules/sql.js/dist/sql-wasm.wasm'));
-  const id=core.createProject(db,'新品上线评审').id;
-  const items=['上线前需检测报告','报告延期四天','合同报价 6500 元'].map((text,i)=>({text,id:'n'+i,x:i*280,y:60,z:i,type:'note',w:220,h:180}));
-  core.saveBoard(db,id,{items,edges:[]});
-  const config={baseUrl:'https://example.invalid',model:'测试模型',budgetChars:12000,enabled:true};
-  let calls=0;
-  const chat=async messages=>{
+  const bundle = async (contents, platform, file) =>
+    build({
+      stdin: { contents, resolveDir: process.cwd(), loader: 'tsx' },
+      outfile: path.join(dir, file),
+      bundle: true,
+      platform,
+      define: { 'process.env.SUKU_DEFAULT_THEME': '"standard"' },
+      ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
+    });
+  await bundle(
+    `export {Store} from './src/core/store';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    'node',
+    'service.cjs',
+  );
+  const core = require(path.join(dir, 'service.cjs'));
+  const db = await core.Store.open(null, path.resolve('node_modules/sql.js/dist/sql-wasm.wasm'));
+  const id = core.createProject(db, '新品上线评审').id;
+  const items = ['12月18日上线前需检测报告', '12月22日交付，报告延期四天', '合同报价 6500 元'].map((text, i) => ({
+    text,
+    id: 'n' + i,
+    x: i * 280,
+    y: 60,
+    z: i,
+    type: 'note',
+    w: 220,
+    h: 180,
+  }));
+  core.saveBoard(db, id, { items, edges: [] });
+  const config = { baseUrl: 'https://example.invalid', model: '测试模型', budgetChars: 12000, enabled: true };
+  let calls = 0;
+  const chat = async (messages) => {
     calls++;
     assert(!JSON.stringify(messages).includes('6500'));
-    return JSON.stringify({summary:'报告可能影响排期',disagreement:'未确定上线日期',rows:[
-      {model:'dependency',judgment:'报告是上线的前置条件',ref:'S1',quote:'上线前需检测报告'},
-      {model:'alternatives',judgment:'存在调整排期的可能',ref:'S2',quote:'报告延期四天'},
-      {model:'premortem',judgment:'需核实客户要求',ref:'S3',quote:'编造内容'}]});
+    return JSON.stringify({
+      summary: '报告可能影响排期',
+      disagreement: '未确定上线日期',
+      rows: [
+        { model: 'dependency', judgment: '报告是上线的前置条件', ref: 'S1', quote: '上线前需检测报告' },
+        { model: 'alternatives', judgment: '存在调整排期的可能', ref: 'S2', quote: '报告延期四天' },
+        { model: 'premortem', judgment: '需核实客户要求', ref: 'S3', quote: '编造内容' },
+      ],
+    });
   };
-  await bundle(`import React from 'react';import {createRoot} from 'react-dom/client';import {ProjectView} from './src/renderer/Projects';
-    createRoot(document.getElementById('root')).render(<ProjectView projectId={${id}} dataVersion={0} state={{ai:{enabled:true}}} onChanged={()=>{}}/>);`,'browser','app.js');
-  for(const name of ['styles','v5','knowledge','clue'])copyFileSync('src/renderer/'+name+'.css',path.join(dir,name+'.css'));
-  writeFileSync(path.join(dir,'index.html'),'<meta charset=utf-8>'+['styles','knowledge','v5','clue'].map(n=>'<link rel=stylesheet href="'+n+'.css">').join('')+'<div id=root style="height:100vh;display:flex;flex-direction:column"></div><script src="app.js"></script>');
-  browser=await chromium.launch({channel:'chrome',headless:true});
-  const page=await browser.newPage({viewport:{width:1320,height:860}});
+  await bundle(
+    `import React from 'react';import {createRoot} from 'react-dom/client';import {ProjectView} from './src/renderer/Projects';
+    createRoot(document.getElementById('root')).render(<ProjectView projectId={${id}} dataVersion={0} state={{ai:{enabled:true}}} onChanged={()=>{}}/>);`,
+    'browser',
+    'app.js',
+  );
+  for (const name of ['styles', 'v5', 'knowledge', 'clue'])
+    copyFileSync('src/renderer/' + name + '.css', path.join(dir, name + '.css'));
+  writeFileSync(
+    path.join(dir, 'index.html'),
+    '<meta charset=utf-8>' +
+      ['styles', 'knowledge', 'v5', 'clue'].map((n) => '<link rel=stylesheet href="' + n + '.css">').join('') +
+      '<div id=root style="height:100vh;display:flex;flex-direction:column"></div><script src="app.js"></script>',
+  );
+  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const page = await browser.newPage({ viewport: { width: 1320, height: 860 } });
   page.setDefaultTimeout(5000);
-  const errors=[];
-  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
-  await page.exposeFunction('invoke',async(method,...args)=>{
-    switch(method){
-      case 'getProject':return core.getProject(db,id);
-      case 'getBoard':return {...core.getBoard(db,id),fileState:{},evidence:{}};
-      case 'saveBoard':return core.saveBoard(db,id,args[1]);
-      case 'latticePreview':return core.previewLattice(db,null,id,args[1],config);
-      case 'latticeRun':return core.runLattice(db,null,id,args[1],config,chat);
-      case 'saveViewport':return;
-      default:throw Error(method);
+  const errors = [];
+  page.on('pageerror', (e) => {
+    errors.push(e.message);
+    console.error(e.message);
+  });
+  await page.exposeFunction('invoke', async (method, ...args) => {
+    switch (method) {
+      case 'getProject':
+        return core.getProject(db, id);
+      case 'getBoard':
+        return { ...core.getBoard(db, id), fileState: {}, evidence: {} };
+      case 'saveBoard':
+        return core.saveBoard(db, id, args[1]);
+      case 'latticePreview':
+        return core.previewLattice(db, null, id, args[1], config);
+      case 'latticeRun':
+        return core.runLattice(db, null, id, args[1], config, chat);
+      case 'saveViewport':
+        return;
+      default:
+        throw Error(method);
     }
   });
-  await page.addInitScript(()=>{window.suku={on:()=>()=>{},call:(...args)=>window.invoke(...args)}});
-  await page.goto('file://'+path.join(dir,'index.html'));
+  await page.addInitScript(() => {
+    window.suku = { on: () => () => {}, call: (...args) => window.invoke(...args) };
+  });
+  await page.goto('file://' + path.join(dir, 'index.html'));
   await page.getByTestId('lattice-open').click();
-  const run=page.getByTestId('lattice-run');
+  const run = page.getByTestId('lattice-run');
   await page.locator('.lg-source').first().waitFor();
   assert(await run.isDisabled());
-  assert(!await page.locator('.lattice article').filter({hasText:'6500'}).getByRole('checkbox').isChecked());
+  assert(!(await page.locator('.lattice article').filter({ hasText: '6500' }).getByRole('checkbox').isChecked()));
   await page.locator('.lg-warning input').check();
   await run.click();
   await page.getByTestId('lattice-report').waitFor();
-  assert.equal(calls,1);
-  assert.equal(await page.locator('.lattice tbody tr').count(),3);
-  assert.equal(core.getBoard(db,id).items.length,3);
-  if(process.env.LATTICE_CAPTURE)await page.screenshot({path:process.env.LATTICE_CAPTURE});
+  assert.equal(calls, 1);
+  assert.equal(await page.locator('.lattice tbody tr').count(), 3);
+  assert.equal(core.getBoard(db, id).items.length, 3);
+  await page.locator('.lg-dates summary').click();
+  assert.equal(await page.locator('.lg-dates div').count(), 2);
+  assert.equal(await page.locator('.lattice td b').filter({ hasText: '原文匹配' }).count(), 2);
+  if (process.env.LATTICE_CAPTURE) await page.screenshot({ path: process.env.LATTICE_CAPTURE });
   await page.getByTestId('lattice-apply').click();
-  const waitCount=async n=>{for(let i=0;i<50;i++){if(core.getBoard(db,id).items.length===n)return;await new Promise(r=>setTimeout(r,80));}throw Error('Expected '+n+' cards: '+(await page.locator('body').innerText()).slice(-280))};
+  const waitCount = async (n) => {
+    for (let i = 0; i < 50; i++) {
+      if (core.getBoard(db, id).items.length === n) return;
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    throw Error('Expected ' + n + ' cards: ' + (await page.locator('body').innerText()).slice(-280));
+  };
   await waitCount(4);
-  assert.equal(core.getBoard(db,id).edges.length,2);
+  assert.equal(core.getBoard(db, id).edges.length, 2);
   await page.getByTestId('board-undo').click();
   await waitCount(3);
-  assert.equal(core.getBoard(db,id).edges.length,0);
-  assert.equal(calls,1);
-  assert.deepEqual(errors,[]);
+  assert.equal(core.getBoard(db, id).edges.length, 0);
+  assert.equal(calls, 1);
+  assert.deepEqual(errors, []);
   console.log('PASS: cloud review, matrix, source links, autosave and undo');
   db.close();
-}finally{await browser?.close();rmSync(dir,{recursive:true,force:true})}
+} finally {
+  await browser?.close();
+  rmSync(dir, { recursive: true, force: true });
+}
