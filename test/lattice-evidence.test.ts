@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { evidenceGrid, timelineGroups, citationContexts, reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
+import { citedDates, evidenceGrid, timelineGroups, citationContexts, reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
 import { verifyRows } from '../src/core/lattice-service';
 import { lenses, type Material } from '../src/core/lattice';
 const sources: Material[] = [
@@ -146,4 +146,26 @@ it('treats an echoed text field as partial only when the quote key is missing an
   expect(verify({ ref: 'S3' }).citations).toHaveLength(0);
   expect(verify({ quote: '编造的原文' }).citations).toHaveLength(0);
   expect(verify({ quote: '' }).citations).toHaveLength(0);
+});
+
+it('keeps planned, rescheduled, cancelled and completed events distinct', () => {
+  const text = '计划2026年12月30日交付。交付推迟至2027-01-03。2027-01-04会议已取消。2027-01-05已交付。';
+  expect(datedSources([{ ...sources[1], text }]).map(e => e.kind)).toEqual(['计划','延期','取消','实际']);
+});
+
+it('uses unique supporting and counter quotes, separates undated years and ignores unquoted and repeated dates', () => {
+  const quote = '计划2026年12月30日交付';
+  const counterQuote = '2027-01-03交付延期';
+  const extra = '1月5日已完成验收';
+  const repeated = '2月2日会议取消';
+  const file = { ...sources[1], text: ['📅', extra, counterQuote, quote, repeated, repeated, '3月1日内部备注'].join('。') };
+  const rows = verifyRows([{model:lenses[0].id, judgment:'检查排期', ref:file.id, quote, counterRef:file.id, counterQuote}], lenses.slice(0,1), [file]);
+  rows[0].citations.push(...[quote, repeated, extra, '3月1日不存在', '2026年12月30'].map(q => ({ref:file.id,quote:q})));
+  const events = citedDates({rows, sources: [sources[0], file]});
+  expect(events.map(e => e.date)).toEqual(['2026年12月30日','2027-01-03','1月5日']);
+  expect(events[2].year).toBe(0);
+  for (const event of events) expect(file.text.slice(event.start, event.start + event.date.length)).toBe(event.date);
+});
+it.each(['未延期','是否取消','拟取消','计划取消','可能推迟','并非已交付','取消后已完成'])('does not assert ambiguous event status %s', phrase => {
+  expect(datedSources([{ ...sources[1], text:'2027-01-04' + phrase }])[0].kind).toBe('待辨别');
 });

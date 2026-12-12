@@ -1,4 +1,4 @@
-import type { Material, Finding } from './lattice';
+import type { Material, Finding, Report } from './lattice';
 
 export interface Citation {
   ref: string;
@@ -109,15 +109,21 @@ export function citationOverview(rows: Finding[]) {
 }
 
 function eventKind(clause: string) {
-  if (/未|没有|尚无|否认|取消|并非|能否|是否|[?？]/u.test(clause)) return '待辨别';
+  if (/未|没有|尚无|否认|并非|能否|是否|可能|或将|预计会|不再|不会|不予|无需|不得|暂不|不延期|不取消|[?？]/u.test(clause)) return '待辨别';
   const plan = /计划|拟于|预计|预定|原定|预订|预期|定于|暂定|截止|最迟/u.test(clause);
   const actual = /已于|实际|已(?:经|正式)?(?:交付|完成|上线|发布|收到|验收|发出|签署|开售)/u.test(clause);
+  const cancel = /取消|撤销/u.test(clause);
+  const delay = /延期|延至|推迟|顺延/u.test(clause);
+  if (cancel || delay) {
+    if (plan || actual || (cancel && delay) || /拟|待定|建议|申请|考虑|若|如果|或许|希望/u.test(clause)) return '待辨别';
+    return cancel ? '取消' : '延期';
+  }
   return plan === actual ? '待辨别' : plan ? '计划' : '实际';
 }
 
 export function datedSources(sources: Material[]) {
   const rows: {
-    date: string; ref: string; context: string; kind: string;
+    date: string; ref: string; context: string; kind: string; start: number; clause: string;
     year: number; month: number; day: number;
   }[] = [];
   for (const source of sources) {
@@ -138,6 +144,8 @@ export function datedSources(sources: Material[]) {
       const right = source.text.slice(at + m[0].length, Math.min(matches[i + 1]?.index ?? Infinity, at + m[0].length + 24))
         .split(/[，,。；;！!\n]/u)[0];
       rows.push({
+        start: at,
+        clause: (left + right).replace(/^\s*\[(便签|文件卡|文字|知识卡)\]\s*/u, '').trim(),
         kind: eventKind(left + m[0] + right),
         date: m[0],
         ref: source.id,
@@ -151,6 +159,26 @@ export function datedSources(sources: Material[]) {
     }
   }
   return rows.sort((a, b) => a.year - b.year || a.month - b.month || a.day - b.day);
+}
+
+// A card displays only uniquely located, verified dates in quoted text. The full
+// report retains every date in the authorized material for further inspection.
+export function citedDates(report: Pick<Report, 'rows' | 'sources'>) {
+  const spans = new Map<string, { start: number; end: number }[]>();
+  for (const row of report.rows) {
+    for (const { ref, quote } of [...row.citations, ...(row.counterCitations ?? [])]) {
+      const source = report.sources.find(s => s.id === ref && s.layer !== '问题');
+      if (!source || !quote) continue;
+      const start = source.text.indexOf(quote);
+      if (start < 0 || start !== source.text.lastIndexOf(quote) || !verifyCitations(ref, quote, [source]).citations.length) continue;
+      const list = spans.get(ref) ?? [];
+      list.push({ start, end: start + quote.length });
+      spans.set(ref, list);
+    }
+  }
+  const events = datedSources(report.sources).filter(e => spans.get(e.ref)?.some(span =>
+    e.start >= span.start && e.start + e.date.length <= span.end));
+  return timelineGroups(events).flatMap(group => group.days.flatMap(day => day.events));
 }
 
 type DatedEvent = ReturnType<typeof datedSources>[number];

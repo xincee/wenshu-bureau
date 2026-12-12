@@ -20,7 +20,7 @@ try {
       ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
     });
   await bundle(
-    `export {Store} from './src/core/store';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    `export {Store} from './src/core/store';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
     'node',
     'service.cjs',
   );
@@ -101,6 +101,8 @@ try {
         return archived ? { ...core.getProject(db, id), status: 'archived' } : { ...core.getProject(db, id), boardSkin: skin };
       case 'getBoard':
         return { ...core.getBoard(db, id), ...(fixture ? { items: fixture } : {}), fileState: {}, evidence: {} };
+      case 'boardUpdateItemMeta':
+        return core.updateBoardItemMeta(db, id, args[1], args[2]);
       case 'saveBoard':
         if (fixture) return;
         return core.saveBoard(db, id, args[1]);
@@ -401,7 +403,7 @@ try {
   await page.setViewportSize({ width: 1320, height: 860 });
   assert.equal(await findings.locator('td').first().evaluate((cell) => getComputedStyle(cell).display), 'table-cell');
   await page.getByRole('button', { name: '时间轴来源 S1' }).click();
-  assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S1'));
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), '2026年12月18日');
   assert.equal(await page.locator('.lattice td b').filter({ hasText: '原文匹配' }).count(), 2);
   await page.getByText('正反引文并存，请核对时间和适用条件。').waitFor();
   await page.getByRole('button', { name: '查看反向来源 S2' }).click();
@@ -750,6 +752,47 @@ try {
   await page.reload();
   await metricCard.getByTestId('card-recompute-stale').waitFor();
   assert.equal(await mini.count(), 0);
+  const milestones = ['计划2026年12月30日交付', '2027-01-03交付延期', '2027-01-04会议已取消', '1月5日已完成验收'];
+  core.saveBoard(db, id, { items:[{...items[0], text: milestones.join('。') + '。2月3日内部备注。'}], edges:[] });
+  const dateInput = { ids:['n0'], question:'' };
+  const datePreview = core.previewLattice(db, null, id, dateInput, config);
+  const dated = await core.runLattice(db, null, id, { ...dateInput, hash:datePreview.hash,
+    include:['S1'], confirmed:['S1'], mode:'ordinary', grant:true }, config, async () =>
+      JSON.stringify({ summary:'交付排期调整，验收年份待确认', rows:milestones.map(quote =>
+        ({category:'时间', judgment:quote, quote, ref:'S1'})) }));
+  core.saveBoard(db, id, core.addReport(core.getBoard(db, id), dated.report, () => 'time-link'));
+  await page.reload();
+  const datesCard = page.getByTestId('card-timeline');
+  await datesCard.waitFor();
+  await page.getByTestId('board-fit').click();
+  assert.deepEqual(await datesCard.locator('[data-kind]').allTextContents(), ['计划','延期','取消','实际']);
+  assert.match(await datesCard.innerText(), /年份未明/);
+  assert.doesNotMatch(await datesCard.innerText(), /2月3日/);
+  assert(await datesCard.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  if (process.env.DATES_CAPTURE) await metricCard.screenshot({ path:process.env.DATES_CAPTURE });
+  await datesCard.getByRole('button').nth(2).press('Enter');
+  const dateTarget = page.locator('.lg-event button:focus');
+  await dateTarget.waitFor();
+  await dateTarget.press('Enter');
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), '2027-01-04');
+  await page.keyboard.press('Escape');
+  await ordinaryToggle.click();
+  assert.equal(await datesCard.count(), 0);
+  await ordinaryToggle.click();
+  await metricCard.locator('.pb-derived-kind').click();
+  await page.getByTestId('board-delete').click();
+  await waitCount(1);
+  assert.equal(await datesCard.count(), 0);
+  await page.getByTestId('board-undo').click();
+  await waitCount(2);
+  await datesCard.waitFor();
+  await page.reload();
+  await datesCard.waitFor();
+  const timeBoard = core.getBoard(db, id);
+  core.saveBoard(db, id, {items:timeBoard.items.map(it => it.id === 'n0' ? {...it, text:'会议时间待定'} : it), edges:timeBoard.edges});
+  await page.reload();
+  await metricCard.getByTestId('card-recompute-stale').waitFor();
+  assert.equal(await datesCard.count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS: cloud review, matrix, source links, autosave and undo');
   db.close();

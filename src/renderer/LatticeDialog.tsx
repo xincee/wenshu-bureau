@@ -29,7 +29,7 @@ export function LatticeDialog({
 }: {
   projectId: number;
   preserveLayout?: boolean;
-  history?: { report: Report; metric?: string; ref?: string; stale: boolean; warnings?: string[] };
+  history?: { report: Report; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
@@ -117,6 +117,16 @@ export function LatticeDialog({
     const body = title.current?.closest('.modal-body');
     if (body) body.scrollTop = 0;
     title.current?.focus({ preventScroll: true });
+    if (history?.date && body) {
+      const target = Array.from(body.querySelectorAll<HTMLButtonElement>('[data-date-key]'))
+        .find(el => el.dataset.dateKey === history.date);
+      const details = target?.closest('details');
+      if (target && details) {
+        details.open = true;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'center' });
+      }
+    }
     if (history?.metric && body) {
       const bar = Array.from(body.querySelectorAll<HTMLButtonElement>('[data-metric]'))
         .find(el => el.dataset.metric === history.metric);
@@ -182,7 +192,8 @@ export function LatticeDialog({
                   <div className="lg-event" key={i}>
                     <span data-kind={event.kind}>{event.kind}</span>
                     <button type="button" className="lg-link" aria-label={'时间轴来源 ' + event.ref}
-                      onClick={e => jump(event.ref, e.currentTarget)}>{event.ref}</button>
+                      data-date-key={event.ref + ':' + event.start}
+                      onClick={e => jump(event.ref, e.currentTarget, { start: event.start, text: event.date })}>{event.ref}</button>
                     <span>{event.context}</span>
                   </div>
                 ))}

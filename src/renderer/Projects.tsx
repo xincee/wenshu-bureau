@@ -1,3 +1,4 @@
+import { citedDates } from '../core/lattice-evidence';
 import { quotedMetrics } from '../core/analysis-metrics';
 import { ExportModal } from './ExportModal';
 import { FileLabel } from './FileLabel';
@@ -274,7 +275,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [dropHot, setDropHot] = useState(false);
   const [showChecks, setShowChecks] = useState(false);
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
-  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;ref?:string;metric?:string}|null>(null);
+  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;ref?:string;metric?:string;date?:string}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const layoutKey = 'lattice-auto-' + projectId;
   const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
@@ -2076,9 +2077,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               onText={(t) => { setText(it.id, t); setEditing(null); }}
               onToggleCollapse={() => void toggleDerivedMeta(it, { collapsed: !it.meta?.collapsed })}
               onToggleLock={() => void toggleDerivedMeta(it, { locked: !it.meta?.locked })}
-              onHistory={metric=>{
+              onHistory={(metric,date)=>{
                 const saved=readSnapshot(it.meta?.latticeSnapshot??'');
-                if(saved)setHistoryGrid({source:it.id,report:saved,metric});
+                if(saved)setHistoryGrid({source:it.id,report:saved,metric,date});
                 else toast('无法读取历史矩阵，原卡摘要仍可查看','error');
               }}
               onRecompute={() => recomputeDerivedCard(it)}
@@ -2310,7 +2311,7 @@ function BoardItemView({
   premiseWarning: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
-  onToggleTask: () => void; onHistory: (metric?: string) => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
+  onToggleTask: () => void; onHistory: (metric?: string, date?: string) => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
   onMenu: (e: React.MouseEvent) => void;
 }) {
   const { locale } = useLocale();
@@ -2340,7 +2341,8 @@ function BoardItemView({
 
     const question = report.question && !['普通分析', '思维格栅'].includes(report.question) ? report.question : '';
     const heading = question || (review.accepted ? review.summary : review.issues.length + ' 项待复核');
-    return { report, review, charts, heading, question };
+    const events = review.accepted && !charts.length ? citedDates(report) : [];
+    return { report, review, charts, events, heading, question };
   }, [snapshot, it.text]);
   const [metricGroup, setMetricGroup] = useState('');
   const [group, points] = insight?.charts.find(([name]) => name === metricGroup) ?? insight?.charts[0] ?? [];
@@ -2472,6 +2474,24 @@ function BoardItemView({
                         onClick={e => { e.stopPropagation(); onHistory(point.ref + ':' + point.location.start); }}>
                         <span>{point.ref}</span><span>{point.quote}</span>
                         <span aria-hidden="true"><i style={{ width: (max ? point.value / max * 100 : 0) + '%' }} /></span>
+                      </button>
+                    ))}
+                  </section>
+                )}
+                {!stale && !pendingResynth && insight.events.length >= 2 && (
+                  <section className="pb-timeline" data-testid="card-timeline" aria-label="引文时间轴">
+                    <div><b>引文时间轴</b><span>{insight.events.length > 4 ? '前 4 / ' : ''}{insight.events.length} 条</span></div>
+                    {insight.events.slice(0, 4).map(event => (
+                      <button type="button" data-undated={!event.year} key={event.ref + ':' + event.start} onMouseDown={stop} onDoubleClick={stop}
+                        title={event.context} onClick={e => {
+                          e.stopPropagation();
+                          onHistory(undefined, event.ref + ':' + event.start);
+                        }}>
+                        <span>{event.year ? event.year + '-' + String(event.month).padStart(2, '0') + '-' + String(event.day).padStart(2, '0')
+                          : <>{event.date}<small> · 年份未明</small></>}</span>
+                        <b data-kind={event.kind}>{event.kind}</b>
+                        <span>{event.clause || '查看上下文'}</span>
+                        <span>{event.ref}</span>
                       </button>
                     ))}
                   </section>

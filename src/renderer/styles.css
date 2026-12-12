@@ -1320,3 +1320,17 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-mini-chart > div {align-items:center}
 .pb-mini-chart select {font:inherit; font-weight:600; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:5px; padding:3px; max-width:100%; min-width:0; cursor:pointer}
 .pb-mini-chart select:focus-visible {outline:2px solid var(--primary); outline-offset:1px}
+
+.pb-timeline {margin:8px 0; padding:7px 10px; background:color-mix(in srgb,var(--primary) 5%,var(--panel)); border-radius:8px; font-size:12px; font-variant-numeric:tabular-nums}
+.pb-timeline > div {display:flex; justify-content:space-between; margin-bottom:3px}
+.pb-timeline button {display:grid; width:100%; grid-template-columns:minmax(0, 8.8em) auto minmax(0, 1fr) auto; align-items:center; gap:6px; padding:4px 0 4px 10px; border:0; border-left:2px solid var(--line); background:transparent; text-align:left; color:inherit; position:relative; font:inherit; cursor:pointer}
+.pb-timeline button::before {content:""; position:absolute; left:-4px; top:calc(50% - 3px); width:6px; height:6px; border-radius:50%; background:var(--primary)}
+.pb-timeline button span:nth-child(3) {overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+.pb-timeline button span:last-child,.pb-timeline small {color:var(--text-2)}
+.pb-timeline button:hover {background:var(--primary-soft)}
+.pb-timeline button:focus-visible,.lg-event button:focus {outline:2px solid var(--primary); outline-offset:1px}
+.pb-timeline [data-kind="实际"] {color:var(--primary)}
+:is(.pb-timeline,.lg-event) :is([data-kind="延期"],[data-kind="取消"]) {color:var(--warn)}
+.pb-timeline button[data-undated="true"] {border-left-color:transparent}
+.pb-timeline button[data-undated="true"]::before {background:var(--panel); box-shadow:0 0 0 1px var(--text-2)}
+.pb-timeline button[data-undated="false"] + button[data-undated="true"] {border-top:1px dashed var(--line); margin-top:3px}
