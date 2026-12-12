@@ -9,6 +9,11 @@ import { api } from './api';
 import { Modal, confirmDialog } from './ui';
 import { chooseLenses, type CheckTask, type Preview, type Report, type Run } from '../core/lattice';
 
+// S1, S2… can be reassigned when a question changes.
+function materialKey(m: Preview['materials'][number]) {
+  return m.card ? 'card:' + m.card : m.entry ? 'entry:' + m.entry : JSON.stringify([m.layer, m.text]);
+}
+
 export function LatticeDialog({
   projectId,
   preserveLayout: initiallyManual,
@@ -35,6 +40,9 @@ export function LatticeDialog({
   const [preserveLayout, setPreserveLayout] = useState(!!initiallyManual);
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<string[]>([]);
+  const excluded = useRef(new Set<string>());
+  const updateButton = useRef<HTMLButtonElement>(null);
+  const grantBox = useRef<HTMLInputElement>(null);
   const [indexed, setIndexed] = useState(false);
   const [choices, setChoices] = useState(new Map<string, boolean>());
   const [question, setQuestion] = useState('');
@@ -67,10 +75,10 @@ export function LatticeDialog({
   const refresh = async (q: string) => {
     const next = await api.latticePreview(projectId, { ids, question: q });
     setPreview(next);
-    setQuery(q);
+    setQuery(q.trim());
     setGrant(false);
     setChoices((prior) => new Map([...prior].filter(([, enabled]) => !enabled)));
-    setSelected(next.materials.filter((m) => next.local || !m.sensitive).map((m) => m.id));
+    setSelected(next.materials.filter((m) => (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
     setReport(undefined);
   };
   useEffect(() => {
@@ -124,15 +132,18 @@ export function LatticeDialog({
       ))}
     </details>
   );
-  const changed = query !== question;
-  const eligible =
-    p?.ready &&
-    !busy &&
-    !changed &&
-    size <= p.budget &&
-    (p.local || p.authorized || grant) &&
-    sources.some((s) => s.layer === '选中') &&
-    (!query || sources.some((s) => s.layer === '问题'));
+  const changed = query !== question.trim();
+  const needed = !sources.some(s => s.layer === '选中') ? '选中' :
+    query && !sources.some(s => s.layer === '问题') ? '问题' : undefined;
+  const missing = p?.materials.find(m => m.layer === needed);
+  const blocker = !p ? undefined :
+    !p.ready ? { label: '请在设置中配置 AI' } :
+    changed ? { label: '问题已修改，前往更新', go: () => updateButton.current?.focus() } :
+    needed ? { label: needed === '选中' ? '至少勾选一张所选卡片' : '请勾选问题片段',
+      go: missing ? () => jump(missing.id) : undefined } :
+    size > p.budget ? { label: '超出 ' + (size - p.budget) + ' 字，请减少资料或模型' } :
+    !p.local && !p.authorized && !grant ? { label: '前往确认发送授权', go: () => grantBox.current?.focus() } : undefined;
+  const eligible = !!p && !busy && !blocker;
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const run = (extract = false, renew?: string) =>
     handle(async () => {
@@ -193,13 +204,16 @@ export function LatticeDialog({
           </button>
         ) : (
           <>
+            {!report && !busy && blocker && <div role="status" className="lg-next">
+              {blocker.go ? <button className="lg-link" onClick={blocker.go}>{blocker.label} →</button> : blocker.label}
+            </div>}
             <button className="btn" onClick={onClose}>
               {busy ? '关闭窗口' : '取消'}
             </button>
             {report ? (
               <>
                 <button className="btn" disabled={busy} onClick={() => void handle(() => refresh(question))}>
-                  返回取材
+                  返回选择资料
                 </button>
                 <button className="btn btn-primary" disabled={busy} data-testid="lattice-apply" onClick={apply}>
                   {preserveLayout ? '生成分析卡并保留原布局' : '确认生成分析卡并自动布局'}
@@ -526,23 +540,24 @@ export function LatticeDialog({
               </div>
             )}
             {!p.ready && <div className="lg-warning">可在本地预览资料。请在设置中启用 AI 并配置模型后重新打开。</div>}
+            <label className="lg-prompt" htmlFor="lg-question">想分析什么？<small>可选，留空时综合分析所选资料</small></label>
             <div className="lg-question">
               <input
-                aria-label="分析问题"
+                id="lg-question" aria-label="分析问题"
                 maxLength={400}
-                placeholder="想核实什么？留空则综合所选资料"
+                placeholder="例如，哪些因素可能影响交付日期？"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handle(() => refresh(question));
                 }}
               />
-              <button className="btn" onClick={() => void handle(() => refresh(question))}>
-                更新取材
+              <button ref={updateButton} className={changed ? 'btn btn-primary' : 'btn'} onClick={() => void handle(() => refresh(question))}>
+                更新资料
               </button>
             </div>
             <div className="lg-summary">
-              <b>本轮视角</b>　
+              <b>分析视角</b>　
               {[...models, ...p.models.filter((m) => custom.includes(m.id))].map((m) => m.name).join('  ·  ')}
               <div>
                 已选 {sources.length} / {p.materials.length} 段　{size} / {p.budget} 字　
@@ -552,7 +567,7 @@ export function LatticeDialog({
             <label>
               <input type="checkbox" data-testid="indexed-citations" disabled={!passages}
                 checked={indexed && !!passages} onChange={(e) => setIndexed(e.target.checked)} />
-              编号引用（试用） · {passages ? '由模型选择原句编号，本地还原引文，共 ' + passages.length + ' 句' :
+              按原句编号引用（试用） · {passages ? '本机还原引文，共 ' + passages.length + ' 句' :
                 '当前片段不适合分句，将使用逐字引用'}
             </label>
             {matches.length > 0 && (
@@ -580,7 +595,7 @@ export function LatticeDialog({
               <div className="lg-warning">
                 {p.authorized ? (
                   <>
-                    已授权本项目的普通片段。
+                    已授权向 {p.host} 发送本项目的普通片段。
                     <button
                       className="btn btn-sm"
                       onClick={() =>
@@ -595,16 +610,15 @@ export function LatticeDialog({
                   </>
                 ) : (
                   <label>
-                    <input type="checkbox" checked={grant} onChange={(e) => setGrant(e.target.checked)} />{' '}
-                    允许本项目向上述服务发送普通片段，成功分析后记住授权。
+                    <input type="checkbox" ref={grantBox} checked={grant} onChange={(e) => setGrant(e.target.checked)} />{' '}
+                    允许向 {p.host} 发送本项目的普通片段。分析成功后记住授权。
                   </label>
                 )}
-                <div>请检查脱敏后的实际内容。敏感信息可能漏检，单独勾选仅授权本次发送。</div>
+                <div>请核对下方内容，自动脱敏可能遗漏。敏感片段需逐条勾选，仅本次发送。</div>
               </div>
             )}
             {timeline}
-            {changed && <p role="status">请先更新取材，核对问题和补充资料。</p>}
-            {size > p.budget && <p className="lg-warning">超过预算，请减少勾选的片段。</p>}
+            <h4>{p.local ? '本机分析资料' : '待发送资料'} · 已选 {sources.length} 段</h4>
             {p.materials.map((s) => (
               <article key={s.id} ref={(el) => {
                 if (el) sourceEls.current.set(s.id, el);
@@ -613,17 +627,22 @@ export function LatticeDialog({
                 <label>
                   <input
                     type="checkbox"
+                    aria-describedby={'lg-material-' + s.id}
                     checked={selected.includes(s.id)}
-                    onChange={() => setSelected(toggle(selected, s.id))}
+                    onChange={e => {
+                      if (e.target.checked) excluded.current.delete(materialKey(s));
+                      else excluded.current.add(materialKey(s));
+                      setSelected(toggle(selected, s.id));
+                    }}
                   />
                   <b>
                     {s.id} · {s.layer}
                   </b>
                   {s.entry ? ' #' + s.entry : ''}
-                  {s.sensitive && !p.local && <strong>　单独确认</strong>}
+                  {s.sensitive && !p.local && <strong>　敏感片段 · 仅本次发送</strong>}
                   {s.truncated ? '　已截取片段' : ''}
-                  <div className="lg-source">{s.text}</div>
                 </label>
+                <div id={'lg-material-' + s.id} className="lg-source">{s.text}</div>
               </article>
             ))}
           </fieldset>

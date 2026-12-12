@@ -1242,3 +1242,9 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .check-editor textarea[rows="2"] {min-height: 64px}
 .check-editor > details {margin-top: 10px}
 .check-editor > details > summary {cursor: pointer; color: var(--primary); font-weight: 600; padding-block: 4px}
+.lattice .lg-next {margin-right:auto; align-self:center; font-size:13px; color:var(--warn)}
+.lattice .lg-next button {padding:6px 8px}
+.lattice .lg-prompt {margin-top:18px; font-size:16px; font-weight:600}
+.lg-prompt small {display:inline-block; margin-left:10px; color:var(--muted); font-weight:400}
+.lattice .lg-source {line-height:1.75; overflow-wrap:anywhere; user-select:text}
+.lattice fieldset article:focus-within {border-color:var(--primary)}

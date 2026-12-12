@@ -388,7 +388,7 @@ try {
   assert.equal(cases.length, 3);
   assert(!JSON.stringify(cases[2]).includes('按签收记录检查交期'));
   // Updating sources preserves the opt-out until a new analysis session.
-  await ui.getByRole('button', { name: '更新取材' }).click();
+  await ui.getByRole('button', { name: '更新资料' }).click();
   await ui.getByTestId('lattice-run').waitFor();
   assert(!(await option.isChecked()));
   await ui.keyboard.press('Escape');
