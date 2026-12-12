@@ -1,3 +1,4 @@
+import {usableMaterial} from './material-scope';
 import type { Material, Finding, Report } from './lattice';
 
 export interface Citation {
@@ -49,8 +50,8 @@ export function verifyCitations(ref: unknown, quote: unknown, sources: Material[
     const q = parts[i].trim().replace(/^\[(.+)\]$/, '$1');
     const key = citationKey(q);
     if (
-      !source ||
-      (source.fileScope === 'focused' && !source.text.split('【中间省略】').some(part => citationKey(part).includes(key))) ||
+      !source || !usableMaterial(source) ||
+      (source.text.includes('【中间省略】') && !source.text.split('【中间省略】').some(part => citationKey(part).includes(key))) ||
       key.replace(/\s/g, '').length < 4 ||
       q.length > 300 ||
       !citationContexts(source.text, q).some((m) => !m.warning) ||

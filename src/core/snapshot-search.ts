@@ -1,14 +1,13 @@
-import {coverageLabel,usableMaterial,type Material} from './lattice';
+import type {Material} from './lattice';
+import {materialScope} from './material-scope';
 
 export function snapshotScope(source:Material){
   const raw=source.text;
   const separator='\n正文摘要：';
   const at=source.fileVersion?raw.indexOf(separator):-1;
   const start=at<0?0:at+separator.length;
-  const partial=!!(source.truncated || source.position?.incomplete || raw.includes('【中间省略】') ||
-    (source.fileScope && source.fileScope!=='indexed'));
-  const label=coverageLabel(source) || (source.fileVersion?'文件快照':'资料快照');
-  return {start,partial,label,available:source.layer!=='问题' && usableMaterial(source)};
+  const scope=materialScope(source);
+  return {...scope,start,label:scope.label || (source.fileVersion?'文件快照':'资料快照')};
 }
 
 // Literal terms must occur in the same saved sentence, never across an omitted passage.

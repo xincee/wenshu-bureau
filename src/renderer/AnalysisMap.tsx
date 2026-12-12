@@ -1,6 +1,7 @@
+import {materialScope} from '../core/material-scope';
 import { metricOverview, metricExcerpt, metricHints, type MetricLocation, type MetricPoint } from '../core/analysis-metrics';
 import React, { useState } from 'react';
-import { coverageLabel, type Report } from '../core/lattice';
+import { type Report } from '../core/lattice';
 import { citationKey } from '../core/lattice-evidence';
 
 type Jump = (ref:string, trigger:HTMLButtonElement, location?:MetricLocation)=>void;
@@ -71,8 +72,8 @@ function MetricChart({group,points,report,jump,stale}:{
             {excerpt.pendingTerms.length > 0 && <div className="am-terms warn-text">
               归属待核对 · {excerpt.pendingTerms.join('、')}
             </div>}
-            <small>{excerpt.source.fileScope ? coverageLabel(excerpt.source) : excerpt.source.layer === '选中' ? '起始卡片' : excerpt.source.layer}
-              {excerpt.partial && ' · 仅核对所示片段'}</small>
+            <small>{materialScope(excerpt.source).label || (excerpt.source.layer === '选中' ? '起始卡片' : excerpt.source.layer)}
+              {excerpt.partial && !materialScope(excerpt.source).partial && ' · 仅核对所示片段'}</small>
             <button type="button" className="lg-link" onClick={e=>jump(chosen[i].ref,e.currentTarget,chosen[i].location)}>
               定位第 {points.indexOf(chosen[i])+1} 项原文
             </button>

@@ -251,3 +251,16 @@ it('自动对照与手工搜索同样排除文件名命中，正文第一句可�
   expect(comparePin(old,pin,{...old,text:old.text.replace('预算审批完成','计划调整')})).toEqual([]);
   expect(comparePin(old,pin,old).map(h=>h.start)).toEqual([pin.start]);
 });
+
+import {materialScope,scopeWarnings} from '../src/core/material-scope';
+import {verifyCitations} from '../src/core/lattice-evidence';
+it('两种报告共用范围统计，缺页和截断同一来源只计算一次，问题和模型不计入资料',()=>{
+  const partial:Material={...a,fileScope:'indexed',truncated:true,position:{spans:[],incomplete:true}};
+  const missing:Material={...b,fileScope:'unavailable',truncated:true};
+  expect(scopeWarnings([partial,missing,{...a,layer:'问题',truncated:true},{...b,layer:'自定义模型',truncated:true}]))
+    .toEqual({partial:[partial],missing:[missing]});
+  expect(materialScope(partial).label).toContain('索引可能缺页或截断');
+  expect(materialScope({...a,text:'开头【中间省略】续文'}).partial).toBe(true);
+  expect(verifyCitations('S2','采购预算120万元',[missing]).citations).toEqual([]);
+  expect(auditFinding(finding('a','S2','采购预算120万元'),[missing],'采购预算120万元')).toEqual(['来源无可用正文','数值未核实 · 120万元']);
+});

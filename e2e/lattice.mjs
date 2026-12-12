@@ -176,7 +176,7 @@ try {
           assert(!JSON.stringify(args).includes('客户书面确认'));
           const rows=scheduleFixture.map((m,i)=>({model:'item-'+i,judgment:m.text.split('，')[1],
             evidence:'原文匹配',counter:'',check:'',citations:[{ref:m.id,quote:m.text.split('，')[1].split('。')[0]}]}));
-          return {report:{mode:args[1].mode,rows,sources:scheduleFixture,key:'dates',sourceHash:core.computeSourceHash(core.getBoard(db,id),['n0','n1']),
+          return {report:{mode:args[1].mode,rows,sources:scheduleFixture.map((m,i)=>i?m:{...m,position:{spans:[],incomplete:true}}),key:'dates',sourceHash:core.computeSourceHash(core.getBoard(db,id),['n0','n1']),
             summary:'交付计划待核对',disagreement:'',question:'',
             models:rows.map(r=>({id:r.model,name:'事实',version:1,method:'',limit:''}))}};
         }
@@ -625,6 +625,13 @@ try {
   const verdict = page.getByTestId('analysis-coverage');
   await verdict.getByText('待复核', { exact: true }).waitFor();
   assert.match(await verdict.innerText(), /撤回对象待核对/);
+  const scope130=verdict.getByTestId('report-scope');
+  assert.match(await scope130.innerText(),/仅覆盖部分资料 · 1 份/);
+  const source130=scope130.getByRole('button',{name:/核对资料范围 S1/});
+  await source130.click();
+  assert.match(await page.locator('.lg-report > details[open] summary:focus').innerText(),/双段对照/);
+  await page.getByRole('button',{name:'返回引用处'}).click();
+  assert(await source130.evaluate(el=>el===document.activeElement));
   for (const [i, quote] of ['正式修订报价90元', '撤回通知取消该报价'].entries()) {
     const trace = verdict.getByRole('button', { name: i ? '查看撤回记录' : '查看报价记录' });
     await trace.click();
@@ -738,6 +745,10 @@ try {
     await page.getByRole('button',{name:ordinaryMode?/普通分析/:/思维格栅交叉分析/}).click();
     await page.getByRole('button',{name:ordinaryMode?'开始普通分析':'开始交叉分析'}).click({timeout:4000});
     await page.getByTestId('lattice-report').waitFor({timeout:4000});
+    const scopeBoth=page.getByTestId('report-scope');
+    assert.match(await scopeBoth.innerText(),/仅覆盖部分资料 · 1 份/);
+    assert.equal(await scopeBoth.getByRole('button',{name:/S1.*索引可能缺页或截断/}).count(),1);
+    assert(await scopeBoth.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await priority.waitFor({timeout:4000});
     await decision.getByText('客户书面确认').waitFor({timeout:4000});
     assert.match(await decision.innerText(),ordinaryMode?/暂用 S2/:/文件已更新，请重新复核。上次选择 S2/);

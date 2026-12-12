@@ -45,26 +45,8 @@ export const lenses: Lens[] = [
 ].map(([id, name, method, limit]) => ({ id, name, method, limit, version: 1 }));
 
 export type Layer = '选中' | '关联' | '知识库' | '问题' | '自定义模型';
-export const fileCoverage = {
-  missing: '文件不在索引中，请重新添加',
-  unavailable: '未取得正文，请检查文件并更新资料',
-  metadata: '备注或标签过长，请缩短后更新资料',
-  focused: '正文开头和问题相关片段，未覆盖全文',
-  unmatched: '后文未匹配到问题关键词，仅分析开头',
-  excerpt: '仅正文开头，末尾未纳入',
-  indexed: '已提取的正文',
-};
-export function usableMaterial(m: Material) {
-  return !m.fileScope || m.fileScope === 'focused' || m.fileScope === 'unmatched' || m.fileScope === 'excerpt' || m.fileScope === 'indexed';
-}
-export function coverageLabel(m: Material) {
-  if (!m.fileScope) return '';
-  if (m.compareAt && m.focusAt) {
-    const positions = [m.focusAt, m.compareAt].sort((a, b) => a - b);
-    return '双段对照 · 处理后正文第 ' + positions.join('、') + ' 位起，未覆盖全文';
-  }
-  return fileCoverage[m.fileScope] + (m.focusAt ? ' · 相关片段从处理后正文第 ' + m.focusAt + ' 位起' : '');
-}
+import {fileCoverage} from './material-scope';
+export {fileCoverage,usableMaterial,coverageLabel} from './material-scope';
 export interface Material {
   position?:SourcePosition;
   fileVersion?: {id:number; revision:number};
