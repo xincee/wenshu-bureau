@@ -435,7 +435,10 @@ export function readSnapshot(raw: string): Report | null {
     if (raw.length > 400000) return null;
     const { schema, report: r } = JSON.parse(raw);
     const text = (s: unknown) => typeof s === 'string';
-    if (Array.isArray(r?.sources) && r.sources.some((s:Material)=>s.position!==undefined && !validPosition(s.position,s.text.length))) return null;
+    // Position hints are optional. A damaged hint must not hide the historical evidence.
+    if (Array.isArray(r?.sources)) for (const s of r.sources) {
+      if (s?.position!==undefined && typeof s.text==='string' && !validPosition(s.position,s.text.length)) delete s.position;
+    }
     if (r?.chunkNotice!==undefined && (typeof r.chunkNotice!=='string' || r.chunkNotice.length>160)) return null;
     const warnings = r?.consistencyWarnings;
     if (Array.isArray(r?.sources) && r.sources.some((s:Material)=>s.fileVersion!==undefined &&

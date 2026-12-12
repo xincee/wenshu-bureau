@@ -344,3 +344,12 @@ it('页码跟随索引版本，重复引文可区分，分享过滤重建前的�
   expect(after.parts).toHaveLength(0);
   expect(after.hash).not.toBe(before.hash);
 });
+
+it('旧快照含越界位置时移除提示，保留可复核原文',async()=>{
+  const {readSnapshot}=await import('../src/core/lattice');
+  const report={key:'old',sourceHash:'old',summary:'摘要',question:'问题',disagreement:'',models:[],rows:[],
+    sources:[{id:'S1',layer:'选中',text:'旧正文',position:{spans:[{start:0,end:120,line:1}]}}]};
+  const saved=readSnapshot(JSON.stringify({schema:1,report}));
+  expect(saved?.sources[0].text).toBe('旧正文');
+  expect(saved?.sources[0].position).toBeUndefined();
+});
