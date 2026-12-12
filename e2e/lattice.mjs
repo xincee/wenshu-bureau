@@ -1336,6 +1336,25 @@ try {
   await impact.getByLabel('预算与费用').check();
   await page.keyboard.press('Escape');
   assert.equal(calls,impactCalls);
+  // Change only two independent metrics in the same sensitive note.
+  core.saveBoard(db,id,{items:beforeUpdate.items.map(it=>it.id==='n0' ?
+    {...it,text:it.text.replace('甲预算15万元','甲预算16.25万元').replace('甲库存80件','甲库存72件')} : it),edges:beforeUpdate.edges});
+  await page.reload();
+  await page.getByTestId('lattice-history').click();
+  const changes = impact.getByTestId('metric-change');
+  assert.equal(await changes.count(),0);
+  assert.doesNotMatch(await impact.innerText(),/16.25万元|72件/);
+  await impact.getByRole('button',{name:/允许本次在本机比对 S1/}).press('Enter');
+  assert.deepEqual(await changes.allTextContents(),['原值 80件现值 72件变化 −8件','原值 15万元现值 16.25万元变化 +1.25万元']);
+  await page.setViewportSize({width:420,height:840});
+  assert(await impact.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  if (process.env.PAIR_CAPTURE) await impact.screenshot({path:process.env.PAIR_CAPTURE+'-changes.png'});
+  await page.keyboard.press('Escape');
+  await page.getByTestId('lattice-history').click();
+  assert.equal(await changes.count(),0);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width:1320,height:860});
+  assert.equal(calls,impactCalls);
   // Exercise the actual grid parser, snapshot and scoped links together.
   core.saveBoard(db,id,{items:[{...items[0],text:'原计划周五开售。开售前必须检测。'},
     {...items[1],text:'检测报告尚未交付。销售部称已获豁免。'}],edges:[]});

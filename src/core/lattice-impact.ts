@@ -1,3 +1,4 @@
+import { noteMetricChange } from './analysis-metrics';
 import { computeSourceHash, type Board } from './projects';
 import { verifyCitations } from './lattice-evidence';
 import { protect, type Report } from './lattice';
@@ -36,6 +37,7 @@ export function sourceImpacts(report:Report, board:Pick<Board,'items'|'files'|'k
       version: computeSourceHash(board,[note.id]),
       sensitive: source.sensitive || protect(note.text,true).sensitive,
       check: (quote:string)=>noteQuoteStatus(source.text,note.text,quote),
+      change: (quote:string)=>noteMetricChange(source,note.text,quote),
     };
     const rows = report.rows.flatMap((row,index)=>{
       const matches = (c: {ref:string;quote:string})=>c.ref===ref && verifyCitations(ref,c.quote,[source]).citations.length>0;

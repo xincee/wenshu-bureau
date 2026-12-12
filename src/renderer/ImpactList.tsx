@@ -69,10 +69,13 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
       <p>{row.active.length>0 && <strong>{row.active.join(' · ')} · </strong>}{row.judgment}</p>
       {row.evidence.map(({quote,direction},j)=>{
         const status = comparison && !needsConsent ? comparison.check(quote) : result?.[i]?.[j];
+        const change = status==='当前未找到原句' && !needsConsent ? comparison?.change(quote) : undefined;
         const same = quote===row.judgment;
         return <div className="lg-impact-proof" key={quote}>
           <span>{direction}{same && !status && ' · 与判断相同'}</span>{!same && quote}
-          {status && <div className="lg-quote-status" data-inline={same}>{status}</div>}
+          {change ? <div className="lg-metric-change" data-testid="metric-change">
+            <span>原值 {change.before}</span><b>现值 {change.after}</b><span>变化 {change.difference}</span>
+          </div> : status && <div className="lg-quote-status"  data-inline={same}>{status}</div>}
         </div>;
       })}
     </div>)}

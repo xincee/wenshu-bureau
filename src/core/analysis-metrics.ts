@@ -142,3 +142,52 @@ export function metricHints(excerpts: ReturnType<typeof metricExcerpt>[]) {
   const common = rows.length > 1 && rows.every(hint=>hint===rows[0]) ? rows[0] : '';
   return {rows,common};
 }
+
+// Fixed-point subtraction preserves decimal precision, including inputs such as 0.30 − 0.10.
+function metricDifference(before:string, after:string, unit:string) {
+  const digits = Math.max(...[before,after].map(v=>v.split('.')[1]?.length ?? 0));
+  const scaled = (v:string)=>{
+    const [integer,fraction=''] = v.split('.');
+    return BigInt(integer+fraction.padEnd(digits,'0'));
+  };
+  const delta = scaled(after)-scaled(before);
+  if (delta===0n) return;
+  const magnitude = (delta<0n ? -delta : delta).toString().padStart(digits+1,'0');
+  const number = digits ? (magnitude.slice(0,-digits)+'.'+magnitude.slice(-digits)).replace(/\.?0+$/,'') : magnitude;
+  return (delta<0n ? '−' : '+')+number+(/[%％]/.test(unit) ? '个百分点' : unit);
+}
+
+// Keep every non-metric character fixed across the two versions, including
+// headings and conditions on neighbouring lines. Only compare standalone facts.
+export function noteMetricChange(source:{text:string;truncated?:boolean}, current:string, quote:string) {
+  const header = source.text.match(/^\[(?:便签|文字)\]\n/);
+  if (!header || source.truncated || !quote || /\[(?:凭据|密钥|邮箱|号码)\]|…|【中间省略】/.test(source.text)) return;
+  const old = source.text.slice(header[0].length);
+  const now = current.replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+  const offset = old.indexOf(quote);
+  if (offset<0 || offset!==old.lastIndexOf(quote) || now.includes(quote)) return;
+  const hits = [...quote.matchAll(metric)];
+  if (hits.length!==1) return;
+  const start = offset+hits[0].index;
+  const oldMetrics = [...old.matchAll(metric)];
+  const index = oldMetrics.findIndex(m=>m.index===start && m[0]===hits[0][0]);
+  if (index<0) return;
+  const currentMetrics = [...now.matchAll(metric)];
+  if (currentMetrics.length!==oldMetrics.length) return;
+  const template = (s:string)=>s.replace(metric,(full,_,amount)=>full.replace(amount,'#'));
+  if (template(old)!==template(now)) return;
+  const prev = oldMetrics[index], next = currentMetrics[index];
+  const prefix = old.slice(0,start).split(/[。；;！？\n]/u).pop()!.trim();
+  if (!quote.slice(0,hits[0].index).trimEnd().endsWith(prefix) ||
+    !/^[\p{L}\d_ -]{1,60}$/u.test(prefix) || !/\p{L}/u.test(prefix) ||
+    /^(?:总|净|毛|原|旧|新|含税|未税|实际|预计|目标|计划|本月|上月|当前)$/.test(prefix) ||
+    /不|未报价|未达|并非|并无|无效|取消|否认|作废|撤回|约|估|拟|超过|至少|至多|低于|高于|区间|暂定|修订|调整|原报价/u.test(prefix+prev[1])) return;
+  if (!/^\s*(?:[。；;！？\n]|$)/u.test(old.slice(start+prev[0].length))) return;
+  const sameSubject = oldMetrics.filter(m=>m[1]===prev[1] &&
+    old.slice(0,m.index).split(/[。；;！？\n，,、]/u).pop()!.trim()===prefix);
+  if (sameSubject.length!==1 || prev[3]!==next[3] || prev[1]!==next[1] ||
+    prev[2].length>24 || next[2].length>24) return;
+  const difference = metricDifference(prev[2],next[2],prev[3]);
+  if (!difference) return;
+  return {before:prev[0].slice(prev[0].indexOf(prev[2])),after:next[0].slice(next[0].indexOf(next[2])),difference};
+}

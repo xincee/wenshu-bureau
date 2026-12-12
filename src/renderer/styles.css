@@ -1467,3 +1467,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-quote-status {color:var(--text-2)}
 .lg-impact .lg-link[aria-disabled=true] {background:none;color:var(--text-2);cursor:default}
 .lg-quote-status[data-inline=true] {display:inline}
+.lg-metric-change {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin-top:4px;font-variant-numeric:tabular-nums}
+.lg-metric-change > * {max-width:100%;overflow-wrap:anywhere}
+.lg-metric-change b {color:var(--primary);background:var(--primary-soft);border-radius:4px;padding:2px 6px}
