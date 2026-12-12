@@ -1,4 +1,4 @@
-import { CLUE_KINDS, clueFingerprint, type ClueBatch, type ClueDocType, type ClueFact, type ClueKind, type ClueMeasure, type ClueQuote } from './clue-types';
+import { boundedConfidence, CLUE_KINDS, clueFingerprint, type ClueBatch, type ClueDocType, type ClueFact, type ClueKind, type ClueMeasure, type ClueQuote } from './clue-types';
 import { CARD_H, type BoardEdge, type BoardItem } from './projects';
 import type { FileRow } from './store';
 
@@ -224,8 +224,10 @@ export function applyClueBatch(
       ((e.from === incoming.from && e.to === incoming.to) || (e.from === incoming.to && e.to === incoming.from)) &&
       (e.meta?.status !== 'rejected' || e.meta.relationType === meta.relationType));
     if (duplicate) continue;
-    const confirmed = autoConfirm && (meta.confidence ?? 0) >= .85 && meta.relationType !== '矛盾冲突';
-    edges.push({ ...incoming, id: newId(), meta: { ...meta, status: confirmed ? 'confirmed' : 'suggested', suggested: !confirmed } });
+    const rating=meta.confidence===undefined?undefined:boundedConfidence(meta.confidence,
+      sources.map(q=>active.get(q.itemId)!.meta!.clueExtract!));
+    const confirmed = autoConfirm && (rating ?? 0) >= .85 && meta.relationType !== '矛盾冲突';
+    edges.push({ ...incoming, id: newId(), meta: { ...meta, confidence:rating, status: confirmed ? 'confirmed' : 'suggested', suggested: !confirmed } });
   }
   const arranged = items.map((i) => positions.has(i.id) ? { ...i, ...positions.get(i.id) } : i);
   if (newNoteId) {

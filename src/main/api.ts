@@ -1,6 +1,7 @@
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
+import {projectTemplates} from '../core/document-templates';
 import {lineRules} from '../core/line-rules';
 import {ledgerSettings} from '../core/ledger-settings';
 import {projectReviewFocus} from '../core/review-focus';
@@ -2130,14 +2131,14 @@ export class Api {
     return this.store.query({ allVersions: true, content: false })
       .filter((f) => !current.has(f.id) && p.clueSettings.folders.some((folder) => isInside(folder, f.path))).map((f) => f.id);
   }
-  previewProjectShare(id: number) {
-    return projectShare(this.store, id);
+  previewProjectShare(id: number,acceptedOnly=false) {
+    return projectShare(this.store,id,acceptedOnly===true);
   }
 
   private shareDiagram?: Awaited<ReturnType<typeof renderDiagram>>;
 
   async previewShareDiagram(id: number, choice: ShareChoice) {
-    const preview = projectShare(this.store, id);
+    const preview = projectShare(this.store,id,choice.acceptedOnly===true);
     const draft = await renderDiagram(preview.hash, selectedParts(preview, choice));
     this.shareDiagram = draft;
     const token = draft.token;
@@ -2150,7 +2151,7 @@ export class Api {
   }
 
   async saveProjectShare(id: number, choice: ShareChoice) {
-    const preview = projectShare(this.store, id);
+    const preview = projectShare(this.store,id,choice.acceptedOnly===true);
     const selected = selectedParts(preview, choice);
     const draft = choice.diagramToken ? this.shareDiagram : undefined;
     if (choice.diagramToken && (!draft || draft.token !== choice.diagramToken || draft.hash !== preview.hash ||
@@ -2164,7 +2165,7 @@ export class Api {
       filters: [{ name: 'Word 文档', extensions: ['docx'] }],
     });
     if (result.canceled || !result.filePath) return null;
-    if (projectShare(this.store, id).hash !== preview.hash) throw Error('项目资料已变化，请重新预览');
+    if (projectShare(this.store,id,choice.acceptedOnly===true).hash !== preview.hash) throw Error('项目资料已变化，请重新预览');
     fs.writeFileSync(result.filePath, buf);
     return result.filePath;
   }
@@ -2324,6 +2325,9 @@ export class Api {
     return {group,source,indexed};
   }
 
+  projectTemplates(id:number,change?:import('../core/document-templates').TemplateChange) {
+    return projectTemplates(this.store,id,change);
+  }
   lineRules(id:number,write?:import('../core/line-rules').RuleUpdate) {
     return lineRules(this.store,id,write);
   }

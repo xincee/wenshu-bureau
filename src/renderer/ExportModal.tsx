@@ -11,6 +11,7 @@ export function ExportModal({ project, onClose, snapshot }: {
   useEffect(() => () => {
     if (diagram) void api.discardShareDiagram(diagram.token);
   }, [diagram]);
+  const [acceptedOnly,setAcceptedOnly]=useState(false);
   const [archive, setArchive] = useState(false);
   const [thumbs, setThumbs] = useState(true);
   const [snap, setSnap] = useState(true);
@@ -26,19 +27,19 @@ export function ExportModal({ project, onClose, snapshot }: {
     setPreview(undefined);
     setFinal(false);
     setError('');
-    api.previewProjectShare(project.id).then(data => {
+    api.previewProjectShare(project.id,acceptedOnly).then(data => {
       if (!live) return;
       setInclude(data.parts.filter(p => !p.sensitive).map(p => p.id));
       setPreview(data);
     }).catch(e => { if (live) setError(String(e)); });
     return () => { live = false; };
-  }, [project.id, archive, reload]);
+  }, [project.id, archive, reload,acceptedOnly]);
   const chosen = new Set(include);
   const allowed = (p: SharePreview['parts'][number]) => !p.endpoints || p.endpoints.every(id => chosen.has(id));
   const selected = preview?.parts.filter(p => chosen.has(p.id) && allowed(p)) ?? [];
   const go = async () => {
     const choice = {
-      hash: preview?.hash ?? '', include: selected.map(p => p.id),
+      acceptedOnly,hash: preview?.hash ?? '', include: selected.map(p => p.id),
       confirmed: selected.filter(p => p.sensitive).map(p => p.id),
     };
     setBusy(true);
@@ -94,6 +95,12 @@ export function ExportModal({ project, onClose, snapshot }: {
       </> : <>
         <p className="notice">文件使用代号，移除文件清单中的路径、标签和字段，不含原图与附件。自动识别可能遗漏姓名或商业信息，请逐项核对。</p>
         {!final && <label className="form-row checkbox">
+          <input type="checkbox" checked={acceptedOnly} onChange={e=>{
+            setPreview(undefined);setInclude([]);setWithDiagram(false);setDiagram(undefined);
+            setAcceptedOnly(e.target.checked);
+          }}/>只导出已采纳判断（跳过来源已变化的分析卡，不含原报告、便签和连线）
+        </label>}
+        {!final && !acceptedOnly && <label className="form-row checkbox">
           <input type="checkbox" data-testid="share-diagram" checked={withDiagram} onChange={e => setWithDiagram(e.target.checked)} />
           附上关系图，仅使用已选的脱敏内容重新绘制
         </label>}

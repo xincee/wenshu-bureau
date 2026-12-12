@@ -1,3 +1,5 @@
+import {TemplatePicker,EvidencePanel} from './DocumentTools';
+import {FindingReviewPanel,type ReviewProps} from './FindingReviewPanel';
 import {BudgetLedger} from './BudgetLedger';
 import {conflictCoverage} from '../core/conflict-evidence';
 import {checkRisks,type RiskCheck} from '../core/risk-facts';
@@ -37,6 +39,7 @@ export function LatticeDialog({
   onApply,
   tasks,
   onCreateTasks,
+  findingReview,
 }: {
   projectId: number;
   fileForCard?: Parameters<typeof localFileLabels>[1];
@@ -48,6 +51,7 @@ export function LatticeDialog({
   onLocate: (id: string) => void;
   onApply: (r: Report, automatic: boolean, risks:RiskCheck[]) => void;
   tasks?: CheckTask[];
+  findingReview?:ReviewProps;
   onCreateTasks?: (ids: string[]) => void;
 }) {
   const createdCount = tasks?.filter((t) => t.status !== '待创建').length ?? 0;
@@ -113,8 +117,8 @@ export function LatticeDialog({
   };
   const fileChoices = (preview?.materials ?? []).flatMap(m =>
     m.card && m.focusAt ? [{ card: m.card, position: m.focusAt, compareAt: m.compareAt }] : []);
-  const refresh = async (q: string, choices?: FileChoice[]) => {
-    const next = await api.latticePreview(projectId, { ids, question: q, fileChoices: choices });
+  const refresh = async (q: string, choices?: FileChoice[], chunks=preview?.chunks) => {
+    const next = await api.latticePreview(projectId, { ids, question: q, fileChoices: choices, chunks });
     const updated = new Map<string,string>();
     for (const m of next.materials) {
       if (!m.card || !m.fileScope) continue;
@@ -235,7 +239,7 @@ export function LatticeDialog({
   const jumpQuote = (ref: string, quote: string, trigger: HTMLButtonElement) => {
     const source = report?.sources.find(s => s.id === ref);
     const start = source?.text.indexOf(quote) ?? -1;
-    const unique = source?.compareAt && start >= 0 && source.text.lastIndexOf(quote) === start;
+    const unique = source && start >= 0 && source.text.lastIndexOf(quote) === start;
     jump(ref, trigger, unique ? { start, text: quote } : undefined);
   };
   const conflicts=useMemo(()=>history?.stale ? [] : scheduleConflicts(report?.sources ?? sources),
@@ -296,7 +300,7 @@ export function LatticeDialog({
     needed === '选中' && !missing ? { label: '没有可用正文，请检查文件后更新资料', go: () => updateButton.current?.focus() } :
     needed ? { label: needed === '选中' ? '至少勾选一张所选卡片' : '请勾选问题片段',
       go: missing ? () => jump(missing.id) : undefined } :
-    size > p.budget ? { label: '超出 ' + (size - p.budget) + ' 字，请减少资料或模型' } :
+    !p.chunks && size > p.budget ? { label: '超出 ' + (size - p.budget) + ' 字，请减少资料或模型' } :
     !p.local && !p.authorized && !grant ? { label: '前往确认发送授权', go: () => grantBox.current?.focus() } : undefined;
   const eligible = !!p && !busy && !blocker;
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -310,6 +314,7 @@ export function LatticeDialog({
           '。不附加旧方法和历史引文。新草稿须审核后才会启用。'))) return;
       }
       const input: Run = {
+        chunks:p.chunks,
         mode: ordinary ? 'ordinary' : 'grid',
         ids,
         question: query,
@@ -399,7 +404,7 @@ export function LatticeDialog({
       if (!report || !p) return;
       const risks=await checkRisks(report,(kind,scope)=>kind==='budget' ?
         api.projectBudgetLimit(projectId,scope) : api.projectDeadlineLimit(projectId,scope));
-      const current = await api.latticePreview(projectId, { ids, question: query, fileChoices });
+      const current = await api.latticePreview(projectId, { ids, question: query, fileChoices, chunks:p.chunks });
       if (
         (retryInput.current && current.hash !== retryInput.current.input.hash) ||
         current.sourceHash !== p.sourceHash ||
@@ -572,6 +577,9 @@ export function LatticeDialog({
               </section>
             )}
           </div>
+          {history && findingReview && <FindingReviewPanel {...findingReview} report={report} stale={history.stale} jump={jumpQuote}/>}
+          {report.chunkNotice && <p className="lg-plan">{report.chunkNotice}</p>}
+          <EvidencePanel report={report} jump={jump}/>
           <AnalysisMap report={report} stale={history?.stale} jump={jump} jumpQuote={jumpQuote} />
           {history && !!tasks?.length && (
             <section className="lg-tasks" data-testid="check-list">
@@ -760,7 +768,7 @@ export function LatticeDialog({
               <button type="button" aria-pressed={ordinary} onClick={() => setOrdinary(true)}>
                 <b>普通分析</b><span>提取事实、数据、时间、风险和行动</span>
               </button>
-              <button type="button" aria-pressed={!ordinary} onClick={() => setOrdinary(false)}>
+              <button type="button" disabled={!!p.chunks} aria-pressed={!ordinary} onClick={() => setOrdinary(false)}>
                 <b>思维格栅交叉分析</b><span>用多个思维模型对照依据、分歧与反证</span>
               </button>
             </fieldset>
@@ -883,6 +891,13 @@ export function LatticeDialog({
               </div>
             )}
             {!p.ready && <div className="lg-warning">可在本地预览资料。请在设置中启用 AI 并配置模型后重新打开。</div>}
+            {ordinary && p.local && ids.length===1 && (p.chunks || p.materials.some(m=>m.layer==='选中' && m.fileScope && m.truncated)) &&
+              <section className="lg-plan">
+                <button type="button" disabled={busy} onClick={()=>void handle(()=>refresh(question,undefined,!p.chunks))}>
+                  {p.chunks?'退出分块阅读':'预览完整索引并分块阅读'}</button>
+                <p>仅本机，最多约十万字。开始后分批筛选原句再汇总。中断后用相同文件、问题及模型重试可续跑。生成分析卡会保存本次索引快照。</p>
+              </section>}
+            <TemplatePicker projectId={projectId} apply={setQuestion}/>
             <label className="lg-prompt" htmlFor="lg-question">想分析什么？<small>
               {p.materials.some(m => m.fileScope === 'excerpt' || m.fileScope === 'focused' || m.fileScope === 'unmatched')
                 ? '输入关键词后点「更新资料」，可查找长文件后文。留空只看开头。'
@@ -915,16 +930,16 @@ export function LatticeDialog({
               {!ordinary && <><b>分析视角</b>　
               {[...models, ...p.models.filter((m) => custom.includes(m.id))].map((m) => m.name).join('  ·  ')}</>}
               <div>
-                已选 {sources.length} / {p.materials.length} 段　{size} / {p.budget} 字　
+                已选 {sources.length} / {p.materials.length} 段　{size} 字 · {p.chunks?"每批":"上限"} {p.budget} 字　
                 {p.omitted > 0 ? '未纳入 ' + p.omitted + ' 张卡片（无效或超出关联上限）' : ''}
               </div>
             </div>
-            <label>
+            {p.chunks?<small>按原句编号引用 · 分块筛选后汇总</small>:<label>
               <input type="checkbox" data-testid="indexed-citations" disabled={!passages}
                 checked={indexed && !!passages} onChange={(e) => setIndexed(e.target.checked)} />
               按原句编号引用（试用） · {passages ? '本机还原引文，共 ' + passages.length + ' 句' :
                 '当前片段不适合分句，将使用逐字引用'}
-            </label>
+            </label>}
             {!ordinary && matches.length > 0 && (
               <section className="lg-matches" data-testid="lens-matches">
                 <h4>专业模型推荐</h4>

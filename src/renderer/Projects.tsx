@@ -1,3 +1,4 @@
+import {sha256Hex as reviewDigest} from '../core/projects';
 import { indexChanged, sourceImpacts } from '../core/lattice-impact';
 import type { FileTextInfo } from '../core/content';
 import { citedDates, type FindingQuote } from '../core/lattice-evidence';
@@ -2637,6 +2638,19 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           quoteTrigger.focus({preventScroll:true});
         }} />}
       {historyGrid&&<LatticeDialog projectId={projectId} ids={[]} history={{ ...historyGrid, impacts, stale: !!staleById.get(historyGrid.source), warnings: kbWarnings.get(historyGrid.source) }}
+        findingReview={{
+          entries:items.find(i=>i.id===historyGrid.source)?.meta?.findingReviews?.entries??[],
+          save:readOnly || archived || staleById.get(historyGrid.source)?undefined:(index,entry)=>{
+            const current=boardRef.current;
+            const card=current.items.find(i=>i.id===historyGrid.source);
+            const snapshot=card?.meta?.latticeSnapshot;
+            if (!card || !snapshot || readSnapshot(snapshot)?.key!==historyGrid.report.key) return;
+            const entries=(card.meta?.findingReviews?.entries??[]).filter(e=>e.index!==index);
+            if (entry) entries.push(entry);
+            const findingReviews=entries.length?{digest:reviewDigest(snapshot),entries}:undefined;
+            commit({...current,items:current.items.map(i=>i===card?{...i,meta:{...i.meta,findingReviews}}:i)});
+          }
+        }}
         tasks={checkTasks(board, historyGrid.source, historyGrid.report)}
         onCreateTasks={readOnly || archived ? undefined : (ids) => {
           const next = addCheckTasks(boardRef.current, historyGrid.source, ids, () => newId('ge'));

@@ -5,7 +5,7 @@ export type { ClueText } from './clue-reading';
 import { findQuote, queryTerms, squash, type TextIndex } from './kbsearch';
 import { RELATION_TYPES, type BoardEdge, type BoardItem } from './projects';
 import {
-  CLUE_DOC_TYPES, CLUE_KINDS, CLUE_ROLES, cleanClueExtract, clueFingerprint, confidence, member, object, strings, text,
+  boundedConfidence, CLUE_DOC_TYPES, CLUE_KINDS, CLUE_ROLES, cleanClueExtract, clueFingerprint, confidence, member, object, strings, text,
   type ClueExtract, type ClueFact, type ClueMeasure, type ClueQuote,
 } from './clue-types';
 import { CONNECT_CLUES, connectSchema, EXTRACT_CLUES, extractSchema } from './clue-prompts';
@@ -88,9 +88,10 @@ export async function analyzeClueFile(
       }
     }
   }
-  return cleanClueExtract({...combined, clues:parts.flatMap((p) => p.clues), analysis:parts.flatMap((p) => p.analysis),
+  const result=cleanClueExtract({...combined, clues:parts.flatMap((p) => p.clues), analysis:parts.flatMap((p) => p.analysis),
     measurements:parts.flatMap((p) => p.measurements), parties:[...new Set(parts.flatMap((p) => p.parties))],
     decision, coverage, entries, tableLimited: truncated})!;
+  return {...result,confidence:boundedConfidence(result.confidence,[result])};
 }
 
 async function analyzePass(itemId: string, file: FileRow, input: ClueText, chat: ClueChatFn,
@@ -273,7 +274,7 @@ export async function suggestClueConnections(
       id: '', from: reversed ? to.item.id : anchor.item.id, to: reversed ? anchor.item.id : to.item.id,
       label: [...(text(r.label, 40) || r.relationType)].slice(0, 10).join(''),
       arrow: polarity ? 'end' : 'none', color: '', kind: 'relation',
-      meta: { status: 'suggested', suggested: true, relationType: r.relationType, confidence: rating, polarity,
+      meta: { status: 'suggested', suggested: true, relationType: r.relationType, confidence: boundedConfidence(rating,[anchor.extract,to.extract]), polarity,
         quotes: reversed ? [q2, q1] : [q1, q2] },
     };
     if (eligibleClueEdge([...edges, ...found], edge)) found.push(edge);

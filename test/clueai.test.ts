@@ -127,3 +127,14 @@ describe('clue wall AI', () => {
     } finally { cache.close(); }
   });
 });
+
+import {boundedConfidence} from '../src/core/clue-types';
+it('证据不完整时限制自动确认，不抬高模型评分',async()=>{
+  const {extract}=await analyze(examples[0],0);
+  expect(extract.confidence).toBe(.7);
+  const complete={...extract,decision:[],tableLimited:false,coverage:{blocks:1,read:1,limited:false,unavailablePages:[],ranges:[]}};
+  expect(boundedConfidence(.94,[complete])).toBe(.94);
+  expect(boundedConfidence(.99,[complete,extract])).toBe(.7);
+  expect(boundedConfidence(.45,[extract])).toBe(.45);
+  expect(boundedConfidence(.95,[{...complete,coverage:{...complete.coverage,limited:true}}])).toBe(.7);
+});

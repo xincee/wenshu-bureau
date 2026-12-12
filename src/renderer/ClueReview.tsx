@@ -1,3 +1,4 @@
+import {needsClueReview} from '../core/clue-types';
 import React, { useState } from 'react';
 import { DECISION_DIMENSIONS, clueFingerprint, type ClueExtract, type ClueFact, type ClueJobState, type ClueQuote } from '../core/clue-types';
 import type { BoardEdge, BoardItem } from '../core/projects';
@@ -121,6 +122,7 @@ function Coverage({extract}: {extract: ClueExtract}) {
   return <details className="clue-coverage">
     <summary>{biText('阅读范围','Reading coverage')} · {c.read} / {c.blocks} {biText('段可提取正文','indexed sections')}
       {(c.limited || c.unavailablePages.length > 0) && ' · ' + biText('有内容待核对','Check remaining content')}</summary>
+    {needsClueReview(extract) && <p>{biText('阅读范围受限或决策依据缺失，新增关联需人工确认。','Incomplete coverage or missing decision evidence requires manual review of new links.')}</p>}
     <p>{biText('已送入模型的提取文字行号','Indexed lines sent to the model')} · {c.ranges.map((r) => r.start === r.end ? r.start : r.start+'–'+r.end).join('、')}</p>
     {c.read < c.blocks && <p>{biText('在「决策依据」填写问题可逐段阅读。使用云端模型时，在项目 AI 设置中开启全文精读。','Enter a decision question to read all sections. For cloud models, enable full-text reading in the project AI settings.')}</p>}
     {c.limited && <p>{biText('资料达到提取范围上限，仍需核对原文件。','Source extraction was limited. Check the original file.')}</p>}

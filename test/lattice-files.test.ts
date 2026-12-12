@@ -274,3 +274,38 @@ it('文件属性未变时按索引版本复核，不混入另一文件或把离�
   expect(sourceImpacts(report,board,[],{},{} )[0].reason).toBe('正文索引已变化');
   expect(sourceImpacts(report,board,[],info,{[fid]:'ok'})[0].fileReview?.revision).toBe(11);
 });
+
+it('本机分块中断后恢复，变更问题重新筛选，拒绝云端分块',async()=>{
+  const {store,content,root,rescan,file}=await demoLibrary();
+  fs.writeFileSync(path.join(root,'分块.txt'),'本期采购预算为150万元。'.repeat(350)+'最后一笔付款需要签收凭证。');
+  await rescan();
+  const id=createProject(store,'分块').id;
+  const {itemIds}=addFilesToProject(store,id,[file('分块.txt').id]);
+  const cfg={baseUrl:'http://127.0.0.1:11434/v1',model:'demo',enabled:true,budgetChars:2400};
+  const run=(question:string)=>{
+    const input={ids:itemIds,chunks:true,question};
+    const pre=previewLattice(store,content,id,input,cfg);
+    expect(pre.materials.at(-1)?.text).toContain('签收凭证');
+    return {...input,hash:pre.hash,mode:'ordinary' as const,include:pre.materials.map(m=>m.id),confirmed:[],grant:false};
+  };
+  const input=run('核实付款');
+  expect(()=>previewLattice(store,content,id,input,{...cfg,baseUrl:'https://example.invalid'})).toThrow(/本机/);
+  const seen:string[]=[];
+  const send:import('../src/core/kbai').ChatFn=async(messages)=>{
+    const data=JSON.parse(String(messages[1].content));
+    if(data.chunk) {
+      const ref=data.chunk.at(-1).id;
+      seen.push(ref);
+      if(seen.length===2) throw Error('模拟中断');
+      return JSON.stringify({ids:[ref]});
+    }
+    return JSON.stringify({summary:'核实签收情况',disagreement:'尚需核对',rows:[{category:'行动',judgment:'最后一笔付款需要签收凭证',ref:data.materials.at(-1).id,check:'核对签收凭证'}]});
+  };
+  await expect(runLattice(store,content,id,input,cfg,send)).rejects.toThrow('模拟中断');
+  const {report}=await runLattice(store,content,id,input,cfg,send);
+  expect(seen[2]).toBe(seen[1]);
+  expect(report?.rows[0].citations[0].quote).toContain('签收凭证');
+  const n=seen.length;
+  await runLattice(store,content,id,run('核实采购'),cfg,send);
+  expect(seen[n]).toBe(seen[0]);
+});

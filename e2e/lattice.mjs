@@ -20,7 +20,7 @@ try {
       ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
     });
   await bundle(
-    `export {lineRules} from './src/core/line-rules';export {ledgerSettings} from './src/core/ledger-settings';export {projectReviewFocus} from './src/core/review-focus';export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    `export {projectTemplates} from './src/core/document-templates';export {lineRules} from './src/core/line-rules';export {ledgerSettings} from './src/core/ledger-settings';export {projectReviewFocus} from './src/core/review-focus';export {scheduleDecision} from './src/core/schedule-decision';export {budgetLimit,deadlineLimit} from './src/core/budget-limit';export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
     'node',
     'service.cjs',
   );
@@ -118,6 +118,7 @@ try {
         const f = db.getFile(args[1]);
         return {state:'ok',info:core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)};
       }
+      case 'projectTemplates': return core.projectTemplates(db,...args);
       case 'lineRules': return core.lineRules(db,...args);
       case 'ledgerSettings': return core.ledgerSettings(db,...args);
       case 'projectReviewFocus': return core.projectReviewFocus(db,...args);
@@ -885,6 +886,16 @@ try {
   const run = page.getByTestId('lattice-run');
   await page.locator('.lg-source').first().waitFor();
   assert(await run.isDisabled());
+  const templates108=page.getByTestId('document-template');
+  await templates108.locator('summary').click();
+  await templates108.getByRole('button',{name:'报价',exact:true}).click();
+  await templates108.getByLabel('模板名称').fill('供应商复核');
+  await templates108.getByText('保存为项目模板').click();
+  await templates108.getByText('已保存到本地项目').waitFor({timeout:4000});
+  await templates108.getByText('填入分析问题').click();
+  assert.match(await page.getByLabel('分析问题').inputValue(),/供应商与批次/);
+  await page.getByLabel('分析问题').fill('');
+  await templates108.locator('summary').click();
   const matches = page.getByTestId('lens-matches');
   const option = matches.getByRole('checkbox');
   assert(!(await option.isChecked()));
@@ -921,6 +932,14 @@ try {
   await page.keyboard.press('Space');
   await run.click();
   await page.getByTestId('lattice-report').waitFor();
+  const audit108=page.getByTestId('evidence-audit');
+  await audit108.locator('summary').click();
+  const duplicate108=audit108.getByRole('button',{name:/依据 · S1 第/});
+  assert.equal(await duplicate108.count(),2);
+  await duplicate108.last().click();
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(),'上线前需检测报告');
+  await page.getByRole('button',{name:'返回引用处'}).click();
+  await audit108.locator('summary').click();
   const coverage = page.getByTestId('analysis-coverage');
   const coverageText = await coverage.innerText();
   assert.match(coverageText, /请求 3 个视角 · 有效返回 3 · 不同判断 3 · 有支持引文 2/);
@@ -994,7 +1013,7 @@ try {
   assert.equal(await page.locator('.lattice td b').filter({ hasText: '原文匹配' }).count(), 2);
   await page.getByText('正反引文并存，请核对时间和适用条件。').waitFor();
   await page.getByRole('button', { name: '查看反向来源 S2' }).click();
-  assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(),'报告延期四天');
   await backToCitation(page.getByRole('button', { name: '查看反向来源 S2' }));
   const context = page.locator('.lg-context').filter({ hasText: '上下文 · 2 处' });
   await context.locator('summary').click();
@@ -1003,7 +1022,7 @@ try {
   if (process.env.LATTICE_CAPTURE) await page.screenshot({ path: process.env.LATTICE_CAPTURE });
   await page.getByRole('button', { name: '查看来源 S2', exact: true }).click();
   assert((await page.locator('.lattice details[open]').filter({ hasText: '报告延期四天' }).count()) >= 1);
-  assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(),'报告延期四天');
   const retryButton = findings.locator('tbody tr').nth(2).getByRole('button',{name:'单独补充分析'});
   await retryButton.click();
   const compareRetry = page.locator('.lg-retry');
@@ -1120,6 +1139,23 @@ try {
   await page.getByTestId('lattice-report').waitFor();
   assert.equal(await page.getByRole('button', { name: '查看反向来源 S2' }).count(), 1);
   assert.equal(await page.getByTestId('lattice-apply').count(), 0);
+  const review104=page.getByTestId('finding-review');
+  await review104.locator('summary').click({timeout:4000});
+  const first104=review104.getByTestId('finding-entry').first();
+  await first104.getByText('修改判断').click();
+  await first104.locator('textarea').fill('人工核实后再决定');
+  await first104.getByText('确认修改').click();
+  assert.match(await first104.innerText(),/人工修订 · 人工核实后再决定/);
+  await review104.getByLabel('只看已采纳').check();
+  assert.equal(await review104.getByTestId('finding-entry').count(),1);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('lattice-history').click();
+  await review104.locator('summary').click();
+  assert.match(await first104.innerText(),/人工核实后再决定/);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('board-undo').click();
+  await page.getByTestId('lattice-history').click();
+  assert.match(await review104.locator('summary').innerText(),/已采纳 0/);
   assert.equal(await coverage.innerText(), coverageText);
   await checkLinks();
   assert(!core.getBoard(db, id).items.find((it) => it.meta?.latticeSnapshot).text.includes('报告可能影响排期'));

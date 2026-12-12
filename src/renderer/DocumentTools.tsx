@@ -1,0 +1,66 @@
+import {confirmDialog} from './ui';
+import React,{useMemo,useState} from 'react';
+import {anchors,auditFinding,candidatePairs} from '../core/finding-audit';
+import type {Report} from '../core/lattice';
+
+import {documentTemplates,type TemplateChange} from '../core/document-templates';
+import {api} from './api';
+export function TemplatePicker({projectId,apply}:{projectId:number;apply:(q:string)=>void}) {
+  const [custom,setCustom]=useState<typeof documentTemplates>([]);
+  const [name,setName]=useState('');
+  const [notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false);
+  React.useEffect(()=>{
+    let active=true;
+    api.projectTemplates(projectId).then(data=>{if(active)setCustom(data);})
+      .catch(()=>{if(active)setNotice('项目模板读取失败');});
+    return ()=>{active=false;};
+  },[projectId]);
+  async function save(change:TemplateChange){
+    setBusy(true);
+    try {
+      setCustom(await api.projectTemplates(projectId,change));
+      setName('');setNotice(change.roles?'已保存到本地项目':'已移除模板');
+    } catch(e){setNotice(String(e));} finally {setBusy(false);}
+  }
+  const [roles,setRoles]=useState(documentTemplates[0].roles.join('、'));
+  return <details className="lg-plan lg-document" data-testid="document-template"><summary>文档模板 · 按事项提取</summary>
+    <div className="lg-review-links">{documentTemplates.map(t=><button type="button" key={t.name}
+      onClick={()=>setRoles(t.roles.join('、'))}>{t.name}</button>)}</div>
+    {custom.map(t=><div className="lg-review-links" key={t.name}>
+      <button type="button" onClick={()=>setRoles(t.roles.join('、'))}>{t.name}</button>
+      <button type="button" disabled={busy} onClick={async()=>{if(await confirmDialog('移除项目模板','移除模板“'+t.name+'”？'))void save({name:t.name,roles:null});}}>移除</button>
+    </div>)}
+    <label>自定义事项<textarea style={{width:'100%',boxSizing:'border-box'}} maxLength={260}
+      value={roles} onChange={e=>setRoles(e.target.value)}/></label>
+    <button type="button" disabled={!roles.trim()} onClick={()=>apply('逐项检查'+roles.trim()+'。每项附原文依据，未找到的事项列入未决问题。')}>填入分析问题</button>
+    <small>替换问题草稿，更新资料后生效。</small>
+    <div className="lg-review-links"><input aria-label="模板名称" maxLength={32} value={name} placeholder="新模板名称" onChange={e=>setName(e.target.value)}/>
+      <button type="button" disabled={busy||!name.trim()||!roles.trim()} onClick={()=>save({name:name.trim(),roles:roles.split(/[、，,；;\n]/).map(r=>r.trim()).filter(Boolean)})}>保存为项目模板</button>
+    </div><span role="status">{notice}</span>
+  </details>;
+}
+export function EvidencePanel({report,jump}:{report:Report;jump:(ref:string,trigger:HTMLButtonElement,loc:{text:string;start:number})=>void}) {
+  const pairs=useMemo(()=>candidatePairs(report.sources),[report]);
+  const checks=useMemo(()=>report.rows.map(r=>auditFinding(r,report.sources)),[report]);
+  const link=(ref:string,text:string,start:number,label:string)=><button className="lg-link" type="button" key={ref+':'+start}
+    onClick={e=>jump(ref,e.currentTarget,{text,start})}>{label} · {ref} 第 {Array.from(report.sources.find(s=>s.id===ref)?.text.slice(0,start)??'').length+1} 字</button>;
+  return <details className="lg-plan lg-document" data-testid="evidence-audit">
+    <summary>证据检查 · {checks.filter(c=>c.length).length} 条需留意 · {pairs.length} 对候选片段</summary>
+    <p>位置以本次资料快照为准，每条引文最多显示 20 处。数值按原文和单位比对，未自动换算。引文匹配不代表判断成立。</p>
+    {report.rows.map((r,i)=><section className="lg-plan" key={i}>
+      <b>{i+1} · {r.judgment}</b>
+      <p>{checks[i].join('；')||'已找到支持引文，仍需判断是否适用'}</p>
+      {[...r.citations,...(r.counterCitations??[])].map((c,j)=>{
+        const s=report.sources.find(m=>m.id===c.ref);
+        const starts=s?anchors(s.text,c.quote):[];
+        return <div key={j}>{starts.map(start=>link(c.ref,c.quote,start,j<r.citations.length?'依据':'反证'))}
+          {!starts.length && <small>{c.ref} · 无精确位置</small>}</div>;
+      })}
+    </section>)}
+    {!!pairs.length && <p>按主题与单位筛选，最多列出 8 对。候选不代表冲突。</p>}
+    {pairs.map(({a,b,topic},i)=><section key={i} className="lg-plan">
+      <b>{topic}</b>{[a,b].map(m=><div key={m.ref}>{link(m.ref,m.text,m.start,'定位')} {m.text}</div>)}
+    </section>)}
+  </details>;
+}

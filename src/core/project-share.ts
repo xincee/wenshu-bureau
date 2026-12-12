@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Document, HeadingLevel, ImageRun, Packer, Paragraph, TextRun } from 'docx';
-import { protect } from './lattice';
-import { getBoard, getProject, getNote, noteFiles } from './projects';
+import { protect,readSnapshot } from './lattice';
+import { isDerivedCardStale,getBoard, getProject, getNote, noteFiles } from './projects';
 import type { Store } from './store';
 
 export interface SharePart {
@@ -19,6 +19,7 @@ export interface SharePreview {
   parts: SharePart[];
 }
 export interface ShareChoice {
+  acceptedOnly?:boolean;
   hash: string;
   include: number[];
   confirmed: number[];
@@ -38,13 +39,14 @@ export function selectedParts(preview: SharePreview, choice: ShareChoice) {
 
 // Construct a separate text-only input for both the document and its diagram. Do not pass source objects, paths,
 // original metadata, image buffers or note links to the Word serializer.
-export function projectShare(store: Store, id: number): SharePreview {
+export function projectShare(store: Store, id: number,acceptedOnly=false): SharePreview {
   const project = getProject(store, id);
   if (!project) throw Error('项目不存在');
-  const { items, edges, files } = getBoard(store, id);
+  const board=getBoard(store,id);
+  const {items,edges,files}=board;
   const note = getNote(store, id).body;
   const references = noteFiles(store, id);
-  const hash = createHash('sha256').update(JSON.stringify([project, items, edges, files, note, references])).digest('hex');
+  const hash = createHash('sha256').update(JSON.stringify([project,items,edges,files,note,references,acceptedOnly])).digest('hex');
   const parts: SharePart[] = [];
   const aliases = new Map<string, string>();
   const identities = new Map<string, string>();
@@ -82,6 +84,21 @@ export function projectShare(store: Store, id: number): SharePreview {
     parts.push(part);
     return part.id;
   };
+  if (acceptedOnly) {
+    for (const item of items) {
+      const review=item.meta?.findingReviews;
+      if (!review || isDerivedCardStale(board,item)) continue;
+      const report=readSnapshot(item.meta?.latticeSnapshot??'');
+      if (!report) continue;
+      for (const entry of [...review.entries].sort((a,b)=>a.index-b.index)) {
+        const row=report.rows[entry.index];
+        if (!row || entry.action==='驳回') continue;
+        const value=entry.action==='修改'?entry.text:row.judgment;
+        if(value.trim()) add('已采纳判断 '+(parts.length+1)+(entry.action==='修改'?' · 人工修订':''),value);
+      }
+    }
+    return {title:'已采纳判断',hash,parts};
+  }
   if (project.description?.trim()) add('项目说明', project.description);
   if (note.trim()) add('项目笔记', note);
   const ids = new Map<string, number>();

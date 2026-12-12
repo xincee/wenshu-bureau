@@ -379,7 +379,7 @@ export const api = {
   noteFiles: (id: number) => call<FileRow[]>('noteFiles', id),
   searchProjects: (q: string) => call<ProjectHit[]>('searchProjects', q),
   fileIdsByPaths: (paths: string[], clueProjectId?: number) => call<{ ids: number[]; missing: string[] }>('fileIdsByPaths', paths, clueProjectId),
-  previewProjectShare: (id: number) => call<SharePreview>('previewProjectShare', id),
+  previewProjectShare: (id: number,acceptedOnly=false) => call<SharePreview>('previewProjectShare', id,acceptedOnly),
   previewShareDiagram: (id: number, choice: ShareChoice) => call<{ token: string; pages: string[] }>('previewShareDiagram', id, choice),
   discardShareDiagram: (token: string) => call<void>('discardShareDiagram', token),
   saveProjectShare: (id: number, choice: ShareChoice) => call<string | null>('saveProjectShare', id, choice),
@@ -401,6 +401,8 @@ export const api = {
     call<{message:string;action?:'refresh'|'update'|'retry'}>('latticeFileRecovery',id,key,ref,revision,action),
   latticeFileDates:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/date-change').DateChange|null)[][]|null>('latticeFileDates',id,key,ref,revision),
   latticeFileValues:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/analysis-metrics').MetricChange|null)[][]|null>('latticeFileValues',id,key,ref,revision),
+  projectTemplates:(id:number,change?:import('../core/document-templates').TemplateChange)=>
+    call<ReturnType<typeof import('../core/document-templates').projectTemplates>>('projectTemplates',id,change),
   lineRules:(id:number,write?:import('../core/line-rules').RuleUpdate)=>
     call<ReturnType<typeof import('../core/line-rules').lineRules>>('lineRules',id,write),
   ledgerSettings:(id:number,write?:import('../core/ledger-settings').LedgerSettings)=>

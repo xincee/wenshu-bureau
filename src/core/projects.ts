@@ -48,9 +48,11 @@ export interface CheckRecord {
   recordedAt: number;
 }
 
+export type FindingReview={index:number;action:'采纳'|'修改'|'驳回';text:string};
 export interface BoardItemMeta {
   /** Versioned, local-only JSON for reviewing an applied lattice without another model call. */
   latticeSnapshot?: string;
+  findingReviews?:{digest:string;entries:FindingReview[]};
   taskSource?: string;
   taskDone?: boolean;
   risk?: {deadlines?:string[];issue:string;facts:string;breach:string;over:boolean};
@@ -292,6 +294,8 @@ export function setArchived(store: Store, id: number, archived: boolean): Projec
 export function deleteProject(store: Store, id: number) {
   store.transaction(() => {
     store.db.run("DELETE FROM kv WHERE k GLOB ?", ['budget.limit.'+Number(id)+'.*']);
+    store.db.run('DELETE FROM kv WHERE k = ?', ['document.templates.'+Number(id)]);
+    store.db.run('DELETE FROM kv WHERE k = ?', ['lattice.reading.'+Number(id)]);
     store.db.run('DELETE FROM kv WHERE k = ?', ['ledger.rules.'+Number(id)]);
     store.db.run('DELETE FROM kv WHERE k = ?', ['ledger.settings.'+Number(id)]);
     store.db.run('DELETE FROM kv WHERE k = ?', ['review.focus.'+Number(id)]);
@@ -317,6 +321,19 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   const out: BoardItemMeta = {};
   if (typeof r.latticeSnapshot === 'string' && r.latticeSnapshot.length <= 400000 && r.derivedKind === 'synthesis') {
     out.latticeSnapshot = r.latticeSnapshot;
+    const saved=r.findingReviews as BoardItemMeta['findingReviews'];
+    if (saved && Array.isArray(saved.entries) && saved.entries.length<=100 &&
+        saved.digest===sha256Hex(r.latticeSnapshot)) {
+      const entries:FindingReview[]=[];
+      for (const entry of saved.entries) {
+        if (!entry || !Number.isInteger(entry.index) || entry.index<0 || entry.index>=100 ||
+            !['采纳','修改','驳回'].includes(entry.action) || typeof entry.text!=='string' ||
+            entry.text.length>2000 || (entry.action==='修改' && !entry.text.trim()) ||
+            entries.some(e=>e.index===entry.index)) continue;
+        entries.push({index:entry.index,action:entry.action,text:entry.action==='采纳'?'':entry.text.trim()});
+      }
+      if (entries.length) out.findingReviews={digest:saved.digest,entries};
+    }
   }
   if (typeof r.taskSource === 'string' && ID_RE.test(r.taskSource) && !r.derivedKind) {
     out.taskSource = r.taskSource;

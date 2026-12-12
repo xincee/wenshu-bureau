@@ -80,6 +80,7 @@ export interface Material {
 }
 export interface FileChoice { card: string; position: number; compareAt?: number }
 export interface Preview {
+  chunks?:boolean;
   // Preview-only. Never copy alternative excerpts into a report or model request.
   fileOptions?: (FileChoice & { snippet: string })[];
   hash: string;
@@ -97,6 +98,7 @@ export interface Preview {
   sourceHash: string;
 }
 export interface Selection {
+  chunks?:boolean;
   fileChoices?: FileChoice[];
   ids: string[];
   question: string;
@@ -132,6 +134,7 @@ export type SynthesisIssue = {
 };
 export type Synthesis = {summary:string; disagreement:string};
 export interface Report {
+  chunkNotice?:string;
   sourceVersions?: Record<string,string>;
   resynthesized?: true;
   mode?: AnalysisMode;
@@ -429,6 +432,7 @@ export function readSnapshot(raw: string): Report | null {
     if (raw.length > 400000) return null;
     const { schema, report: r } = JSON.parse(raw);
     const text = (s: unknown) => typeof s === 'string';
+    if (r?.chunkNotice!==undefined && (typeof r.chunkNotice!=='string' || r.chunkNotice.length>160)) return null;
     const warnings = r?.consistencyWarnings;
     if (Array.isArray(r?.sources) && r.sources.some((s:Material)=>s.fileVersion!==undefined &&
       (!Number.isSafeInteger(s.fileVersion?.id) || s.fileVersion.id<=0 ||

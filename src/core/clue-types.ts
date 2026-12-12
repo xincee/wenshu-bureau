@@ -208,3 +208,13 @@ export function cleanClueExtract(raw: unknown): ClueExtract | undefined {
     parties: strings(o.parties, 15, 80), clues, analysis, decision, decisionQuestion: text(o.decisionQuestion, 600), measurements,
   };
 }
+
+// Policy ceiling for the existing 0.85 auto-confirm gate, not a probability estimate.
+export function needsClueReview(extract:ClueExtract) {
+  const c=extract.coverage;
+  return !c || c.limited || c.read<c.blocks || c.unavailablePages.length>0 ||
+    !!extract.tableLimited || extract.decision.some(d=>d.basis==='missing');
+}
+export function boundedConfidence(rating:number,extracts:ClueExtract[]) {
+  return extracts.some(needsClueReview)?Math.min(rating,0.7):rating;
+}

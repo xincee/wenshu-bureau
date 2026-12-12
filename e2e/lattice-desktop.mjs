@@ -74,7 +74,8 @@ async function checkEvidence(page) {
   assert.equal(await focusedDate.locator('.lg-metric-hit:focus').innerText(), '12月18日');
   assert.match(await focusedDate.locator('summary').innerText(), /S1/);
   await page.getByRole('button', { name: '查看反向来源 S2' }).click();
-  assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
+  assert.equal(await focusedDate.locator('.lg-metric-hit:focus').innerText(),'报告延期至12月22日');
+  assert.match(await focusedDate.locator('summary').innerText(),/S2/);
 }
 async function enter(page) {
   await page.getByTestId('nav-project').filter({ hasText: '模拟项目格栅' }).click();

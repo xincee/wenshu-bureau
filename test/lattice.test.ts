@@ -701,3 +701,25 @@ it('按便签正文比对引文，不推断重复、节选或脱敏内容',async
   expect(noteQuoteStatus(old,'周六交货',quote)).toBe('当前未找到原句');
   expect(noteQuoteStatus('[便签]\n联系[邮箱]','联系张三','联系[邮箱]')).toBe('原文需人工核对');
 });
+
+it('仅分享已采纳判断时隔离被驳回的内容、原稿和关系图，资料更新后排除',async()=>{
+  const {store,id,run}=await setup();
+  const {report}=await runLattice(store,null,id,run,cfg,reply);
+  const {projectShare,shareDocx}=await import('../src/core/project-share');
+  const {sha256Hex}=await import('../src/core/projects');
+  const board=addReport(getBoard(store,id),report!,()=> 'new-edge');
+  const meta=board.items.at(-1)!.meta!;
+  meta.findingReviews={digest:sha256Hex(meta.latticeSnapshot!),entries:[
+    {index:0,action:'修改',text:'核查延期，金额1200元'},{index:1,action:'驳回',text:'PRIVATE_REASON'}]};
+  saveBoard(store,id,board);
+  const preview=projectShare(store,id,true);
+  expect(preview.parts.map(p=>p.text)).toEqual(['核查延期,金额[金额]']);
+  expect(preview.hash).not.toBe(projectShare(store,id).hash);
+  const data=await shareDocx(preview,{hash:preview.hash,include:[0],confirmed:[0],acceptedOnly:true});
+  const {unzipSync}=await import('fflate');
+  const xml=Buffer.from(unzipSync(data)['word/document.xml']).toString();
+  expect(xml).toContain('核查延期');
+  expect(xml).not.toMatch(/1200元|PRIVATE_REASON|时间风险|已经开售|无关便签/);
+  store.run("UPDATE project_items SET text='修订' WHERE id='c28'");
+  expect(projectShare(store,id,true).parts).toEqual([]);
+});
