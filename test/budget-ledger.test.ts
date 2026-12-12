@@ -69,3 +69,23 @@ it('试算按项目隔离，局部保存保留其他明细，归档禁写，删�
   deleteProject(db,a);
   expect(db.getKv('ledger.settings.'+a)).toBeUndefined();
 });
+
+it('同份报价不同金额归为一个待确认事项，逐句定位且只计选中的记录',()=>{
+  const a=file(1,'物流预算500元。采购预算10万元。采购预算12万元。');
+  const [p]=budgetLedger([a],categories);
+  expect([p.total,p.pending]).toEqual(['500',1]);
+  const line=p.lines[1];
+  expect(line.rows.map(r=>a.text.slice(r.start,r.start+r.text.length))).toEqual(['采购预算10万元','采购预算12万元']);
+  expect(budgetLedger([a],categories,{[line.key]:line.rows[1].choice})[0].total).toBe('120500');
+  const [v]=ledgerVersions([a],[p]).slice(1);
+  expect(v.refs[0].digest).not.toBe(v.refs[1].digest);
+});
+it('估算和混合币种不静默丢失，不检查不完整文件',()=>{
+  const omitted:import('../src/core/budget-conflicts').Omission[]=[];
+  const a=file(1,'物流预算500元。采购预算约10万元。');
+  const b=file(2,'物流预算500元。采购预算10万元。差旅预算300美元。');
+  expect(budgetLedger([a,b,{...a,truncated:true,fileVersion:{id:3,revision:1}}],categories,{},{},omitted)[0].total).toBe('500');
+  expect(omitted.map(o=>o.text)).toEqual(['采购预算约10万元','差旅预算300美元']);
+  expect(omitted[0].reason).toContain('估算');
+  expect(omitted[1].reason).toContain('币种');
+});

@@ -7,7 +7,7 @@ export function ledgerVersions(sources:Material[],ledger:ReturnType<typeof budge
   return ledger.flatMap(p=>p.lines.map(line=>{
     const refs=line.rows.map(r=>{
       const file=files.get(r.ref);
-      return {ref:r.ref,digest:sha256Hex(JSON.stringify([file?.id,file?.revision,r.yuan,r.text]))};
+      return {ref:r.choice,digest:sha256Hex(JSON.stringify([file?.id,file?.revision,r.yuan,r.text,...(r.choice===r.ref?[]:[r.start])]))};
     });
     return {local:line.key,key:sha256Hex(line.key),refs,automatic:line.automatic,
       version:sha256Hex(JSON.stringify(refs.map(r=>r.digest).sort()))};

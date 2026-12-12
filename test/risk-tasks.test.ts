@@ -92,3 +92,22 @@ it('人工判断绑定保存时的分析卡，事实变化后展示旧依据，�
   expect(missing.previous).toBeUndefined();
   expect(missing.recordWarning).toContain('无法核对');
 });
+
+it('追加佐证沿用任务，不重发相同风险，不合并来源无关的同名事项',async()=>{
+  const first=await apply(empty,report());
+  const r=report();
+  r.sources.push({...r.sources[1],id:'S3',card:'c3',fileVersion:{id:3,revision:1}});
+  const update=await apply(first.board,r);
+  expect([update.created,update.changed]).toEqual([0,0]);
+  expect(projectChecks(update.board.items,new Map()).map(t=>t.evidence?.rows.length)).toEqual([3,3]);
+  const independent=report();
+  independent.sources.forEach(s=>s.card='other'+s.card);
+  expect((await apply(update.board,independent)).created).toBe(2);
+});
+it('已完成任务新增越线金额后再次跟进',async()=>{
+  const first=await apply(empty,report());
+  first.board.items[1].meta!.taskDone=true;
+  const r=report();
+  r.sources.push({...r.sources[1],id:'S3',card:'c3',fileVersion:{id:3,revision:1},text:r.sources[1].text.replace('16万元','19万元')});
+  expect((await apply(first.board,r)).created).toBe(1);
+});

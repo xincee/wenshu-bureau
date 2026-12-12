@@ -242,7 +242,8 @@ export function LatticeDialog({
     [history?.stale,report,sources]);
   const budgets=useMemo(()=>budgetConflicts(report?.sources ?? sources,history?.stale),
     [history?.stale,report,sources]);
-  const gaps=useMemo(()=>report && !history?.stale ? conflictCoverage(report).filter(g=>g.missing.length) : [],[report,history?.stale]);
+  const checkedGroups=useMemo(()=>report && !history?.stale ? conflictCoverage(report) : [],[report,history?.stale]);
+  const gaps=checkedGroups.filter(g=>g.missing.length);
   const scopeLabel=history?'分析时的文件快照':report?'本次分析的文件':'当前勾选的文件';
   const discrepancies=(budgets.length>0 || conflicts.length>0) &&
     <ConflictReview projectId={projectId} conflicts={conflicts} budgets={budgets} jump={jump} label={scopeLabel}
@@ -427,7 +428,7 @@ export function LatticeDialog({
               {blocker.go ? <button className="lg-link" onClick={blocker.go}>{blocker.label} →</button> : blocker.label}
             </div>}
             <button className="btn" onClick={onClose}>
-              {busy ? '关闭窗口' : '取消'}
+              {busy ? '关闭窗口' : report ? '关闭报告' : '取消'}
             </button>
             {report ? (
               <>
@@ -603,13 +604,20 @@ export function LatticeDialog({
               )}
             </section>
           )}
+          {checkedGroups.length>0 && <details className="lg-plan" data-testid="verification-boundary">
+            <summary>分歧核验 · {checkedGroups.length-gaps.length}/{checkedGroups.length} 项已引用各方原文 · 有效版本仍需核实</summary>
+            {checkedGroups.map(group=><div key={group.title}>
+              <b>{group.title}</b> · {group.missing.length?'引文不全':'各方引文齐全'}
+              <p>{group.kind==='预算'?'若报价仍有效，金额才可用于决策。请核对审批记录、币种和替代条款。':'若排期未经调整，原日期才适用。请核对变更通知和最新确认日期。'}</p>
+            </div>)}
+          </details>}
           {gaps.length>0 && <details className="lg-warning" data-testid="conflict-gaps">
             <summary>{gaps.length} 项分歧缺少完整的各方引文</summary>
             <p>当前格栅未完整引用下列来源。请逐份核实，不能据此判定哪个版本有效。</p>
             {gaps.map((gap,i)=><div key={i}>{gap.title} · 缺少 {gap.missing.join('、')} 的完整引文</div>)}
           </details>}
           {!history && (conflicts.length>0 || budgets.length>0) && <p className="lg-warning">
-            生成分析卡时，超过上限或期限的分歧会自动建立核实任务。已有任务将更新依据，整批操作可撤销。
+            生成分析卡时，超过单项上限或期限的跨文件分歧会自动建立核实任务。已有任务将更新依据，整批操作可撤销。
           </p>}
           {discrepancies}
           {!history?.stale && <BudgetLedger projectId={projectId} key={projectId+":"+report.key} sources={report.sources} jump={jump}/>}

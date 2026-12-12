@@ -648,7 +648,7 @@ try {
   assert(await page.getByTestId('edge-mode-relation').isVisible());
   scheduleFixture=['2026-12-31','2027年1月3日'].map((date,i)=>({
     id:'S'+(i+1),layer:'选中',card:'n'+i,fileVersion:{id:i+1,revision:1},fileScope:'indexed',
-    sensitive:true,text:'[文件卡] 计划'+i+'.txt\n正文摘要：项目编号：P-42，乙发货日2026-12-'+(10+i)+'。甲交付日'+date+'。甲采购预算'+(i?'162500.25元':'15万元')+'。'
+    sensitive:true,text:'[文件卡] 计划'+i+'.txt\n正文摘要：项目编号：P-42，乙发货日2026-12-'+(10+i)+'。甲交付日'+date+'。甲采购预算'+(i?'162500.25元':'15万元')+'。'+(i?'':'运输预算约800元。打样预算10元。打样预算12元。')
   }));
   await page.setViewportSize({width:420,height:760});
   await page.clock.setFixedTime(new Date('2026-12-30T12:00:00'));
@@ -763,7 +763,15 @@ try {
       assert.equal(await ledger98.getByLabel('分类模板').inputValue(),'跨境电商');
       assert.equal(await ledger98.getByLabel('甲采购费用分类').inputValue(),'核心物料');
     }
-    assert.match(await ledger98.innerText(),/待确认 1 项/);
+    assert.match(await ledger98.innerText(),/待确认 2 项/);
+    assert.match(await ledger98.innerText(),/估算金额未计入/);
+    if (!ordinaryMode) await page.getByTestId('verification-boundary').getByText(/有效版本仍需核实/).waitFor({timeout:4000});
+    await ledger98.getByRole('button',{name:/明细来源 S1 打样预算12元/}).click({timeout:4000});
+    assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'打样预算12元');
+    await page.getByRole('button',{name:'返回引用处'}).click();
+    await ledger98.getByLabel('打样计入方式').selectOption({label:'仅计 S1 · 12 元'});
+    assert.match(await ledger98.innerText(),/已计入 12 元/);
+    await ledger98.getByLabel('打样计入方式').selectOption('');
     await ledger98.getByLabel('甲采购计入方式').selectOption('S2');
     assert.match(await ledger98.innerText(),/已计入 162500.25 元/);
     await ledger98.getByLabel('分类模板').selectOption('跨境电商');
@@ -783,7 +791,7 @@ try {
     assert.match(await ledger98.innerText(),/核心物料 · 162500.25 元/);
     assert(await ledger98.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     if (process.env.LEDGER_CAPTURE) await ledger98.screenshot({path:process.env.LEDGER_CAPTURE});
-    await ledger98.getByRole('button',{name:/明细来源 S1/}).click();
+    await ledger98.getByRole('button',{name:/明细来源 S1 甲采购预算/}).click();
     assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲采购预算15万元');
     await page.getByRole('button',{name:'返回引用处'}).click();
     await ledger98.locator('summary').click();

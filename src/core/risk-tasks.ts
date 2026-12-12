@@ -1,5 +1,5 @@
-import {reportPosition} from './lattice';
-import type {RiskCheck} from './risk-facts';
+import {readSnapshot,reportPosition} from './lattice';
+import {riskFacts,extendsRisk,type RiskFact,type RiskCheck} from './risk-facts';
 import {MAX_ITEMS,sha256Hex,type Board} from './projects';
 
 type Snapshot=Pick<Board,'items'|'edges'>;
@@ -7,13 +7,40 @@ type Snapshot=Pick<Board,'items'|'edges'>;
 // Apply in the same undo step as the report. A rule edit alone never reopens a task.
 export function followRisks(board:Snapshot,source:string,checks:RiskCheck[],newId:()=>string) {
   const items=board.items.slice(),edges=board.edges.slice();
+  const previous=new Map<string,RiskFact[]>();
+  const cards=new Map(board.items.map(i=>[i.id,i]));
+  function oldFact(item:Board['items'][number]) {
+    const id=item.meta?.taskSource;
+    if (!id || !item.meta?.risk) return;
+    if (!previous.has(id)) {
+      const report=readSnapshot(cards.get(id)?.meta?.latticeSnapshot??'');
+      previous.set(id,report?riskFacts(report):[]);
+    }
+    return previous.get(id)?.find(f=>f.issue===item.meta?.risk?.issue && f.facts===item.meta?.risk?.facts);
+  }
   let created=0,changed=0;
   for (const check of checks) {
     const matches=items.filter(i=>i.meta?.risk?.issue===check.issue);
+    let unchangedExtension=false;
+    if (!matches.length) {
+      const candidates=items.filter(item=>{
+        const prior=oldFact(item);
+        return prior && extendsRisk(prior,check);
+      });
+      const open=candidates.filter(i=>!i.meta?.taskDone);
+      const candidate=open.length===1?open[0]:candidates.length===1?candidates[0]:undefined;
+      if (candidate) {
+        matches.push(candidate);
+        const prior=oldFact(candidate)!;
+        const retained=prior.rows.map(r=>check.breaches[check.rows.findIndex(n=>n.card===r.card)]);
+        unchangedExtension=sha256Hex(JSON.stringify(retained))===candidate.meta!.risk!.breach &&
+          check.breaches.every(value=>value===null || retained.includes(value));
+      }
+    }
     const active=matches.find(i=>!i.meta?.taskDone);
     const last=active ?? matches.at(-1);
     const old=last?.meta?.risk;
-    const material=old?.facts!==check.facts;
+    const material=!unchangedExtension && old?.facts!==check.facts;
     const risk={...(check.kind==='schedule' && {deadlines:check.rows.flatMap(row=>row.scope?[row.scope]:[])}),
       issue:check.issue,facts:check.facts,breach:check.breach,over:check.over};
     const perspective=check.kind==='budget'?'预算核实':'排期核实';

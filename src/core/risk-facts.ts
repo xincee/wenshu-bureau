@@ -6,7 +6,7 @@ import {deadlineScope,planLimitScope,planBudgetStatus} from './budget-limit';
 import {planStatus} from './date-change';
 
 export type RiskFact=ReturnType<typeof riskFacts>[number];
-export type RiskCheck=RiskFact & {over:boolean;breach:string};
+export type RiskCheck=RiskFact & {over:boolean;breaches:(string|null)[];breach:string};
 type RuleReader=(kind:'budget'|'schedule',scope:string)=>Promise<{limit:string|null}>;
 
 // Keep amounts, dates and source names in the authorized snapshot only.
@@ -26,7 +26,7 @@ export function riskFacts(report:Report) {
     const sorted=[...rows].sort((a,b)=>a.card!<b.card!?-1:1);
     const issue=sha256Hex(JSON.stringify([kind,key,sorted.map(r=>r.card)]));
     const facts=sha256Hex(JSON.stringify(sorted.map(r=>r.value)));
-    return [{issue,facts,title,kind,rows:sorted}];
+    return [{issue,facts,title,kind,identity:sha256Hex(JSON.stringify([kind,key])),rows:sorted}];
   });
 }
 
@@ -40,6 +40,13 @@ export async function checkRisks(report:Report,read:RuleReader):Promise<RiskChec
       const {limit}=await rules.get(key)!;
       return !!limit && row.over(limit);
     }));
-    return {...fact,over:hits.some(Boolean),breach:sha256Hex(JSON.stringify(hits.map((hit,i)=>hit?fact.rows[i].value:null)))};
+    const breaches=hits.map((hit,i)=>hit?fact.rows[i].value:null);
+    return {...fact,over:hits.some(Boolean),breaches,breach:sha256Hex(JSON.stringify(breaches))};
   }));
+}
+
+// Only extend a known issue when all its original cards are still present.
+export function extendsRisk(before:RiskFact,after:RiskFact) {
+  return before.identity===after.identity && before.rows.length<after.rows.length &&
+    before.rows.every(a=>after.rows.some(b=>a.card===b.card));
 }

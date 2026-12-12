@@ -1,4 +1,4 @@
-import {riskFacts} from './risk-facts';
+import {extendsRisk,riskFacts} from './risk-facts';
 import { reviewedSummary, usableJudgment } from './lattice-coverage';
 import { findingQuotes, reviewFinding, citationOverview, verifyCitations, type Citation } from './lattice-evidence';
 import { MAX_ITEMS, frameOf, placeCards, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
@@ -555,9 +555,9 @@ export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boo
       const snapshot=readSnapshot(byId.get(recordSource)?.meta?.latticeSnapshot??'');
       risks.set(recordSource,snapshot && reportCardId(snapshot)===recordSource ? riskFacts(snapshot) : []);
     }
-    const previous=recordSource ? risks.get(recordSource)?.find(f=>f.issue===risk?.issue) : undefined;
+    const previous=recordSource ? risks.get(recordSource)?.find(f=>f.issue===risk?.issue || (evidence && extendsRisk(f,evidence))) : undefined;
     const recordWarning=risk && record && (!previous || previous.facts!==risk.facts)
-      ? previous?'人工记录后，原文中的金额或日期已变化':'人工记录的原始依据无法核对' : '';
+      ? previous && previous.issue!==risk.issue?'人工记录后增加了来源，请核对新增依据':previous?'人工记录后，原文中的金额或日期已变化':'人工记录的原始依据无法核对' : '';
     const warning = !parent ? '原分析卡已移除' : candidate && !trace ? '原视角快照无法匹配' : !original && !evidence ? '无法匹配原始建议' :
       stale.get(source) ? '来源资料已变化' : recordWarning;
     return [{
