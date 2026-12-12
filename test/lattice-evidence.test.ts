@@ -62,7 +62,7 @@ it('prompts for dependencies when a judgment infers conflict from the same day',
   expect(reviewFinding({ ...row, judgment: '广告与上线同日' })).toEqual([]);
 });
 it('groups repeated excerpts across cards and opposing views without merging numeric boundaries', () => {
-  const [row] = verifyRows([{ model: lenses[0].id, ref: 'S2', quote: '必须先拿到检测报告' }], lenses.slice(0, 1), sources);
+  const [row] = verifyRows([{ model: lenses[0].id, judgment: '上线依赖报告', ref: 'S2', quote: '必须先拿到检测报告' }], lenses.slice(0, 1), sources);
   const overview = citationOverview([row, {
     ...row, model: lenses[1].id,
     citations: [{ ref: 'S3', quote: '编号 1 23' }, { ref: 'S4', quote: '编号 123' }],
@@ -108,9 +108,9 @@ it('groups equivalent dates and calculates calendar gaps across leap days and ye
 it('separates opposing excerpts within one perspective from reuse across perspectives', () => {
   const models = lenses.slice(0, 3);
   const rows = verifyRows([
-    { model: models[0].id, ref: 'S2', quote: '新品原计划12月18日上线', counterRef: 'S2', counterQuote: '必须先拿到检测报告' },
-    { model: models[1].id, counterRef: 'S2', counterQuote: '必须先拿到检测报告' },
-    { model: models[2].id, ref: 'S1', quote: sources[0].text },
+    { model: models[0].id, judgment: '新品可按期上线', ref: 'S2', quote: '新品原计划12月18日上线', counterRef: 'S2', counterQuote: '必须先拿到检测报告' },
+    { model: models[1].id, judgment: '可以跳过检测', counterRef: 'S2', counterQuote: '必须先拿到检测报告' },
+    { model: models[2].id, judgment: '日期已经确定', ref: 'S1', quote: sources[0].text },
   ], models, sources);
   rows[0].citations.push(rows[0].citations[0]);
   const grid = evidenceGrid(rows, sources);
@@ -123,7 +123,7 @@ it('separates opposing excerpts within one perspective from reuse across perspec
 });
 it('keeps unused rows and last-column evidence in a dense evidence grid', () => {
   const many = Array.from({ length: 96 }, (_, i) => ({ ...sources[1], id: 'S' + (i + 1) }));
-  const rows = verifyRows([{ model: lenses.at(-1)!.id, ref: 'S96', quote: '必须先拿到检测报告' }], lenses, many);
+  const rows = verifyRows([{ model: lenses.at(-1)!.id, judgment: '上线依赖检测报告', ref: 'S96', quote: '必须先拿到检测报告' }], lenses, many);
   const grid = evidenceGrid(rows, many);
   expect(grid.unused).toBe(95);
   expect(grid.materials.at(-1)?.cells.at(-1)?.label).toBe('支持');

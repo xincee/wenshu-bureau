@@ -133,6 +133,12 @@ try {
   await page.locator('.lg-warning input').check();
   await run.click();
   await page.getByTestId('lattice-report').waitFor();
+  const coverage = page.getByTestId('analysis-coverage');
+  const coverageText = await coverage.innerText();
+  assert.match(coverageText, /请求 3 个视角 · 有效返回 3 · 不同判断 3 · 有支持引文 2/);
+  assert.match(coverageText, /缺少支持引文 · 失败预演/);
+  assert(!coverageText.includes('报告可能影响排期'));
+  if (process.env.COVERAGE_CAPTURE) await coverage.screenshot({ path: process.env.COVERAGE_CAPTURE });
   assert.equal(calls, 1);
   assert.equal(await page.locator('.lattice .lg-scroll tbody tr').count(), 3);
   assert.equal(core.getBoard(db, id).items.length, 3);
@@ -197,6 +203,8 @@ try {
   await page.getByTestId('lattice-report').waitFor();
   assert.equal(await page.getByRole('button', { name: '查看反向来源 S2' }).count(), 1);
   assert.equal(await page.getByTestId('lattice-apply').count(), 0);
+  assert.equal(await coverage.innerText(), coverageText);
+  assert(!core.getBoard(db, id).items.find((it) => it.meta?.latticeSnapshot).text.includes('报告可能影响排期'));
   await page.keyboard.press('Escape');
   await page.getByTestId('board-undo').click();
   await waitCount(3);

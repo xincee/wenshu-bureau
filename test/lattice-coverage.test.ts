@@ -1,0 +1,51 @@
+import { expect, it } from 'vitest';
+import { analysisCoverage, reviewedSummary, usableJudgment } from '../src/core/lattice-coverage';
+import { lenses, reportText, type Material } from '../src/core/lattice';
+import { verifyRows } from '../src/core/lattice-service';
+
+const models = lenses.slice(0, 3);
+const sources: Material[] = [{ id: 'S1', layer: '选中', text: '先获得检测报告才能上线', sensitive: false }];
+const raw = models.map(({ id }, i) => ({
+  model: id, judgment: ['报告是上线条件', '可申请调整上线日期', '未按时送检可能延误'][i],
+  ref: 'S1', quote: '先获得检测报告',
+}));
+const review = (input: unknown[]) => reviewedSummary(models, verifyRows(input, models, sources), '全部认同', '没有分歧');
+
+it('counts only requested perspectives and keeps a fully cited summary', () => {
+  const result = review([...raw, { ...raw[0], model: 'unexpected' }]);
+  expect(result.coverage).toMatchObject({ requested: 3, answered: 3, distinct: 3, supported: 3, complete: true });
+  expect(result.summary).toBe('全部认同');
+});
+it('rejects a duplicated perspective without picking a preferred answer', () => {
+  const conflict = { ...raw[0], judgment: '无需报告即可上线' };
+  const result = review([conflict, ...raw]);
+  expect(result).toEqual(review([...raw, conflict]));
+  expect(result.coverage).toMatchObject({ answered: 2, supported: 2, complete: false });
+  expect(result.disagreement).toContain('同一视角多次返回');
+  expect(result.summary).not.toContain('全部认同');
+});
+it('identifies duplicates across perspectives but preserves meaningful number differences', () => {
+  const rows = verifyRows(raw, models, sources);
+  rows[0].judgment = '预算 １００ 元。';
+  rows[1].judgment = '预算 100 元';
+  rows[2].judgment = '预算 -100 元';
+  const result = analysisCoverage(models, rows);
+  expect(result.distinct).toBe(2);
+  expect(result.notes).toEqual(['判断文字重复 · 前置条件、竞争性假设']);
+});
+it('keeps missing answers out of support counts even if a quote is attached', () => {
+  const input = [raw[0], { ...raw[1], judgment: '事实。', check: '发出确认函' }];
+  const result = review(input);
+  expect(verifyRows(input, models, sources)[1]).toMatchObject({ citations: [], check: '需人工复核' });
+  expect(result.coverage).toMatchObject({ answered: 1, supported: 1, distinct: 1 });
+  expect(result.disagreement).toContain('竞争性假设、失败预演');
+  expect(usableJudgment('针对该视角写一条具体、可验证的完整判断，至少十字')).toBe(false);
+});
+it('applies coverage checks to previously saved reports and flags partial citations', () => {
+  const rows = verifyRows([...raw.slice(0, 2), { ...raw[2], ref: 'S1,S9', quote: '先获得检测报告\n虚构资料' }], models, sources);
+  const text = reportText({ models, rows, sources, key: 'k', question: '排期', sourceHash: 's',
+    summary: '未经核查的共识', disagreement: '都同意' });
+  expect(text).toContain('部分引文未匹配');
+  expect(text).not.toContain('未经核查的共识');
+  expect(text).not.toContain('都同意');
+});

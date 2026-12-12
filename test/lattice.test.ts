@@ -352,3 +352,13 @@ it('suspends approved knowledge definitions when only the unpreviewed tail is ch
   expect(preview().models.at(-1)?.warning).toContain('定义来源');
   expect(preview().materials.find((s) => s.entry === entry.id)?.text).toEqual(kb.text);
 });
+it('rejects cosmetically different copies of a single judgment before recording a cloud grant', async () => {
+  const { store, id, run } = await setup();
+  const repeated = async () => JSON.stringify({
+    rows: ['dependency', 'alternatives', 'premortem'].map((model, i) => ({
+      model, judgment: ['待排期确认', '待排期确认。', '待排期 确认'][i], ref: 'S1', quote: '检测报告推迟',
+    })),
+  });
+  await expect(runLattice(store, null, id, run, cfg, repeated)).rejects.toThrow(/判断文字重复/);
+  expect(previewLattice(store, null, id, run, cfg).authorized).toBe(false);
+});

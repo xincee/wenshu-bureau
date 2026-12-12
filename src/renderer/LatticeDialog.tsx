@@ -1,3 +1,4 @@
+import { reviewedSummary } from '../core/lattice-coverage';
 import { matchLenses, selectLenses } from '../core/lattice-match';
 import { EvidenceGrid } from './EvidenceGrid';
 import { citationContexts, type Citation, reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
@@ -94,6 +95,7 @@ export function LatticeDialog({
     if (!history) void handle(() => refresh(''));
   }, []);
   const p = preview;
+  const review = report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
   const matches = useMemo(() => matchLenses(p?.models ?? [], sources), [p, sources]);
   const materialSize = sources.map((s) => s.text).join('\n').length;
@@ -262,8 +264,15 @@ export function LatticeDialog({
                 </label>
               </div>
             )}
-            <p>综合推断 · {report.summary}</p>
-            <b>分歧与盲区</b>　{report.disagreement}
+            {review && (
+              <section data-testid="analysis-coverage" className={review.coverage.complete ? '' : 'lg-warning'}>
+                <p><strong>{review.coverage.line}</strong></p>
+                <p>{review.coverage.complete ? '综合推断 · ' : ''}{review.summary}</p>
+                {review.coverage.complete
+                  ? <p>分歧与盲区 · {review.disagreement}</p>
+                  : review.coverage.notes.map((note) => <p key={note}>{note}</p>)}
+              </section>
+            )}
           </div>
           {history && !!tasks?.length && (
             <section className="lg-tasks" data-testid="check-list">

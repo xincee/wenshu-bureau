@@ -1,3 +1,4 @@
+import { reviewedSummary, usableJudgment } from './lattice-coverage';
 import { lensCost } from './lattice-match';
 import { entriesForReview, getEntry, type KbEntry } from './knowledge';
 import { citationContexts, citationKey, verifyCitations } from './lattice-evidence';
@@ -287,17 +288,18 @@ export function latticeRequest(pre: Preview, run: Run) {
 export function verifyRows(raw: unknown, models: Lens[], sources: Material[]): Finding[] {
   if (!Array.isArray(raw)) throw Error('未收到分析矩阵，请重试');
   return models.map((m) => {
-    const row = raw.find((x) => x?.model === m.id);
+    const matches = raw.filter((x) => x?.model === m.id);
+    const judgment = matches.length === 1 ? str(matches[0]?.judgment) : '';
+    const usable = usableJudgment(judgment);
+    const row = usable ? matches[0] : undefined;
     const { citations, invalid } = verifyCitations(row?.ref, row?.quote, sources);
     const opposing = verifyCitations(row?.counterRef, row?.counterQuote, sources);
     const counterCitations = opposing.citations.filter((c) =>
       !citations.some((s) => citationKey(s.quote) === citationKey(c.quote)),
     );
-    const judgment = str(row?.judgment);
-    const usable = judgment && !/^(假设|事实|判断|待核对|推断|推测|不确定|未知|证据不足|暂无|无)[。.]?$/.test(judgment);
     return {
       model: m.id,
-      judgment: usable ? judgment : '模型未返回判断',
+      judgment: matches.length > 1 ? '模型重复返回该视角' : usable ? judgment : '模型未返回判断',
       citations,
       counterCitations,
       counter: str(row?.counter) || '未提供解释',
@@ -383,8 +385,10 @@ export async function runLattice(
     return { draft };
   }
   const rows = verifyRows(raw?.rows, models, sources);
-  if (new Set(rows.filter((r) => r.judgment !== '模型未返回判断').map((r) => r.judgment)).size < 2)
-    throw Error('有效模型不足两个，未生成交叉结论');
+  const { coverage, summary, disagreement } = reviewedSummary(models, rows,
+    str(raw?.summary, 400) || '暂无综合判断', str(raw?.disagreement, 400) || '仍需核对原始资料');
+  if (coverage.distinct < 2)
+    throw Error('不同的有效判断不足两个，未生成交叉结论。' + coverage.notes.join('；'));
   if (!pre.local && run.grant) store.setKv(grantKey(id), sig([c.baseUrl, c.model, getProject(store, id)!.createdAt]));
   const sourceHash = computeSourceHash(
     getBoard(store, id),
@@ -398,10 +402,8 @@ export async function runLattice(
       rows,
       key: sig([sources, models, sourceHash]),
       question: sources.find((s) => s.layer === '问题')?.text || '思维格栅',
-      summary: rows.some((r) => r.citations.length && r.judgment !== '模型未返回判断')
-        ? str(raw?.summary, 400) || '暂无综合判断'
-        : '缺少可核对的支持引文，暂不采纳综合判断。',
-      disagreement: str(raw?.disagreement, 400) || '仍需核对原始资料',
+      summary,
+      disagreement,
     },
   };
 }

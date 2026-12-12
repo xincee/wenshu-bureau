@@ -249,6 +249,9 @@ try {
   await ui.getByTestId('lattice-run').click();
   await ui.getByTestId('lattice-report').waitFor();
   await ui.locator('.lg-scroll tbody th').filter({ hasText: '交付核实法' }).waitFor();
+  const coverage = await ui.getByTestId('analysis-coverage').innerText();
+  assert.match(coverage, /未返回有效判断 · 交付核实法/);
+  assert.match(coverage, /暂不采纳综合判断/);
   assert.equal(cases.length, 4);
   assert(JSON.stringify(cases[3]).includes('按签收记录检查交期'));
   assert.deepEqual(errors, []);

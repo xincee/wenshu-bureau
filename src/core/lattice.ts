@@ -1,3 +1,4 @@
+import { reviewedSummary, usableJudgment } from './lattice-coverage';
 import { reviewFinding, citationOverview, type Citation } from './lattice-evidence';
 import { MAX_ITEMS, frameOf, placeCards, sha256Hex, type Board, type BoardEdge, type BoardItem } from './projects';
 
@@ -178,11 +179,13 @@ export function arrange(board: Snap): Snap {
 }
 
 export function reportText(report: Report) {
+  const reviewed = reviewedSummary(report.models, report.rows, report.summary, report.disagreement);
   return [
     report.question || '思维格栅',
+    reviewed.coverage.line,
     citationOverview(report.rows),
-    '综合判断（推论） ' + report.summary,
-    '分歧与盲区 ' + report.disagreement,
+    '综合判断（推论） ' + reviewed.summary,
+    '分歧与盲区 ' + reviewed.disagreement,
     ...report.rows.map((row) => {
       const model = report.models.find((m) => m.id === row.model)!;
       return [
@@ -252,7 +255,7 @@ export function addReport(board: Snap, report: Report, newId: () => string): Sna
       sourceHash: report.sourceHash,
       latticeSnapshot: encodeSnapshot(report),
       perspective: '思维格栅',
-      points: report.rows.map((r) => r.judgment),
+      points: [...new Set(report.rows.map((r) => r.judgment).filter(usableJudgment))],
       blindspot: report.disagreement,
       actionHint: report.rows.map((r) => r.check).join('；'),
       updatedAt: Date.now(),
