@@ -1,3 +1,4 @@
+import {SnapshotSearch} from './SnapshotSearch';
 import React,{useMemo,useState} from 'react';
 import {comparePin,comparisonSources,pinDifference,pinReview,type PinFilter} from '../core/pin-comparison';
 import {sourceLocation} from '../core/source-position';
@@ -39,6 +40,7 @@ function Compare({items,stale,parent,old,pin,latest}:Props){
       </div>}
       <p role="status">{hits.length?<>共 {hits.length} 处候选{hits.length>1 && <> · {originalOrder?'原文顺序':'重点变化优先'} · 显示 {Math.min(limit,visible.length)} / {visible.length}</>}。
         {overlap && '同一处可有多类变化，总数只计一次。'}</>:'快照内未找到对应原句，可能未收录或已改写。'}仅供对照，原记录保持不变。</p>
+      <SnapshotSearch key={key} source={source} unmatched={!hits.length}/>
       {visible.slice(0,limit).map(({hit:h,number})=><blockquote key={key+":"+h.start}>
         {hits.length>1 && <small>原文候选 {number} · </small>}
         <strong>{h.changes.join('、')}</strong> · {sourceLocation(source,h.start,h.text)??'快照第 '+(Array.from(source.text.slice(0,h.start)).length+1)+' 字'}

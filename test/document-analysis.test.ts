@@ -230,3 +230,24 @@ it('卡片标签取最内层分区，去重双向连线并排除驳回、断链�
     {...edge,to:'c',meta:{status:'rejected'}},{...edge,to:'a'}]))
     .toEqual(['合同 复查 · 关联 1 张卡片','未分组 · 关联 1 张卡片']);
 });
+
+import {searchSnapshot,snapshotScope} from '../src/core/snapshot-search';
+it('快照检索排除文件头和省略段，按原文位置保留同句否定词与重复句',()=>{
+  const source:Material={...a,fileVersion:{id:1,revision:2},fileScope:'focused',
+    text:'[文件卡] 预算审批.txt\n正文摘要：预算待定。审批完成。预算【中间省略】审批。预算尚未审批。预算尚未审批。'};
+  expect(snapshotScope(source).partial).toBe(true);
+  const hits=searchSnapshot(source,'审批 预算');
+  expect(hits.map(h=>source.text.slice(h.start,h.end))).toEqual(['预算尚未审批','预算尚未审批']);
+  expect(hits[1].matches[0].start).toBe(source.text.lastIndexOf('预算'));
+  expect(searchSnapshot(source,'预算审批')).toEqual([]);
+  expect(searchSnapshot(source,'预算 预算尚未')[0].matches[0].text).toBe('预算尚未');
+  expect(searchSnapshot({...source,layer:'问题'},'预算')).toEqual([]);
+  expect(searchSnapshot({...source,fileScope:'unavailable'},'预算')).toEqual([]);
+  expect(searchSnapshot(source,'中间省略')).toEqual([]);
+});
+it('自动对照与手工搜索同样排除文件名命中，正文第一句可精确定位',()=>{
+  const old:Material={...a,fileVersion:{id:1,revision:2},text:'[文件卡] 预算审批.txt\n正文摘要：预算审批完成。'};
+  const pin=premiseMatches([old],'预算审批')[1];
+  expect(comparePin(old,pin,{...old,text:old.text.replace('预算审批完成','计划调整')})).toEqual([]);
+  expect(comparePin(old,pin,old).map(h=>h.start)).toEqual([pin.start]);
+});

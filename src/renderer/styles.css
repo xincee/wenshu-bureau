@@ -1561,3 +1561,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .review-sources span {font-size:13px}
 .review-file-choice {margin:12px 0}
 .review-file-choice select {display:block;max-width:100%;margin-top:4px}
+.snapshot-search {margin-block:10px;padding:10px;border:1px solid var(--line);border-radius:8px}
+.snapshot-search .input {display:block;width:100%;min-width:0;margin-top:4px}
+.snapshot-search details {margin-top:8px;overflow-wrap:anywhere}

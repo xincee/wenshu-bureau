@@ -1,3 +1,4 @@
+import {snapshotScope,snapshotSentences} from './snapshot-search';
 import {verifyCitations} from "./lattice-evidence";
 import {type projectChecks,pinSource,readSnapshot,reportCardId,type Material} from './lattice';
 import {frameOf,type BoardEdge,type BoardItem,type CheckPin} from './projects';
@@ -97,10 +98,13 @@ export function comparePin(old:Material,pin:CheckPin,next:Material){
   const original=fields(pin.context);
   const hits:{start:number;text:string;changes:string[]}[]=[];
   // Compare whole clauses so a new leading negation cannot masquerade as a moved quote.
-  for(const part of next.text.matchAll(/[^。！？；\n]+/gu)){
-    const text=part[0].trim();
-    if(!text || text.includes('【中间省略】')) continue;
-    const start=part.index!+part[0].indexOf(text);
+  const scope=snapshotScope(next);
+  if(!scope.available) return [];
+  const oldBody=pin.start>=snapshotScope(old).start;
+  for(const part of snapshotSentences(next,oldBody?scope.start:0)){
+    const text=part.sentence.trim();
+    if(!text) continue;
+    const start=part.start+part.sentence.indexOf(text);
     if(text===pin.context.trim()){
       hits.push({start,text,changes:[start===pin.contextStart?'原句位置未变':'原句位置变化']});
       continue;
