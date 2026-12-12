@@ -1,7 +1,7 @@
 import type { MetricLocation } from '../core/analysis-metrics';
 import { AnalysisMap } from './AnalysisMap';
 import { indexPassages } from '../core/lattice-passages';
-import { replaceFinding, reviewedSummary } from '../core/lattice-coverage';
+import { pendingSynthesis, replaceFinding, reviewedSummary } from '../core/lattice-coverage';
 import { matchLenses, selectLenses } from '../core/lattice-match';
 import { EvidenceGrid } from './EvidenceGrid';
 import { QuoteContext } from './QuoteContext';
@@ -9,7 +9,7 @@ import { reviewFinding, citationOverview, timelineGroups, datedSources } from '.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
-import { coverageLabel, usableMaterial, sourceUsage, chooseLenses, type FileChoice, type CheckTask, type Finding, type Preview, type Report, type Run } from '../core/lattice';
+import { coverageLabel, usableMaterial, sourceUsage, chooseLenses, type FileChoice, type CheckTask, type Synthesis, type Finding, type Preview, type Report, type Run } from '../core/lattice';
 
 // S1, S2… can be reassigned when a question changes.
 function materialKey(m: Preview['materials'][number]) {
@@ -61,6 +61,8 @@ export function LatticeDialog({
   }, []);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<Report | undefined>(history?.report);
+  const [draftSummary,setDraftSummary] = useState<Synthesis>();
+  const [summaryError,setSummaryError] = useState('');
   const retryInput = useRef<{input:Run; scope:string} | undefined>(undefined);
   const [retry, setRetry] = useState<{row:Finding; trigger:HTMLButtonElement; candidate?:Finding; failure?:string}>();
   const [error, setError] = useState('');
@@ -88,6 +90,8 @@ export function LatticeDialog({
     setSelected(next.materials.filter((m) => usableMaterial(m) && (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
     setSourceReturn(undefined);
     setIssueReturn(undefined);
+    setDraftSummary(undefined);
+    setSummaryError('');
     retryInput.current = undefined;
     setRetry(undefined);
     setReport(undefined);
@@ -294,6 +298,22 @@ export function LatticeDialog({
       }
     }
   };
+  const synthesize = () => handle(async () => {
+    const original = retryInput.current;
+    if (!original || !report || busy || !review?.coverage.complete) return;
+    setSummaryError('');
+    currentRun.current = 'grid-' + crypto.randomUUID();
+    try {
+      const result = await api.latticeRun(projectId,{...original.input,
+        synthesis:{scope:original.scope,rows:report.rows}},currentRun.current);
+      if (!result.synthesis) throw Error('没有收到综合判断，原结果已保留');
+      if (mounted.current) setDraftSummary(result.synthesis);
+    } catch (err) {
+      if (mounted.current) setSummaryError(err instanceof Error ? err.message : String(err));
+    } finally {
+      currentRun.current = '';
+    }
+  });
   const apply = () =>
     handle(async () => {
       if (!report || !p) return;
@@ -338,7 +358,7 @@ export function LatticeDialog({
                 <button className="btn" disabled={busy} onClick={() => void handle(() => refresh(question))}>
                   返回选择资料
                 </button>
-                <button className="btn btn-primary" disabled={busy} data-testid="lattice-apply" onClick={apply}>
+                <button className="btn btn-primary" disabled={busy || !!draftSummary} data-testid="lattice-apply" onClick={apply}>
                   {preserveLayout ? '生成分析卡并保留原布局' : '确认生成分析卡并自动布局'}
                 </button>
               </>
@@ -411,6 +431,33 @@ export function LatticeDialog({
                       </div>
                     </li>
                   ); })}</ul>}
+                {!history && retryInput.current && review.warnings.includes(pendingSynthesis) &&
+                  (review.coverage.complete && review.warnings.length === 1 ?
+                    <div className="lg-synthesis">
+                      {draftSummary ? <div role="status">
+                        <h4>综合草稿</h4><p>{draftSummary.summary}</p>
+                        <strong>待核查</strong><p>{draftSummary.disagreement}</p>
+                        <button type="button" className="btn btn-primary" onClick={() => {
+                          setReport({...report,...draftSummary,resynthesized:true,consistencyWarnings:[]});
+                          setDraftSummary(undefined);
+                        }}>采用综合判断</button>{' '}
+                        <button type="button" className="btn" onClick={() => setDraftSummary(undefined)}>放弃草稿</button>
+                      </div> : <>
+                        <p>仅将原问题、当前判断和对应引文交给{p?.local ? '本机模型' : p?.host}，保留各视角原文。</p>
+                        <button type="button" className="btn btn-primary" disabled={busy} onClick={synthesize}>
+                          {busy ? '正在综合…' : '重新综合'}
+                        </button>
+                        {summaryError && <p role="alert" className="lg-warning">{summaryError}</p>}
+                      </>}
+                    </div> : <p>请先核对上方其余问题，再重新综合。</p>)}
+                {(draftSummary || report.resynthesized) && <div className="lg-review-links">
+                  <strong>参与综合的视角</strong>
+                  {report.rows.map((row,i) => <button type="button" key={row.model} className="lg-link" onClick={e => {
+                    setIssueReturn({index:i,trigger:e.currentTarget});
+                    findingEls.current.get(i)?.focus();
+                    findingEls.current.get(i)?.scrollIntoView({block:'center'});
+                  }}>{report.models.find(m => m.id === row.model)?.name} · {row.citations.length} 支持 · {row.counterCitations?.length ?? 0} 反向</button>)}
+                </div>}
                 <footer>{review.coverage.line}</footer>
               </section>
             )}
@@ -474,7 +521,7 @@ export function LatticeDialog({
                       <br />
                       <small>v{report.models.find((m) => m.id === r.model)?.version}</small>
                       {issueReturn?.index === i && <button className="lg-link lg-back" type="button"
-                        onClick={() => restore(issueReturn.trigger)}>返回复核提示</button>}
+                        onClick={() => restore(issueReturn.trigger)}>{draftSummary || report.resynthesized ? '返回综合判断' : '返回复核提示'}</button>}
                     </th>
                     <td data-label="判断与依据">
                       <p className="lg-judgment">{r.judgment}</p>
@@ -861,6 +908,7 @@ export function LatticeDialog({
             <button type="button" className="btn btn-primary" onClick={() => {
               if (!retry.candidate) return;
               const index = report.rows.indexOf(retry.row);
+              setSummaryError('');
               setReport(replaceFinding(report,retry.candidate));
               setIssueReturn(undefined);
               setSourceReturn(undefined);

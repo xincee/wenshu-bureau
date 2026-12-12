@@ -626,3 +626,28 @@ it('limits a retry to one original lens after cloud grant and refuses changed sc
   await expect(runLattice(store,null,id,input,cfg,send)).rejects.toThrow(/重新预览/);
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it('rechecks consent and exact evidence before synthesis, sends no full documents and refuses stale results', async () => {
+  const {store,id,run} = await setup();
+  const {report,retryContext} = await runLattice(store,null,id,run,cfg,async () => JSON.stringify({
+    rows:['dependency','alternatives','premortem'].map((model,i) => ({
+      model,judgment:['检测可能影响交付','存在改期风险','需要核对检测结果'][i],ref:'S1',quote:'检测报告推迟'})),
+  }));
+  const rows = report!.rows;
+  const input = {...run,grant:false,hash:retryContext!.hash,synthesis:{scope:retryContext!.scope,rows}};
+  const send = vi.fn(async () => JSON.stringify({summary:'排期需复核',disagreement:'核对签收记录', rows:[]}));
+  const request = latticeRequest(previewLattice(store,null,id,input,cfg),input);
+  expect(request.messages[1].content).not.toContain('12月22日');
+  expect(request.messages[1].content).not.toContain('6500');
+  expect(await runLattice(store,null,id,input,cfg,send)).toEqual({synthesis:{summary:'排期需复核',disagreement:'核对签收记录'}});
+  for (const changed of [rows.slice(1),[rows[0],rows[0],rows[2]],rows.map(r=>({...r,evidence:'部分匹配' as const})),
+    rows.map(r=>({...r,counterCitations:[{ref:'S2',quote:'报价 6500'}]}))]) {
+    await expect(runLattice(store,null,id,{...input,synthesis:{...input.synthesis,rows:changed}},cfg,send)).rejects.toThrow();
+  }
+  await expect(runLattice(store,null,id,{...input,grant:true},cfg,send)).rejects.toThrow(/重新预览/);
+  expect(send).toHaveBeenCalledTimes(1);
+  await expect(runLattice(store,null,id,input,cfg,async () => {
+    revokeLattice(store,id);
+    return send();
+  })).rejects.toThrow(/授权发生变化/);
+});

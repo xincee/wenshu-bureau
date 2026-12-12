@@ -50,7 +50,7 @@ try {
   core.reviewLens(db, draft.id, true);
   let calls = 0;
   let holdRetry = false, releaseRetry;
-  let cancellations = 0;
+  let cancellations = 0, summaries = 0;
   const chat = async (messages) => {
     calls++;
     assert(!JSON.stringify(messages).includes('6500'));
@@ -129,6 +129,16 @@ try {
         releaseRetry?.();
         return;
       case 'latticeRun':
+        if (args[1].synthesis) return core.runLattice(db,null,id,args[1],config,async messages => {
+          const data = JSON.parse(messages[1].content);
+          assert.equal(data.findings.length,3);
+          assert.match(data.findings[2].judgment,/如检测缺失/);
+          assert.equal(data.findings[0].against[0].quote,'报告延期四天');
+          assert(!JSON.stringify(data).includes('6500'));
+          assert(!JSON.stringify(data).includes('2026年12月18日'));
+          return JSON.stringify({summary:++summaries === 1 ? '产品已上线。' : '报告延期可能影响排期。',
+            disagreement:'请核对实际交付时间。'});
+        });
         if (args[1].retry) return core.runLattice(db,null,id,args[1],config,async messages => {
           if (holdRetry) await new Promise(resolve => { releaseRetry = resolve; });
           const data = JSON.parse(messages[1].content);
@@ -698,9 +708,23 @@ try {
   assert.match(await coverage.innerText(),/尚未重新综合/);
   assert.doesNotMatch(await coverage.innerText(),/摘要却给出/);
   assert.match(await findings.locator('tbody tr').nth(2).innerText(),/如检测缺失/);
+  const rebuild = coverage.getByRole('button',{name:'重新综合'});
+  await rebuild.click();
+  assert.match(await coverage.getByRole('alert').innerText(),/冲突/);
+  await rebuild.click();
+  await coverage.getByRole('button',{name:'放弃草稿'}).waitFor();
+  assert(await page.getByTestId('lattice-apply').isDisabled());
+  await coverage.getByRole('button',{name:'放弃草稿'}).click();
+  await rebuild.click();
+  await coverage.getByRole('button',{name:/失败预演 · 1 支持/}).click();
+  await findings.getByRole('button',{name:'返回综合判断'}).click();
+  await coverage.getByRole('button',{name:'采用综合判断'}).click();
+  assert.match(await coverage.innerText(),/报告延期可能影响排期/);
   await page.getByTestId('lattice-apply').click();
   await waitCount(4);
   const amended = JSON.parse(core.getBoard(db,id).items.find(i => i.meta?.latticeSnapshot).meta.latticeSnapshot).report;
+  assert.equal(amended.summary,'报告延期可能影响排期。');
+  assert.equal(amended.resynthesized,true);
   assert.match(amended.rows[2].judgment,/如检测缺失/);
   assert.equal(amended.rows[1].judgment,'存在调整排期的可能');
   core.saveBoard(db, id, {items:[{...items[0],text:'旧报价80元。'+'核对交付要求。'.repeat(115)+'甲报价120元，乙报价80元。甲库存80件。甲预算15万元。'}, {...items[1],text:'丙报价90元。丁报价50元/件。乙库存40件。乙预算20万元。'}],edges:[{id:'base-link',from:'n0',to:'n1',kind:'relation'}]});

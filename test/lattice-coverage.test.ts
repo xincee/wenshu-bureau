@@ -49,3 +49,17 @@ it('applies coverage checks to previously saved reports and flags partial citati
   expect(text).not.toContain('未经核查的共识');
   expect(text).not.toContain('都同意');
 });
+
+it('rejects template text, unsupported payment and schedule claims in a replacement summary', async () => {
+  const {verifySynthesis} = await import('../src/core/lattice-synthesis');
+  const items = ['本项目尚无银行到账记录','原计划周五上线','报告已交付'].map((text,i) =>
+    ({id:'S'+i,text,layer:'选中' as const,sensitive:false}));
+  const evidence = verifyRows(models.map((m,i)=>({model:m.id,judgment:items[i].text,ref:items[i].id,quote:items[i].text})),models,items);
+  const check = (summary:string,disagreement='请查银行交易流水') =>
+    verifySynthesis({summary,disagreement},evidence,models,items);
+  for (const text of ['对方未付款','对方已经付款','资金流向异常','产品已经延期','产品已上线','综合判断']) expect(()=>check(text)).toThrow();
+  expect(()=>check('情况待核实','仍待核查的具体问题')).toThrow();
+  expect(() => check('无法确认对方是否已付款。','本项目尚无银行到账记录，提示资金流向异常。')).toThrow(/资金异常/);
+  expect(check('报告已交付。')).toMatchObject({summary:'报告已交付。'});
+  expect(check('无法确认对方是否已付款。')).toMatchObject({summary:'无法确认对方是否已付款。'});
+});

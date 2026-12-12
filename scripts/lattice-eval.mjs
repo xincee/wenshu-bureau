@@ -101,6 +101,18 @@ try {
         result.retry = {finding, elapsedMs: Math.round(performance.now()-started)};
         const changed = core.replaceFinding(report,finding);
         assert.deepEqual(changed.rows.slice(0,2),report.rows.slice(0,2));
+        if (process.argv.includes('--synthesize')) {
+          result.stage = 'synthesis';
+          const start = performance.now();
+          const rebuilt = await core.runLattice(store,null,id,{...run,hash:retryContext.hash,
+            synthesis:{scope:retryContext.scope,rows:changed.rows}},cfg,async messages => {
+            const reply = invoke(exe, [], JSON.stringify(messages));
+            result.synthesisRaw = core.parseJsonReply(reply);
+            return reply;
+          });
+          result.synthesis = rebuilt.synthesis;
+          result.synthesisMs = Math.round(performance.now()-start);
+        }
         result.stage = 'review';
       }
       if (compactReplay) {

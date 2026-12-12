@@ -102,6 +102,7 @@ export interface Selection {
 }
 export type AnalysisMode = 'ordinary' | 'grid';
 export interface Run extends Selection {
+  synthesis?: { scope:string; rows:Finding[] };
   retry?: { model: string; scope: string };
   mode?: AnalysisMode;
   hash: string;
@@ -121,7 +122,9 @@ export interface Finding {
   check: string;
   evidence: '原文匹配' | '部分匹配' | '证据不足';
 }
+export type Synthesis = {summary:string; disagreement:string};
 export interface Report {
+  resynthesized?: true;
   mode?: AnalysisMode;
   indexed?: boolean;
   rows: Finding[];
@@ -418,6 +421,7 @@ export function readSnapshot(raw: string): Report | null {
       )
     )
       return null;
+    if (r.resynthesized !== undefined && r.resynthesized !== true) return null;
     if (r.mode !== undefined && r.mode !== 'ordinary' && r.mode !== 'grid') return null;
     const ids = new Set(r.models.map((model: Lens) => model.id));
     if (ids.size !== r.models.length || r.rows.some((row: Finding) => !ids.has(row.model))) return null;

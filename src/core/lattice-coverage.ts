@@ -61,7 +61,7 @@ export function analysisCoverage(models: Lens[], rows: Finding[]) {
   return { requested: models.length, answered, distinct, supported, notes, issues, complete, line };
 }
 
-const pendingSynthesis = '已单独更新视角，尚未重新综合。请对照各项判断。';
+export const pendingSynthesis = '已单独更新视角，尚未重新综合。请对照各项判断。';
 
 export function reviewedSummary(models: Lens[], rows: Finding[], summary: string, disagreement: string,
   savedWarnings: string[] = [], mode?: string, sources: Material[] = []) {
@@ -91,7 +91,7 @@ export function replaceFinding(report: Report, candidate: Finding): Report {
   if (report.rows.some(row => row.model !== candidate.model &&
     judgmentKey(row.judgment) === judgmentKey(candidate.judgment)))
     throw Error('新判断与其他视角重复，保留原结果');
-  return {...report, rows: report.rows.map(row => row.model === candidate.model ? candidate : row),
+  return {...report, resynthesized:undefined, rows: report.rows.map(row => row.model === candidate.model ? candidate : row),
     consistencyWarnings: [...new Set([...(report.consistencyWarnings ?? []).filter(note =>
       !/^待复核 · .+，摘要却给出(肯定|否定)结论$/.test(note)), pendingSynthesis])],
     summary:pendingSynthesis, disagreement:'请核对更新后的依据与其他视角是否一致。'};

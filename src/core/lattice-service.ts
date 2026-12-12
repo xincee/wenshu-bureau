@@ -1,3 +1,4 @@
+import { synthesisMessages, verifySynthesis } from './lattice-synthesis';
 import { focusedFile } from './lattice-file-focus';
 import { indexPassages, resolvePassage, type Passage } from './lattice-passages';
 import { reviewedSummary, usableJudgment } from './lattice-coverage';
@@ -24,6 +25,7 @@ import {
   type Run,
   type Selection,
   type Finding,
+  type Synthesis,
 } from './lattice';
 
 const catalogKey = 'lattice.catalog.v1';
@@ -300,12 +302,16 @@ export function latticeRequest(pre: Preview, run: Run) {
   if (run.retry && (ordinary || run.grant || run.extract || run.renew || active.length !== 1 ||
     run.retry.scope !== retryScope(pre.hash, run))) throw Error('补充分析范围已变化，请重新预览');
   if (!pre.local && custom.some((m) => !run.confirmed.includes(m.id))) throw Error('请单独确认自定义模型');
+  if (run.synthesis && (ordinary || run.retry || run.grant || run.extract || run.renew ||
+    run.synthesis.scope !== retryScope(pre.hash, run))) throw Error('综合范围已变化，请重新预览');
   const rules = active.map(({ id, name, method, limit }) => ({ id, name, method, limit }));
   const question = sources.find((s) => s.layer === '问题')?.text;
   const passages = run.indexed && !run.extract ? indexPassages(sources) : null;
   const data = passages?.map(({ id, quote }) => ({ id, text: quote })) ?? sources.filter((s) => s.layer !== '问题').map((s) => ({ id: s.id, text: s.text }));
   if (text.length + (target?.name.length ?? 0) + custom.reduce((n, m) => n + lensCost(m), 0) > pre.budget)
     throw Error('资料超过 AI 字数预算，请减少勾选或调整设置');
+  if (run.synthesis) return {sources, models:active, target, passages,
+    messages:synthesisMessages(run.synthesis.rows, active, sources, pre.budget)};
   const task = ordinary
     ? '做普通资料分析，回答问题并按重要性提炼 1 至 12 条有原文依据的信息，不进行多视角推演。提取关键事实、数据、时间、风险和行动，保留数值单位、主体与时间，区分计划与实际。无依据不要填充。每条 category 选事实、数据、时间、风险、行动之一。ref 是材料编号。' +
       (passages ? '直接选择原句编号，保留点号和序号。' : 'quote 复制对应材料的连续原文。') +
@@ -438,12 +444,13 @@ export async function runLattice(
   c: AiConfig,
   send: ChatFn,
   current = () => c,
-): Promise<{ report?: Report; draft?: Lens; finding?: Finding; retryContext?: {hash:string; scope:string} }> {
+): Promise<{ synthesis?: Synthesis; report?: Report; draft?: Lens; finding?: Finding; retryContext?: {hash:string; scope:string} }> {
   const preview = () => previewLattice(store, content, id, run, current());
   const pre = preview();
   const { sources, models, messages, target, passages } = latticeRequest(pre, run);
   const raw = parseJsonReply(await send(messages));
   if (preview().hash !== pre.hash) throw Error('分析期间资料或授权发生变化，请重新预览');
+  if (run.synthesis) return {synthesis:verifySynthesis(raw,run.synthesis.rows,models,sources)};
   const source = sources.find((s) => s.id === raw?.ref && s.layer !== '问题');
   if (run.extract) {
     const name = str(raw?.name, 48),
