@@ -1,0 +1,53 @@
+import {datedSources} from './lattice-evidence';
+import type {Material} from './lattice';
+
+function schedule(text:string) {
+  // The timeline is chronological. Match revisions by source order instead.
+  const dates=datedSources([{id:'note',layer:'选中',sensitive:false,text}])
+    .sort((a,b)=>a.start-b.start);
+  return dates.map(event=>{
+    const end=event.start+event.date.length;
+    const left=text.slice(0,event.start).split(/[。；;\n]/u).pop()!.trimStart();
+    const right=text.slice(end).split(/[。；;\n]/u)[0].trimEnd();
+    const named=left.match(/^(.+?)(?:计划|预计)?(交付日期|交付日|交货日期|交货日|交期|发货日期|发货日|截止日期|截止日|截止时间|截止)\s*(?:为|是|[:：])?\s*$/u);
+    const planned=left.match(/^(.+?)(?:(?:计划|预计|预定)于?|定于)\s*$/u);
+    const subject=(named?.[1] ?? planned?.[1] ?? '').trim();
+    const kind=named?.[2] ?? right.trim();
+    if (!event.year || !/^[\p{L}\d _-]{1,60}$/u.test(subject) ||
+        !/\p{L}/u.test(subject) || /未|已|实际|不|无|否|非|取消|作废|撤销|拟|可能|预计会|暂定|待定|如果|建议|原定|延期|推迟|提前|调整|变更|改为|最迟|计划$|预计$/u.test(subject) ||
+        (named ? !!right : !planned || !/^(交付|交货|发货)$/u.test(kind))) return;
+    const day=Date.UTC(event.year,event.month-1,event.day)/86400000;
+    return {subject,kind,day,date:event.date,start:event.start-left.length,end:end+right.length};
+  });
+}
+
+export function noteDateChange(source:Pick<Material,'text'|'truncated'>,current:string,quote:string) {
+  const header=source.text.match(/^\[(?:便签|文字)\]\n/);
+  if (!header || source.truncated || !quote || /\[(?:凭据|密钥|邮箱|号码)\]|…|【中间省略】/.test(source.text)) return;
+  const old=source.text.slice(header[0].length);
+  const now=current.replace(/\r\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+  if (now.length>2400) return;
+  const at=old.indexOf(quote);
+  if (at<0 || at!==old.lastIndexOf(quote) || now.includes(quote)) return;
+  const before=schedule(old),after=schedule(now);
+  if (before.length!==after.length) return;
+  const candidates=before.filter(e=>e && e.start>=at && e.end<=at+quote.length);
+  const a=candidates[0];
+  if (!a || candidates.length!==1) return;
+  const b=after[before.indexOf(a)];
+  if (!b || a.subject!==b.subject || a.kind!==b.kind || b.day===a.day) return;
+  for (const snapshot of [before,after]) {
+    if (snapshot.filter(e=>e?.subject===a.subject && e.kind===a.kind).length!==1) return;
+  }
+  // Require all surrounding text to stay fixed; independent deadlines may change together.
+  const skeleton=(text:string,events:typeof before)=>{
+    let result=text;
+    for (const e of [...events].reverse()) if (e) {
+      const chunk=text.slice(e.start,e.end);
+      result=result.slice(0,e.start)+chunk.replace(e.date,'#')+result.slice(e.end);
+    }
+    return result;
+  };
+  if (skeleton(old,before)!==skeleton(now,after)) return;
+  return {before:a.date,after:b.date,days:b.day-a.day};
+}

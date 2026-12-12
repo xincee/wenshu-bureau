@@ -1483,3 +1483,9 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-budget input {min-width:0;max-width:100%;width:12em;flex:1 1 8em;border:1px solid var(--line);border-radius:5px;padding:6px;color:var(--text);background:var(--panel)}
 .lg-budget small {display:block;margin:5px 0;color:var(--text-2);font-size:12px}
 .lg-budget [role=alert] {color:var(--warn-text-strong)}
+.lg-date-change {display:grid;gap:4px;max-width:360px;margin-block:6px 12px;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-variant-numeric:tabular-nums}
+.lg-date-change b {font-size:14px}
+.lg-date-change span {display:inline-block;min-width:4em;color:var(--text-2)}
+.lg-date-change time {display:inline-block}
+.lg-date-change div:last-child time {color:var(--primary);font-weight:600}
+.lg-review-date {display:inline-block;max-width:100%;font-variant-numeric:tabular-nums}

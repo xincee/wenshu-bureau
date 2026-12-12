@@ -1407,6 +1407,37 @@ try {
   assert.match(await impact.locator('.lg-impact-row:focus').innerText(),/甲库存80件/);
   await page.keyboard.press('Escape');
   assert.equal(calls,impactCalls);
+  {
+    const schedule81 = ['甲合同交付日为2026年12月30日','乙发货日2026-12-30'];
+    const scheduleCard = {...items[0],text:schedule81.join('。')};
+    core.saveBoard(db,id,{items:[scheduleCard],edges:[]});
+    const dateInput={ids:['n0'],question:'',mode:'ordinary',include:['S1'],confirmed:['S1'],grant:true};
+    const datePreview=core.previewLattice(db,null,id,dateInput,config);
+    const dateReport=await core.runLattice(db,null,id,{...dateInput,hash:datePreview.hash},config,async()=>
+      JSON.stringify({summary:'核对两项排期。',rows:schedule81.map(quote=>({category:'时间',judgment:quote,ref:'S1',quote}))}));
+    const dateBoard=core.addReport(core.getBoard(db,id),dateReport.report,()=> 'date81');
+    dateBoard.items.find(i=>i.id==='n0').text='甲合同交付日为2027年1月2日。乙发货日2026-12-28';
+    core.saveBoard(db,id,dateBoard);
+    await page.reload();
+    await page.getByTestId('lattice-history').click();
+    const dateChanges=impact.getByTestId('date-change');
+    assert.doesNotMatch(await impact.innerText(),/2027年|2026-12-28/);
+    await impact.getByRole('button',{name:/允许本次在本机比对 S1/}).press('Enter',{timeout:4000});
+    assert.deepEqual(await dateChanges.locator('b').allTextContents(),['推迟 3 个自然日','提前 2 个自然日']);
+    assert.deepEqual(await dateChanges.locator('time').allTextContents(),['2026年12月30日','2027年1月2日','2026-12-30','2026-12-28']);
+    await page.setViewportSize({width:420,height:940});
+    assert(await impact.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    const dateLabels=impact.locator('.lg-review-date');
+    assert.equal(await dateLabels.count(),2);
+    assert(await dateLabels.evaluateAll(els=>els.every(el=>el.getClientRects().length===1 && el.scrollWidth<=el.clientWidth+1)));
+    if (process.env.PAIR_CAPTURE) await impact.screenshot({path:process.env.PAIR_CAPTURE+'-dates.png'});
+    await impact.getByRole('button',{name:'撤销本次比对 S1'}).press('Enter');
+    assert.equal(await dateChanges.count(),0);
+    assert.doesNotMatch(await impact.innerText(),/2027年|2026-12-28/);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({width:1320,height:860});
+    assert.equal(calls,impactCalls);
+  }
   // Exercise the actual grid parser, snapshot and scoped links together.
   core.saveBoard(db,id,{items:[{...items[0],text:'原计划周五开售。开售前必须检测。'},
     {...items[1],text:'检测报告尚未交付。销售部称已获豁免。'}],edges:[]});

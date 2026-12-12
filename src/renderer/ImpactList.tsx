@@ -141,24 +141,34 @@ function ImpactGroup({projectId,reportKey,group,jump}:{
     </p>}
     {rows.map((row,i)=><div key={row.index} className="lg-impact-row" tabIndex={-1}
       ref={el=>{if(el) rowNodes.current.set(row.index,el); else rowNodes.current.delete(row.index);}}>
-      <p>{row.active.length>0 && <strong>{row.active.join(' · ')} · </strong>}{row.judgment}</p>
+      <p>{row.active.length>0 && <strong>{row.active.join(' · ')} · </strong>}<ReviewText text={row.judgment}/></p>
       {row.evidence.map(({quote,direction},j)=>{
         const status = comparison && !needsConsent ? comparison.check(quote) : blocked ? undefined : result?.[i]?.[j];
         const key = row.index+':'+j;
         const start = preview?.locations.get(key);
         const chart = start===undefined ? undefined : preview?.charts.get(start);
+        const date = !chart && !needsConsent && status==='当前未找到原句' ? comparison?.dateChange(quote) : undefined;
         const same = quote===row.judgment;
         return <div className="lg-impact-proof" key={quote}>
-          <span>{direction}{same && !status && ' · 与判断相同'}</span>{!same && quote}
+          <span>{direction}{same && !status && ' · 与判断相同'}</span>{!same && <ReviewText text={quote}/>}
           {chart ? (preview?.first.get(chart.change.start)===key ?
             <ChangeChart projectId={projectId} card={group.cardId} change={chart.change} max={chart.max} rows={[...chart.rows]} locate={locate}/> :
             <button type="button" className="lg-link" onClick={()=>locate([...chart.rows][0])}>
               查看同一引文的变化图
-            </button>) : status && <div className="lg-quote-status"  data-inline={same}>{status}</div>}
+            </button>) : date ? <div className="lg-date-change" data-testid="date-change">
+              <b>{date.days>0?'推迟':'提前'} {Math.abs(date.days)} 个自然日</b>
+              <div><span>原日期</span> <time>{date.before}</time></div>
+              <div><span>现日期</span> <time>{date.after}</time></div>
+            </div> : status && <div className="lg-quote-status"  data-inline={same}>{status}</div>}
         </div>;
       })}
     </div>)}
   </section>;
+}
+
+function ReviewText({text}:{text:string}) {
+  return <>{text.split(/(\d{4}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2})/u).map((part,index)=>
+    index%2 ? <time key={index} className="lg-review-date">{part}</time> : part)}</>;
 }
 
 function ChangeChart({projectId,card,change,max,rows,locate}:{
