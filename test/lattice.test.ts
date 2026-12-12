@@ -90,6 +90,7 @@ it('keeps reports in preview, rejects invented quotes, persists one traceable re
   expect(restored?.models.map((m) => m.version)).toEqual(report!.models.map((m) => m.version));
   expect(card.meta!.latticeSnapshot).not.toContain('6500');
   expect(readSnapshot('{')).toBeNull();
+  expect(readSnapshot(JSON.stringify({ schema: 1, report: { ...report, models: [] } }))).toBeNull();
   expect(readSnapshot(JSON.stringify({ schema: 1, report: { ...report, rows: [null] } }))).toBeNull();
   expect(isDerivedCardStale(loaded, card)).toBe(false);
   loaded.items.find((i) => i.id === 'c28')!.text += '调整';

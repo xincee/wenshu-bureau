@@ -18,21 +18,30 @@ function states(text: string) {
   return result;
 }
 
-export function summaryWarnings(rows: { judgment: string }[], summary: string) {
+// Rebuild only exact, reproducible notices for older snapshots whose raw
+// summary was withheld. Never infer a target from a partial subject match.
+export function consistencyIssues(rows: { judgment: string }[], summary: string, saved: string[] = []) {
   const findings = rows.map((row) => states(row.judgment));
-  const warnings: string[] = [];
-  for (const [key, claims] of states(summary)) {
+  const issues = new Map<string, number[]>(saved.map((note) => [note, []]));
+  const assertions = states(summary);
+  const keys = new Set(findings.flatMap((row) => [...row.keys()]));
+  for (const key of keys) {
     const known = new Set(findings.flatMap((row) => [...(row.get(key) ?? [])]));
-    if (!known.size) continue;
-    for (const claim of claims) {
-      if (claim === '未知') continue;
+    for (const claim of ['肯定', '否定']) {
       const opposite = claim === '肯定' ? '否定' : '肯定';
       if (!known.has(opposite) && known.has(claim)) continue;
       const reason = known.has(opposite)
         ? known.has(claim) ? '逐项判断存在分歧' : '逐项判断中有相反结论'
         : '逐项判断仅表示无法确认';
-      warnings.push('待复核 · ' + key.replace(/^·/u, '') + ' · ' + reason + '，摘要却给出' + claim + '结论');
+      const note = '待复核 · ' + key.replace(/^·/u, '') + ' · ' + reason + '，摘要却给出' + claim + '结论';
+      if (assertions.get(key)?.has(claim) || saved.includes(note)) {
+        issues.set(note, findings.flatMap((row, i) => row.has(key) ? [i] : []));
+      }
     }
   }
-  return warnings;
+  return [...issues].map(([note, indices]) => ({ note, indices }));
+}
+
+export function summaryWarnings(rows: { judgment: string }[], summary: string) {
+  return consistencyIssues(rows, summary).map((issue) => issue.note);
 }

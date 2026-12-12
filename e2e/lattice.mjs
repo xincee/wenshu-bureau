@@ -55,10 +55,10 @@ try {
     assert(!JSON.stringify(messages).includes('报告核验法'));
     assert(!JSON.stringify(messages).includes('按检测报告核实上线资格'));
     return JSON.stringify({
-      summary: '报告可能影响排期',
+      summary: '报告可能影响排期，产品已上线。',
       disagreement: '未确定上线日期',
       rows: [
-        { model: 'dependency', check: '核对报告交付日期', judgment: '上线可以如期进行', counterRef: 'S2', counterQuote: '报告延期四天', ref: 'S1', quote: '上线前需检测报告' },
+        { model: 'dependency', check: '核对报告交付日期', judgment: '上线可以如期进行，无法确认产品已上线。', counterRef: 'S2', counterQuote: '报告延期四天', ref: 'S1', quote: '上线前需检测报告' },
         { model: 'alternatives', check: '核对报告交付日期。', judgment: '存在调整排期的可能', ref: 'S2', quote: '报告延期四天' },
         { model: 'premortem', check: '确认客户可接受的排期', judgment: '需核实客户要求', ref: 'S3', quote: '编造内容' },
       ],
@@ -138,6 +138,17 @@ try {
   assert.match(coverageText, /请求 3 个视角 · 有效返回 3 · 不同判断 3 · 有支持引文 2/);
   assert.match(coverageText, /缺少支持引文 · 失败预演/);
   assert(!coverageText.includes('报告可能影响排期'));
+  const checkLinks = async () => {
+    const link = coverage.getByRole('button', { name: '查看前置条件 · 支持 1 · 反向 1' });
+    await link.focus();
+    await page.keyboard.press('Enter');
+    const focused = page.locator('.lg-findings tr:focus');
+    assert.match(await focused.innerText(), /无法确认产品已上线/);
+    await coverage.getByRole('button', { name: /查看失败预演 · 缺支持引文/ }).click();
+    assert.match(await focused.innerText(), /需核实客户要求/);
+    assert.equal(await coverage.getByRole('button').count(), 2);
+  };
+  await checkLinks();
   if (process.env.COVERAGE_CAPTURE) await coverage.screenshot({ path: process.env.COVERAGE_CAPTURE });
   assert.equal(calls, 1);
   assert.equal(await page.locator('.lattice .lg-scroll tbody tr').count(), 3);
@@ -208,6 +219,30 @@ try {
   await waitCount(4);
   assert.equal(await page.getByTestId('lattice-auto').getAttribute('aria-pressed'), 'true');
   const positions = () => core.getBoard(db, id).items.map(({ id, x, y }) => [id, x, y]);
+  const insight = page.locator('.pb-insight');
+  assert.equal(await insight.locator('.pb-insight-row').count(), 3);
+  assert.match(await insight.innerText(), /待复核/);
+  assert.match(await insight.locator('.pb-insight-row').first().innerText(), /S1/);
+  const cardBody = page.locator('[data-lattice] .pb-derived-body');
+  const initialZoom = await page.getByTestId('board-zoom').innerText();
+  await cardBody.hover();
+  await page.mouse.wheel(0, 210);
+  await page.waitForFunction(() => document.querySelector('[data-lattice] .pb-derived-body').scrollTop > 0);
+  assert.equal(await page.getByTestId('board-zoom').innerText(), initialZoom);
+  await cardBody.evaluate((body) => { body.scrollTop = 0; });
+  for (const title of ['缩小', '放大']) {
+    await page.locator('.pb-tool[title="' + title + '"]').click();
+    assert(await cardBody.evaluate((body) => {
+      const heading = body.querySelector('strong');
+      const original = heading.textContent;
+      heading.textContent = '计划' + 'ABCD1234'.repeat(50);
+      const fits = body.scrollWidth <= body.clientWidth + 1 &&
+        body.getBoundingClientRect().bottom <= body.nextElementSibling.getBoundingClientRect().top + 1;
+      heading.textContent = original;
+      return fits;
+    }));
+  }
+  if (process.env.INSIGHT_CAPTURE) await page.locator('[data-lattice]').first().screenshot({ path: process.env.INSIGHT_CAPTURE });
   const applied = positions();
   assert.equal(core.getBoard(db, id).edges.length, 2);
   await page.getByTestId('lattice-history').click();
@@ -215,6 +250,7 @@ try {
   assert.equal(await page.getByRole('button', { name: '查看反向来源 S2' }).count(), 1);
   assert.equal(await page.getByTestId('lattice-apply').count(), 0);
   assert.equal(await coverage.innerText(), coverageText);
+  await checkLinks();
   assert(!core.getBoard(db, id).items.find((it) => it.meta?.latticeSnapshot).text.includes('报告可能影响排期'));
   await page.keyboard.press('Escape');
   await page.getByTestId('board-undo').click();

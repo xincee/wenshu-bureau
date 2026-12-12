@@ -97,7 +97,7 @@ export function LatticeDialog({
     if (!history) void handle(() => refresh(''));
   }, []);
   const p = preview;
-  const review = report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings);
+  const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings), [report]);
   const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
   const passages = useMemo(() => indexPassages(sources), [sources]);
   const matches = useMemo(() => matchLenses(p?.models ?? [], sources), [p, sources]);
@@ -108,6 +108,7 @@ export function LatticeDialog({
   const choose = (id: string, value: boolean) => setChoices((prev) => new Map(prev).set(id, value));
   const models = chooseLenses(sources.map((s) => s.text).join(' '));
   const dates = datedSources(report?.sources ?? sources);
+  const findingEls = useRef(new Map<number, HTMLTableRowElement>());
   const sourceEls = useRef(new Map<string, HTMLElement>());
   const jump = (id: string) => {
     const details = sourceEls.current.get(id);
@@ -275,7 +276,25 @@ export function LatticeDialog({
                 <p>{review.summary}</p>
                 {review.accepted
                   ? <p><strong>分歧与盲区</strong>　{review.disagreement}</p>
-                  : <ul>{[...review.coverage.notes, ...review.warnings].map((note) => <li key={note}>{note}</li>)}</ul>}
+                  : <ul>{review.issues.map(({ note, indices }, index) => (
+                    <li key={index}>
+                      {note}
+                      <div className="lg-review-links">
+                        {indices.map((i) => {
+                          const row = report.rows[i];
+                          const name = report.models.find((model) => model.id === row.model)?.name;
+                          return <button type="button" key={i} className="lg-link" onClick={() => {
+                            const target = findingEls.current.get(i);
+                            target?.focus({ preventScroll: true });
+                            target?.scrollIntoView({ block: 'center', inline: 'nearest' });
+                          }}>
+                            查看{name} · {row.citations.length ? '支持 ' + row.citations.length : '缺支持引文'}
+                            {' · 反向 '}{row.counterCitations?.length ?? 0}
+                          </button>;
+                        })}
+                      </div>
+                    </li>
+                  ))}</ul>}
                 <footer>{review.coverage.line}</footer>
               </section>
             )}
@@ -327,8 +346,11 @@ export function LatticeDialog({
                 </tr>
               </thead>
               <tbody>
-                {report.rows.map((r) => (
-                  <tr key={r.model}>
+                {report.rows.map((r, i) => (
+                  <tr key={r.model} tabIndex={-1} ref={(el) => {
+                    if (el) findingEls.current.set(i, el);
+                    else findingEls.current.delete(i);
+                  }}>
                     <th scope="row">
                       {report.models.find((m) => m.id === r.model)?.name}
                       <br />

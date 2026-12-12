@@ -1,6 +1,7 @@
 import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
-import {arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
+import { reviewedSummary } from '../core/lattice-coverage';
+import {reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, fmtDate, fmtSize, isDerivedCardStale, thumbUrl,
@@ -495,6 +496,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       if ((e.target as HTMLElement).closest('.pb-drawer, textarea')) return;
+      const body = (e.target as HTMLElement).closest('[data-lattice] .pb-derived-body');
+      if (!e.ctrlKey && body && body.scrollHeight > body.clientHeight) return;
       e.preventDefault();
       if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
       else setVp((v) => ({ ...v, x: v.x - e.deltaX }));
@@ -2206,6 +2209,15 @@ function BoardItemView({
     };
   }, [editing]);
 
+  const snapshot = it.meta?.latticeSnapshot;
+  const insight = useMemo(() => {
+    if (!snapshot) return null;
+    const report = readSnapshot(snapshot);
+    // Keep manually edited text visible, even when the original snapshot remains.
+    if (!report || it.text !== reportText(report)) return null;
+    const review = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings);
+    return { report, review };
+  }, [snapshot, it.text]);
   const derivedKind = it.meta?.derivedKind;
   const collapsed = !!it.meta?.collapsed;
   const locked = !!it.meta?.locked;
@@ -2283,14 +2295,35 @@ function BoardItemView({
           </div>
         )}
 
-        <div className="pb-derived-body">
-          {editing ? editor : (
+        <div className="pb-derived-body" tabIndex={snapshot && !collapsed ? 0 : undefined}>
+          {editing ? editor : insight ? (
+            <div className="pb-insight" data-testid="derived-conclusion">
+              <strong>{insight.report.question || '思维格栅'}</strong>
+              {!collapsed && <>
+                <div className="pb-insight-meta" data-review={!insight.review.accepted}>
+                  <b>{insight.review.accepted ? '综合推断' : '待复核'}</b>
+                  <span>{insight.report.sources.filter((source) => source.layer !== '问题').length} 份资料</span>
+                  <span>{insight.review.coverage.supported} / {insight.review.coverage.requested} 个视角有引文</span>
+                </div>
+                {insight.review.accepted ? <p>{insight.review.summary}</p> : (
+                  <ul>{insight.review.issues.map(({ note }, i) => <li key={i}>{note.replace(/^待复核 · /u, '')}</li>)}</ul>
+                )}
+                {insight.report.rows.map((row) => (
+                  <div className="pb-insight-row" key={row.model}>
+                    <b>{insight.report.models.find((model) => model.id === row.model)?.name}</b>
+                    <span>{[...new Set(row.citations.map((citation) => citation.ref))].join('、') || '缺支持引文'}</span>
+                    <p>{row.judgment}</p>
+                  </div>
+                ))}
+              </>}
+            </div>
+          ) : (
             <div className={`pb-derived-conclusion ${collapsed ? 'clamp' : ''}`} data-testid="derived-conclusion">
               {it.text || '（暂无结论）'}
             </div>
           )}
 
-          {!collapsed && !editing && (
+          {!collapsed && !editing && !insight && (
             <div className="pb-derived-details" data-testid="derived-details">
               {m.points && m.points.length > 0 && (
                 <ul className="pb-derived-points">

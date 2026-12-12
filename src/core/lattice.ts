@@ -315,6 +315,8 @@ export function readSnapshot(raw: string): Report | null {
       )
     )
       return null;
+    const ids = new Set(r.models.map((model: Lens) => model.id));
+    if (ids.size !== r.models.length || r.rows.some((row: Finding) => !ids.has(row.model))) return null;
     return r;
   } catch {
     return null;

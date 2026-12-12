@@ -1,4 +1,4 @@
-import { summaryWarnings } from './lattice-consistency';
+import { consistencyIssues } from './lattice-consistency';
 import type { Finding, Lens } from './lattice';
 
 // Preserve internal punctuation, numerical signs and word boundaries.
@@ -15,54 +15,60 @@ export function usableJudgment(text: string) {
 }
 
 export function analysisCoverage(models: Lens[], rows: Finding[]) {
-  const missing: string[] = [], repeated: string[] = [], unsupported: string[] = [], partial: string[] = [];
-  const groups = new Map<string, string[]>();
+  const missing: Lens[] = [], repeated: Lens[] = [], unsupported: Lens[] = [], partial: Lens[] = [];
+  const groups = new Map<string, Lens[]>();
   let answered = 0, supported = 0;
   for (const model of models) {
     const matches = rows.filter((r) => r.model === model.id);
     const row = matches[0];
     if (matches.length > 1 || row?.judgment === '模型重复返回该视角') {
-      repeated.push(model.name);
+      repeated.push(model);
       continue;
     }
     if (!row || !usableJudgment(row.judgment)) {
-      missing.push(model.name);
+      missing.push(model);
       continue;
     }
     answered++;
     const key = judgmentKey(row.judgment);
     const names = groups.get(key) ?? [];
-    names.push(model.name);
+    names.push(model);
     groups.set(key, names);
-    if (!row.citations.length) unsupported.push(model.name);
+    if (!row.citations.length) unsupported.push(model);
     else {
       supported++;
-      if (row.evidence !== '原文匹配') partial.push(model.name);
+      if (row.evidence !== '原文匹配') partial.push(model);
     }
   }
   const duplicates = [...groups.values()].filter((group) => group.length > 1);
-  const notes = [
-    missing.length && '未返回有效判断 · ' + missing.join('、'),
-    repeated.length && '同一视角多次返回，已排除 · ' + repeated.join('、'),
-    ...duplicates.map((group) => '判断文字重复 · ' + group.join('、')),
-    unsupported.length && '缺少支持引文 · ' + unsupported.join('、'),
-    partial.length && '部分引文未匹配 · ' + partial.join('、'),
-  ].filter((s): s is string => typeof s === 'string');
+  const issue = (label: string, group: Lens[]) => ({
+    note: label + ' · ' + group.map((model) => model.name).join('、'),
+    indices: rows.flatMap((row, i) => group.some((model) => model.id === row.model) ? [i] : []),
+  });
+  const issues = [
+    ...(missing.length ? [issue('未返回有效判断', missing)] : []),
+    ...(repeated.length ? [issue('同一视角多次返回，已排除', repeated)] : []),
+    ...duplicates.map((group) => issue('判断文字重复', group)),
+    ...(unsupported.length ? [issue('缺少支持引文', unsupported)] : []),
+    ...(partial.length ? [issue('部分引文未匹配', partial)] : []),
+  ];
+  const notes = issues.map((item) => item.note);
   const distinct = groups.size;
   const complete = models.length >= 2 && !notes.length;
   const line = '请求 ' + models.length + ' 个视角 · 有效返回 ' + answered +
     ' · 不同判断 ' + distinct + ' · 有支持引文 ' + supported;
-  return { requested: models.length, answered, distinct, supported, notes, complete, line };
+  return { requested: models.length, answered, distinct, supported, notes, issues, complete, line };
 }
 
 export function reviewedSummary(models: Lens[], rows: Finding[], summary: string, disagreement: string,
   savedWarnings: string[] = []) {
   const coverage = analysisCoverage(models, rows);
-  const warnings = [...new Set([...savedWarnings, ...summaryWarnings(rows, summary)])];
+  const conflicts = consistencyIssues(rows, summary, savedWarnings);
+  const warnings = conflicts.map((item) => item.note);
   const accepted = coverage.complete && !warnings.length;
   const reason = coverage.complete ? '综合判断与逐项判断不一致' : '分析覆盖不完整';
   return {
-    coverage, warnings, accepted,
+    coverage, warnings, accepted, issues: [...coverage.issues, ...conflicts],
     summary: accepted ? summary : reason + '，暂不采纳综合判断。请逐项核对下方结果。',
     disagreement: accepted ? disagreement : [...coverage.notes, ...warnings].join('；') || '有效视角不足两个',
   };
