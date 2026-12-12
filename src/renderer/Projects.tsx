@@ -1,3 +1,4 @@
+import { quotedMetrics } from '../core/analysis-metrics';
 import { ExportModal } from './ExportModal';
 import { FileLabel } from './FileLabel';
 import { CheckOverview } from './CheckOverview';
@@ -273,7 +274,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [dropHot, setDropHot] = useState(false);
   const [showChecks, setShowChecks] = useState(false);
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
-  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;ref?:string}|null>(null);
+  const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;ref?:string;metric?:string}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const layoutKey = 'lattice-auto-' + projectId;
   const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
@@ -2075,9 +2076,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               onText={(t) => { setText(it.id, t); setEditing(null); }}
               onToggleCollapse={() => void toggleDerivedMeta(it, { collapsed: !it.meta?.collapsed })}
               onToggleLock={() => void toggleDerivedMeta(it, { locked: !it.meta?.locked })}
-              onHistory={()=>{
+              onHistory={metric=>{
                 const saved=readSnapshot(it.meta?.latticeSnapshot??'');
-                if(saved)setHistoryGrid({source:it.id,report:saved});
+                if(saved)setHistoryGrid({source:it.id,report:saved,metric});
                 else toast('无法读取历史矩阵，原卡摘要仍可查看','error');
               }}
               onRecompute={() => recomputeDerivedCard(it)}
@@ -2287,7 +2288,7 @@ function BoardItemView({
   premiseWarning: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
-  onToggleTask: () => void; onHistory: () => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
+  onToggleTask: () => void; onHistory: (metric?: string) => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
   onMenu: (e: React.MouseEvent) => void;
 }) {
   const { locale } = useLocale();
@@ -2313,7 +2314,12 @@ function BoardItemView({
     if (!report || (it.text !== reportText(report) &&
         (!report.sources.some(s => s.compareAt) || it.text !== reportText({ ...report, sources: [] })))) return null;
     const review = reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources);
-    return { report, review };
+    const charts = review.accepted ? quotedMetrics(report) : [];
+    const [group, points] = charts[0] ?? [];
+    const max = points ? Math.max(...points.slice(0, 4).map(p => p.value)) : 0;
+    const question = report.question && !['普通分析', '思维格栅'].includes(report.question) ? report.question : '';
+    const heading = question || (review.accepted ? review.summary : review.issues.length + ' 项待复核');
+    return { report, review, group, points, max, heading, question };
   }, [snapshot, it.text]);
   const derivedKind = it.meta?.derivedKind;
   const collapsed = !!it.meta?.collapsed;
@@ -2358,6 +2364,10 @@ function BoardItemView({
     body = (
       <div className={`pb-derived-inner is-${derivedKind} ${collapsed ? 'is-collapsed' : ''}`}>
         <div className={`pb-derived-head is-${derivedKind}`}>
+          {insight ? <>
+            <span className="pb-derived-kind">{insight.report.mode === 'ordinary' ? '普通分析' : '思维格栅'}</span>
+            {collapsed && insight.question && !insight.review.accepted && <b className="pb-review-state">待复核</b>}
+          </> : <>
           <span className="pb-derived-kind">{derivedKind === 'relation' ? '关联分析卡' : '综合洞察卡'}</span>
           <span className="pb-derived-badge" data-testid="derived-type-badge">
             {derivedKind === 'relation' ? (m.relationType || '关联') : `综合 ${m.sourceItemIds?.length ?? 0} 张卡`}
@@ -2365,19 +2375,24 @@ function BoardItemView({
           {m.perspective && m.perspective !== '通用洞察' && (
             <span className="pb-derived-persp" title={`视角：${m.perspective}`}>{m.perspective}</span>
           )}
+          </>}
           <span className="spacer" />
+          {snapshot && <button type="button" className="pb-history" onMouseDown={stop} onDoubleClick={stop}
+            onClick={e => { e.stopPropagation(); onHistory(); }} data-testid="lattice-history">
+            {insight?.report.mode === 'ordinary' ? '查看分析记录' : '查看历史矩阵'}
+          </button>}
           <button
             className="pb-derived-toggle"
             onMouseDown={stop}
             onDoubleClick={stop}
             onClick={(e) => { e.stopPropagation(); onToggleCollapse(); }}
+            aria-expanded={!collapsed}
             data-testid="card-toggle-collapse"
           >
             {collapsed ? '展开' : '收起'}
           </button>
         </div>
 
-        {m.latticeSnapshot&&<button className="btn btn-sm" onMouseDown={stop} onDoubleClick={stop} onClick={e=>{e.stopPropagation();onHistory();}} data-testid="lattice-history">{insight?.report.mode === 'ordinary' ? '查看分析记录' : '查看历史矩阵'}</button>}
         {(pendingResynth || stale) && (
           <div className="pb-derived-alert-row" onMouseDown={stop} onDoubleClick={stop}>
             {pendingResynth && derivedKind === 'synthesis' ? (
@@ -2395,15 +2410,29 @@ function BoardItemView({
         <div className="pb-derived-body" tabIndex={snapshot && !collapsed ? 0 : undefined}>
           {editing ? editor : insight ? (
             <div className="pb-insight" data-testid="derived-conclusion">
-              <strong>{insight.report.question || '思维格栅'}</strong>
+              <strong title={insight.heading} className={!collapsed && !insight.question ? 'pb-insight-lead' : undefined}>{insight.heading}</strong>
               {!collapsed && <>
                 <div className="pb-insight-meta" data-review={!insight.review.accepted}>
-                  <b>{insight.review.accepted ? (insight.report.mode === 'ordinary' ? '内容摘要' : '综合推断') : '待复核'}</b>
+                  {insight.question && !insight.review.accepted && <b>待复核</b>}
                   <span>{insight.report.sources.filter((source) => source.layer !== '问题').length} 份资料</span>
                   <span>{insight.review.coverage.supported} / {insight.review.coverage.requested} {insight.report.mode === 'ordinary' ? '条信息有引文' : '个视角有引文'}</span>
                 </div>
-                {insight.review.accepted ? <p>{insight.review.summary}</p> : (
+                {insight.review.accepted ? (insight.question
+                  ? <p>{insight.review.summary}</p> : null) : (
                   <ul>{insight.review.issues.map(({ note }, i) => <li key={i}>{note.replace(/^待复核 · /u, '')}</li>)}</ul>
+                )}
+                {insight.points && !stale && !pendingResynth && (
+                  <section className="pb-mini-chart" data-testid="card-metrics" aria-label={'原文数值对照 ' + insight.group}>
+                    <div><b>{insight.group}</b><span>{insight.points.length > 4 ? '前 4 / ' + insight.points.length + ' 项' : '原文对照'}</span></div>
+                    {insight.points.slice(0, 4).map((point, i) => (
+                      <button type="button" key={i} onMouseDown={stop} onDoubleClick={stop}
+                        title={'查看原文数值 · ' + point.quote}
+                        onClick={e => { e.stopPropagation(); onHistory(point.ref + ':' + point.location.start); }}>
+                        <span>{point.ref}</span><span>{point.quote}</span>
+                        <span aria-hidden="true"><i style={{ width: (insight.max ? point.value / insight.max * 100 : 0) + '%' }} /></span>
+                      </button>
+                    ))}
+                  </section>
                 )}
                 {insight.report.rows.map((row) => (
                   <div className="pb-insight-row" key={row.model}>

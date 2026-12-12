@@ -458,6 +458,12 @@ try {
     }));
   }
   if (process.env.INSIGHT_CAPTURE) await page.locator('[data-lattice]').first().screenshot({ path: process.env.INSIGHT_CAPTURE });
+  assert.equal(await insight.getByTestId('card-metrics').count(), 0);
+  const gridToggle = page.locator('[data-lattice]').first().getByTestId('card-toggle-collapse');
+  await gridToggle.click();
+  assert.equal(await gridToggle.getAttribute('aria-expanded'), 'false');
+  assert.match(await page.locator('[data-lattice]').first().innerText(), /待复核/);
+  await gridToggle.click();
   const applied = positions();
   assert.equal(core.getBoard(db, id).edges.length, 2);
   await page.getByTestId('lattice-history').click();
@@ -651,7 +657,35 @@ try {
   await waitCount(3);
   assert.equal(await filterAll.getAttribute('aria-pressed'), 'true');
   assert.equal(await sourceLines.count(), 2);
+  const metricCard = page.locator('[data-lattice]').first();
+  const mini = metricCard.getByTestId('card-metrics');
+  const miniBars = mini.getByRole('button');
+  await mini.waitFor();
+  assert.equal(await miniBars.count(), 3);
+  assert.doesNotMatch(await mini.innerText(), /50元/);
+  assert.deepEqual(await miniBars.locator('i').evaluateAll(bars => bars.map(bar => Math.round(parseFloat(bar.style.width)))), [100,67,75]);
+  for (const zoom of ['缩小','放大']) {
+    await page.locator('.pb-tool[title="' + zoom + '"]').click();
+    assert(await mini.evaluate(el => {
+      const pane = el.closest('.pb-derived-body');
+      return el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= pane.getBoundingClientRect().bottom + 1;
+    }));
+  }
+  const ordinaryToggle = metricCard.getByTestId('card-toggle-collapse');
+  await ordinaryToggle.click();
+  assert.equal(await mini.count(), 0);
+  assert.match(await metricCard.innerText(), /两份报价待核对/);
+  await ordinaryToggle.click();
+  await mini.waitFor();
+  if (process.env.CARD_CAPTURE) await metricCard.screenshot({ path:process.env.CARD_CAPTURE });
+  await miniBars.nth(1).press('Enter');
+  const focusedBar = map.locator('[data-metric]:focus');
+  assert.match(await focusedBar.innerText(), /乙报价80元/);
+  await focusedBar.press('Enter');
+  assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), '80元');
+  await page.keyboard.press('Escape');
   await page.reload();
+  await mini.waitFor();
   await page.getByTestId('lattice-history').click();
   await map.getByTestId('metric-chart').waitFor();
   await map.getByTestId('metric-notes').waitFor();
@@ -689,6 +723,11 @@ try {
   assert.equal(await filterAll.count(), 0);
   await page.getByTestId('board-undo').click();
   assert.equal(await filterAll.getAttribute('aria-pressed'), 'true');
+  const beforeUpdate = core.getBoard(db, id);
+  core.saveBoard(db, id, { items: beforeUpdate.items.map(it => it.id === 'n0' ? { ...it, text: '报价待更新' } : it), edges: beforeUpdate.edges });
+  await page.reload();
+  await metricCard.getByTestId('card-recompute-stale').waitFor();
+  assert.equal(await mini.count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS: cloud review, matrix, source links, autosave and undo');
   db.close();

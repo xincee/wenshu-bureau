@@ -29,7 +29,7 @@ export function LatticeDialog({
 }: {
   projectId: number;
   preserveLayout?: boolean;
-  history?: { report: Report; ref?: string; stale: boolean; warnings?: string[] };
+  history?: { report: Report; metric?: string; ref?: string; stale: boolean; warnings?: string[] };
   ids: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
@@ -117,6 +117,14 @@ export function LatticeDialog({
     const body = title.current?.closest('.modal-body');
     if (body) body.scrollTop = 0;
     title.current?.focus({ preventScroll: true });
+    if (history?.metric && body) {
+      const bar = Array.from(body.querySelectorAll<HTMLButtonElement>('[data-metric]'))
+        .find(el => el.dataset.metric === history.metric);
+      if (bar) {
+        bar.focus({ preventScroll: true });
+        bar.scrollIntoView({ block: 'center' });
+      }
+    }
     if (history?.ref) {
       const source = sourceEls.current.get(history.ref);
       if (source instanceof HTMLDetailsElement) {

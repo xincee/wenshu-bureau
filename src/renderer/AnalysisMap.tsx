@@ -40,7 +40,7 @@ export function AnalysisMap({ report, jump, jumpQuote }: {
       return <details key={key} open data-testid="metric-chart">
         <summary>原文数值对照 · {key}</summary>
         <p className="lg-caption">按原文同名同单位列示，请核对时间、对象和统计口径。</p>
-        {points.map((p, i) => <button key={i} type="button" className="am-bar am-value" onClick={e => jump(p.ref, e.currentTarget, p.location)}>
+        {points.map((p, i) => <button key={i} type="button" data-metric={p.ref + ':' + p.location.start} className="am-bar am-value" onClick={e => jump(p.ref, e.currentTarget, p.location)}>
           <span title={p.quote}>{p.ref} · {p.quote}</span>
           <span aria-hidden="true"><i style={{ width: p.value / max * 100 + '%' }} /></span>
           <b>{p.label}</b>

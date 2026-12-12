@@ -1298,3 +1298,17 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lg-file-choice {display:grid; gap:6px; margin:10px 0 10px 24px; grid-template-columns:minmax(0,1fr)}
 .lg-file-choice select {width:100%; min-width:0; padding:7px 10px; font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:6px}
 .lg-file-choice small {color:var(--muted); line-height:1.55}
+
+.pb-item[data-lattice] .pb-derived-head {flex-wrap:wrap}
+.pb-history {font:inherit; font-weight:600; padding:3px 6px; border:0; background:transparent; color:var(--primary); cursor:pointer}
+.pb-history:hover {text-decoration:underline}
+.pb-review-state {color:var(--warn)}
+.pb-mini-chart {margin:8px 0; padding:8px 10px; border-radius:8px; background:color-mix(in srgb,var(--primary) 5%,var(--panel)); font-size:12px; font-variant-numeric:tabular-nums}
+.pb-mini-chart > div {display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:3px}
+.pb-mini-chart > div span,.pb-mini-chart button span:first-child {color:var(--text-2)}
+.pb-mini-chart button {display:grid; align-items:center; width:100%; grid-template-columns:2.4em minmax(0,1.1fr) minmax(0,1fr); gap:5px; border:0; border-radius:4px; padding:3px 0; color:inherit; font:inherit; text-align:left; background:transparent; cursor:pointer; overflow-wrap:anywhere}
+.pb-mini-chart button:hover {background:color-mix(in srgb,var(--primary) 9%,transparent)}
+.pb-mini-chart button span:last-child {height:7px; background:color-mix(in srgb,var(--primary) 12%,var(--panel)); border-radius:3px}
+.pb-mini-chart i {display:block; height:100%; border-radius:inherit; background:var(--primary)}
+.pb-mini-chart button:focus-visible,.pb-history:focus-visible,.am-value:focus {outline:2px solid var(--primary); outline-offset:1px}
+.pb-insight strong.pb-insight-lead {display:block; overflow:visible}
