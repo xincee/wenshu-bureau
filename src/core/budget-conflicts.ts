@@ -2,7 +2,7 @@ import type {Material} from './lattice';
 import {indexedMetricBody,metricDifference} from './analysis-metrics';
 import {projectHeading} from './project-heading';
 
-type BudgetRow={
+export type BudgetRow={
   project:string;subject:string;ref:string;card?:string;start:number;text:string;
   amount:string;unit:string;yuan:string;
 };
@@ -16,7 +16,7 @@ function inYuan(amount:string,unit:string) {
   return tail ? integer+'.'+tail : integer;
 }
 
-function budgetRows(source:Material):BudgetRow[] {
+export function budgetRows(source:Material):BudgetRow[] {
   const body=indexedMetricBody(source);
   if (!body || /(?:含税|未税|税前|税后|不含税|币种|单位|口径)\s*[:：。；;\n]|美元|港币|港元|欧元|台币|日元|外币|USD|HKD|EUR|JPY|[$€]/iu.test(body)) return [];
   const heading=projectHeading(body);

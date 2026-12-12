@@ -1,3 +1,4 @@
+import {BudgetLedger} from './BudgetLedger';
 import {conflictCoverage} from '../core/conflict-evidence';
 import {checkRisks,type RiskCheck} from '../core/risk-facts';
 import {budgetConflicts} from '../core/budget-conflicts';
@@ -611,6 +612,7 @@ export function LatticeDialog({
             生成分析卡时，超过上限或期限的分歧会自动建立核实任务。已有任务将更新依据，整批操作可撤销。
           </p>}
           {discrepancies}
+          {!history?.stale && <BudgetLedger key={report.key} sources={report.sources} jump={jump}/>}
           {timeline}
           {!ordinary && <>
           <p>{citationOverview(report.rows)}</p>

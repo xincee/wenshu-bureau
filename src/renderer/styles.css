@@ -1519,3 +1519,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .risk-evidence {margin-block:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .risk-evidence summary {cursor:pointer;color:var(--primary);font-weight:600}
 .risk-evidence blockquote {margin:6px 0;border-left:3px solid var(--primary);padding:4px 8px;background:var(--primary-soft);font-variant-numeric:tabular-nums}
+.lg-ledger label {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0;font-size:13px}
+.lg-ledger :is(input,select) {font:inherit;min-width:0;max-width:100%;background:var(--panel);color:var(--text);border:1px solid var(--line);padding:6px;border-radius:6px}
+.lg-ledger .lg-review-links span {padding:4px 7px;background:var(--primary-soft);border-radius:6px;font-variant-numeric:tabular-nums}

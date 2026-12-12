@@ -755,6 +755,22 @@ try {
       await order.getByRole('button').last().filter({hasText:/甲采购预算.*预算金额不一致/s}).waitFor({timeout:4000});
       assert.equal(await budgetShortcut.count(),0);
     }
+    const ledger98=page.getByTestId('budget-ledger');
+    await ledger98.locator('summary').click();
+    assert.match(await ledger98.innerText(),/待确认 1 项/);
+    await ledger98.getByLabel('甲采购计入方式').selectOption('S2');
+    assert.match(await ledger98.innerText(),/已计入 162500.25 元/);
+    await ledger98.getByLabel('分类模板').selectOption('跨境电商');
+    await ledger98.getByLabel('自定义费用分类').fill('核心物料');
+    await ledger98.getByText('添加分类').click();
+    await ledger98.getByLabel('甲采购费用分类').selectOption('核心物料');
+    assert.match(await ledger98.innerText(),/核心物料 · 162500.25 元/);
+    assert(await ledger98.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if (process.env.LEDGER_CAPTURE) await ledger98.screenshot({path:process.env.LEDGER_CAPTURE});
+    await ledger98.getByRole('button',{name:/明细来源 S1/}).click();
+    assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲采购预算15万元');
+    await page.getByRole('button',{name:'返回引用处'}).click();
+    await ledger98.locator('summary').click();
     const budgetOrigin=budgets90.getByRole('button',{name:/预算来源 S2/});
     await budgetOrigin.click();
     assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲采购预算162500.25元');
@@ -1571,9 +1587,11 @@ try {
     await impact.screenshot({path:process.env.PAIR_CAPTURE+'-changes.png'});
   }
   await impact.getByRole('button',{name:'撤销本次比对 S1'}).press('Enter');
+  await changes.first().waitFor({state:"detached",timeout:3000});
   assert.equal(await changes.count(),0);
   assert.doesNotMatch(await impact.innerText(),/16.25万元|72件/);
   await impact.getByRole('button',{name:/允许本次在本机比对 S1/}).press('Enter');
+  await changes.nth(1).waitFor({state:"visible",timeout:3000});
   assert.equal(await changes.count(),2);
   await rule80.getByText('本次超出上限 0.25万元').waitFor({timeout:3000});
   await rule80.getByRole('button',{name:'修改预算上限'}).click();
