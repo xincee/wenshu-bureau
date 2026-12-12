@@ -67,8 +67,8 @@ try {
     });
   };
   await bundle(
-    `import React from 'react';import {createRoot} from 'react-dom/client';import {ProjectView} from './src/renderer/Projects';
-    createRoot(document.getElementById('root')).render(<ProjectView projectId={${id}} dataVersion={0} state={{ai:{enabled:true}}} onChanged={()=>{}}/>);`,
+    `import React from 'react';import {createRoot} from 'react-dom/client';import {ProjectView} from './src/renderer/Projects';import {Toasts} from './src/renderer/ui';
+    createRoot(document.getElementById('root')).render(<><Toasts/><ProjectView projectId={${id}} dataVersion={0} state={{ai:{enabled:true}}} onChanged={()=>{}}/></>);`,
     'browser',
     'app.js',
   );
@@ -89,6 +89,7 @@ try {
   let previewIds;
   let fileScope, mockPair;
   const drops = [];
+  let batchContent;
   const errors = [];
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -96,8 +97,11 @@ try {
   });
   await page.exposeFunction('invoke', async (method, ...args) => {
     switch (method) {
+      case 'fileIdsByPaths':
+        return {ids:[],missing:args[0]};
       case 'addToProject':
         drops.push(args[1]);
+        if (batchContent) return core.addFilesToProject(db,id,args[1],args[2]);
         return { added: 0, skipped: 1, itemIds: [] };
       case 'getProject':
         return archived ? { ...core.getProject(db, id), status: 'archived' } : { ...core.getProject(db, id), boardSkin: skin };
@@ -110,7 +114,7 @@ try {
         return core.saveBoard(db, id, args[1]);
       case 'latticePreview':
         previewIds = args[1].ids;
-        const preview = core.previewLattice(db, null, id, fileScope ? { ...args[1], fileChoices: [] } : args[1], config);
+        const preview = core.previewLattice(db, batchContent ?? null, id, fileScope ? { ...args[1], fileChoices: [] } : args[1], config);
         if (fileScope) Object.assign(preview.materials[0], { fileScope, sensitive: true, text: '[文件卡] 示例.txt' });
         if (fileScope === 'focused') {
           preview.authorized = true;
@@ -185,7 +189,7 @@ try {
     }
   });
   await page.addInitScript(() => {
-    window.suku = { on: () => () => {}, call: (...args) => window.invoke(...args) };
+    window.suku = { pathForFile:f => f.name, on: () => () => {}, call: (...args) => window.invoke(...args) };
   });
   await page.goto('file://' + path.join(dir, 'index.html'));
   const openAnalysis = page.getByTestId('lattice-open');
@@ -229,6 +233,66 @@ try {
   assert(await openAnalysis.isDisabled());
   assert.match(await openAnalysis.innerText(), /请选框内卡片/);
   fixture = null;
+  const root = db.addRoot(dir,'readonly','拖放测试','on');
+  for (const fid of [81,82,83]) {
+    const name = '案例'+fid+'.txt';
+    db.run('INSERT INTO files (id,root_id,path,rel_path,name,ext,kind,size,mtime,text_status) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [fid,root.id,path.join(dir,name),name,name,'txt','doc',30,1000,fid === 83 ? null : 'ok']);
+  }
+  batchContent = {get: fid => fid === 83 ? undefined : {text:'本批资料共计 30 件。'}};
+  const dropFiles = ids => page.getByTestId('board-canvas').evaluate((el,ids) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('application/x-suku-ids',JSON.stringify(ids));
+    el.dispatchEvent(new DragEvent('drop',{clientX:140,clientY:390,dataTransfer,bubbles:true,cancelable:true}));
+  },ids);
+  await page.reload();
+  await page.locator('[data-item="n0"]').waitFor();
+  const canvasTop = () => page.getByTestId('board-canvas').evaluate(el => el.getBoundingClientRect().top);
+  const beforeDrop = await canvasTop();
+  await dropFiles([81]);
+  const batch = page.getByTestId('batch-actions');
+  assert.match(await batch.innerText(),/已加入 1 个文件/);
+  assert.equal(await canvasTop(),beforeDrop);
+  await batch.getByRole('button',{name:'仅保留文件'}).press('Enter');
+  assert.equal(await batch.count(),0);
+  assert.equal(core.getBoard(db,id).items.length,4);
+  await dropFiles([81,82,83]);
+  assert.match(await batch.innerText(),/已加入 2 个文件 · 跳过 1 个/);
+  const added = core.getBoard(db,id).items.filter(it => [82,83].includes(it.fileId));
+  for (const card of added) for (const item of core.getBoard(db,id).items) {
+    if (card.id !== item.id) assert(card.x+card.w <= item.x || item.x+item.w <= card.x ||
+      card.y+card.h <= item.y || item.y+item.h <= card.y);
+  }
+  const initialPositions = added.map(it => [it.id,it.x,it.y]);
+  for (const [name,mode,width] of [[/普通分析/,'开始普通分析',420],[/思维格栅交叉分析/,'开始交叉分析',1320]]) {
+    await page.setViewportSize({width,height:760});
+    const trigger = batch.getByRole('button',{name});
+    await batch.getByRole('button',{name:'定位本批'}).click();
+    assert(await batch.evaluate(el => el.scrollWidth <= el.clientWidth+1 && el.scrollHeight <= el.clientHeight+1));
+    if (process.env.BATCH_CAPTURE) await page.screenshot({path:process.env.BATCH_CAPTURE+width+'.png'});
+    await trigger.press('Enter');
+    assert.match(await page.getByTestId('batch-scope').innerText(),/1 个正文不可用/);
+    assert.deepEqual(previewIds,added.map(it=>it.id));
+    assert.equal(await page.getByTestId('lattice-run').innerText(),mode);
+    assert(await page.getByTestId('lattice-run').isDisabled());
+    assert.equal(await page.locator('.lattice article input:checked').count(),0);
+    assert.equal(await page.locator('.lattice article input:disabled').count(),1);
+    await page.keyboard.press('Escape');
+    assert(await trigger.evaluate(el => document.activeElement === el));
+  }
+  await dropFiles([82]);
+  await batch.waitFor({state:'detached'});
+  assert.deepEqual(core.getBoard(db,id).items.filter(it => [82,83].includes(it.fileId)).map(it=>[it.id,it.x,it.y]),initialPositions);
+  assert.equal(calls,0);
+  await page.getByTestId('board-canvas').evaluate(el => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['demo'],'未关联.txt'));
+    el.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
+  });
+  await page.getByText(/先把所在文件夹关联进来/).waitFor();
+  assert.equal(await batch.count(),0);
+  batchContent = undefined;
+  core.saveBoard(db,id,{items,edges:[]});
   for (skin of ['clue', 'standard']) {
     await page.setViewportSize({ width: 420, height: 760 });
     await page.reload();

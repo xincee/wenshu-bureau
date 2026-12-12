@@ -18,6 +18,7 @@ function materialKey(m: Preview['materials'][number]) {
 
 export function LatticeDialog({
   projectId,
+  batchMode,
   preserveLayout: initiallyManual,
   history,
   ids,
@@ -28,6 +29,7 @@ export function LatticeDialog({
   onCreateTasks,
 }: {
   projectId: number;
+  batchMode?: 'ordinary' | 'grid';
   preserveLayout?: boolean;
   history?: { report: Report; citation?: import('../core/lattice-evidence').FindingQuote; fromList?: boolean; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
   ids: string[];
@@ -67,7 +69,7 @@ export function LatticeDialog({
   const retryInput = useRef<{input:Run; scope:string} | undefined>(undefined);
   const [retry, setRetry] = useState<{row:Finding; trigger:HTMLButtonElement; candidate?:Finding; failure?:string}>();
   const [error, setError] = useState('');
-  const [ordinary, setOrdinary] = useState(history?.report.mode === 'ordinary');
+  const [ordinary, setOrdinary] = useState((history?.report.mode ?? batchMode) === 'ordinary');
   const [library, setLibrary] = useState(false);
   const handle = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -88,7 +90,8 @@ export function LatticeDialog({
     setQuery(q.trim());
     setGrant(false);
     setChoices((prior) => new Map([...prior].filter(([, enabled]) => !enabled)));
-    setSelected(next.materials.filter((m) => usableMaterial(m) && (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
+    setSelected(next.materials.filter((m) => (!batchMode || m.layer === '选中' || m.layer === '问题') &&
+      usableMaterial(m) && (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
     setSourceReturn(undefined);
     setIssueReturn(undefined);
     setDraftSummary(undefined);
@@ -640,6 +643,12 @@ export function LatticeDialog({
       ) : (
         p && (
           <fieldset disabled={busy}>
+            {batchMode && <div className="lg-summary" role="status" data-testid="batch-scope">
+              <strong>本批新增 {ids.length} 个文件</strong>
+              {p.materials.some(m => m.layer === '选中' && !usableMaterial(m)) &&
+                <span> · {p.materials.filter(m => m.layer === '选中' && !usableMaterial(m)).length} 个正文不可用，已跳过</span>}
+              <div>{p.local ? '已预选有正文的新增文件。' : '请逐个勾选允许发送的文件。'}关联资料需另选。</div>
+            </div>}
             <fieldset className="am-list am-modes">
               <legend>分析方式</legend>
               <button type="button" aria-pressed={ordinary} onClick={() => setOrdinary(true)}>

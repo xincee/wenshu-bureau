@@ -303,6 +303,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
   const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;citation?:FindingQuote;fromList?:boolean;trigger?:HTMLButtonElement;ref?:string;metric?:string;date?:string}|null>(null);
   const [gridIds,setGridIds]=useState<string[]|null>(null);
+  const [newFiles,setNewFiles] = useState<{ids:string[]; skipped:number}>();
+  const [batchMode,setBatchMode] = useState<'ordinary'|'grid'>();
+  const batchTrigger = useRef<HTMLButtonElement | null>(null);
   const layoutKey = 'lattice-auto-' + projectId;
   const [layoutMode, setLayoutMode] = useState(() => localStorage.getItem(layoutKey));
   const autoGrid = layoutMode === 'on';
@@ -624,6 +627,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   };
   const addFiles = async (ids: number[], at?: { x: number; y: number }) => {
     if (!ids.length || readOnly) return;
+    setNewFiles(undefined);
     await flush();
     const before = clone(boardRef.current);
     const r = await attempt(() => api.addToProject(projectId, ids, at ? { x: Math.round(at.x), y: Math.round(at.y) } : undefined));
@@ -633,6 +637,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       hist.current.future = [];
       await reload();
       setSel(new Set(r.itemIds));
+      setSelEdge(null);
+      if (!clue && !archived) {
+        setNewFiles({ids:r.itemIds,skipped:r.skipped});
+        setTrace(undefined);
+      }
       onChanged();
       if (clue) void api.clueFolderPending(projectId).then(setFolderPending).catch(() => {});
       if (clue && clueConfig?.available) {
@@ -640,7 +649,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         void attempt(async () => setClueJob(await api.clueRun(projectId, r.itemIds, r.itemIds)));
       }
     }
-    toast(r.added ? `已加到画布：${r.added} 个文件${r.skipped ? `（${r.skipped} 个已经在画布上）` : ''}` : '这些文件已经在画布上了', r.added ? 'ok' : 'info');
+    if (clue || !r.added) toast(r.added ? `已加到画布：${r.added} 个文件${r.skipped ? `（${r.skipped} 个已经在画布上）` : ''}` : '这些文件已经在画布上了', r.added ? 'ok' : 'info');
   };
 
   useEffect(() => {
@@ -1296,6 +1305,17 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     : (selNonFrame.length ? '已选 ' : '整板 ') + scopeCards.length + ' 张';
   const toggleFiles = () => { setDrawer(!drawer); setKbDrawer(false); setDiscoverOpen(false); };
   const analysisTrigger = useRef<HTMLButtonElement>(null);
+  const batch = newFiles && !readOnly && !archived && !clue && !edge &&
+    newFiles.ids.length === sel.size && newFiles.ids.every(id => sel.has(id) && byId.get(id)?.type === 'file') ? newFiles : undefined;
+  useEffect(() => { if (newFiles && !batch) setNewFiles(undefined); }, [newFiles,batch]);
+  const openBatch = async (mode:'ordinary'|'grid', trigger:HTMLButtonElement) => {
+    if (!batch) return;
+    await flush();
+    if (!trigger.isConnected) return;
+    batchTrigger.current = trigger;
+    setBatchMode(mode);
+    setGridIds(batch.ids);
+  };
   const linkTarget = edge ? byId.get(edge.to) : undefined;
 
   const locateInput = (from: string, to: string) => {
@@ -1696,6 +1716,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           <button ref={analysisTrigger} className="btn btn-sm btn-primary" data-testid="lattice-open" disabled={!scopeCards.length}
             title={scopeCards.length ? '先预览卡片和关联资料，确认后再分析' : scopeLabel} onClick={async()=>{
               const ids = scopeCards.map(it => it.id);
+              if (batch && analysisTrigger.current) return openBatch('grid',analysisTrigger.current);
+              batchTrigger.current = null;
+              setBatchMode(undefined);
               await flush();setGridIds(ids);
             }}><Icon name="ai" size={14}/> AI 分析 · {scopeLabel}</button>
           <button className={'btn btn-sm '+(autoGrid?'btn-on':'')} data-testid="lattice-auto" aria-pressed={autoGrid}
@@ -1846,6 +1869,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           const at = toWorld(e.clientX, e.clientY);
           const kbIds = kbIdsFromDrop(e);
           if (kbIds.length) return void addKnowledge(kbIds, { x: at.x - KB_CARD_W / 2, y: at.y - KB_CARD_H / 2 });
+          setNewFiles(undefined);
           const r = await idsFromDrop(e, clue ? projectId : undefined);
           if (r.missing.length && !r.ids.length) toast('这些文件还不在文枢里。先把所在文件夹关联进来，再拖到画布上。', 'info');
           else if (r.missing.length) toast(`${r.missing.length} 个文件不在文枢里，没有加到画布`, 'info');
@@ -2244,6 +2268,25 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         )}
       </div>
 
+      {batch && <section className="pb-batch" data-testid="batch-actions" aria-label="新增文件操作">
+        <div role="status">
+          <strong>已加入 {batch.ids.length} 个文件{batch.skipped > 0 && ' · 跳过 ' + batch.skipped + ' 个'}</strong>
+          <button type="button" className="pb-batch-locate" onClick={() => fit(selItems)}>定位本批</button>
+          <small>{batch.ids.length > 80 ? '每次最多分析 80 张卡片，请分批选择。' : '先预览本批资料，确认后再分析。'}</small>
+        </div>
+        {batch.ids.length <= 80 && <>
+          <button type="button" onClick={e => void openBatch('ordinary',e.currentTarget)}>
+            <strong>普通分析</strong><small>提取要点、数据和时间</small>
+          </button>
+          <button type="button" onClick={e => void openBatch('grid',e.currentTarget)}>
+            <strong>思维格栅交叉分析</strong><small>对照多种解释和正反证据</small>
+          </button>
+        </>}
+        <button type="button" className="btn btn-sm" onClick={() => {
+          setNewFiles(undefined);
+          analysisTrigger.current?.focus({preventScroll:true});
+        }}>仅保留文件</button>
+      </section>}
       {cluePanel === 'comparison' && <ClueComparison projectId={projectId} items={items} edges={board.edges} files={files} decision={decision}
         history={clueConfig?.settings.inquiries ?? []} readOnly={readOnly || archived}
         onRecord={async (records) => setClueConfig(await api.clueSaveSettings(projectId,{inquiries:records}))}
@@ -2315,8 +2358,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         }}
         onClose={()=>{setHistoryGrid(null); historyGrid.trigger?.focus({preventScroll:true});}} onApply={()=>{}}
         onLocate={id => locateInput(id, historyGrid.source)}/>}
-      {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds} preserveLayout={layoutMode === 'off'}
-        onClose={()=>{setGridIds(null); analysisTrigger.current?.focus();}}
+      {gridIds && !readOnly && !archived && <LatticeDialog projectId={projectId} ids={gridIds} batchMode={batchMode} preserveLayout={layoutMode === 'off'}
+        onClose={()=>{
+          setGridIds(null);
+          (batchTrigger.current?.isConnected ? batchTrigger.current : analysisTrigger.current)?.focus({preventScroll:true});
+        }}
         onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);setSel(new Set([id])); centerOn(it);}}}
         onApply={(report, automatic)=>{
           const next = addReport(boardRef.current, report, () => newId('ge'));

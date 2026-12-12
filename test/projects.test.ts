@@ -5,7 +5,7 @@ import { unzipSync } from 'fflate';
 import { scanRoot } from '../src/core/indexer';
 import { mentionedFileIds, mentionText, notePlainText, parseInline, parseNote, todoCounts, toggleTodo } from '../src/core/notes';
 import {
-  addFilesToProject, boardEvidence, createProject, deleteProject, frameOf, getBoard, getNote, getProject, listProjects, placeCards, projectsForFile, saveBoard, saveNote,
+  clearFileDrop, addFilesToProject, boardEvidence, createProject, deleteProject, frameOf, getBoard, getNote, getProject, listProjects, placeCards, projectsForFile, saveBoard, saveNote,
   searchProjects, setArchived, updateProject, upsertBoardEdge,
 } from '../src/core/projects';
 import { exportProjectDocx } from '../src/core/exportDocx';
@@ -297,4 +297,12 @@ describe('project sharing', () => {
     saveNote(store, p.id, '修改后的笔记');
     await expect(shareDocx(projectShare(store, p.id), all)).rejects.toThrow(/重新预览/);
   });
+});
+
+it('keeps a dropped file grid clear of neighboring cards without moving existing cards', () => {
+  const cards = [{x:0,y:0,w:220,h:196},{x:0,y:220,w:220,h:196},{x:0,y:-220,w:220,h:196}];
+  expect(clearFileDrop(cards,{x:0,y:0},2)).toEqual({x:244,y:0});
+  expect(clearFileDrop(cards,{x:-244,y:0},1)).toEqual({x:-244,y:0});
+  expect(clearFileDrop([...cards].reverse(),{x:-244,y:0},2)).toEqual({x:-488,y:0});
+  expect(clearFileDrop(cards,{x:0,y:-440},5)).toEqual({x:0,y:-660});
 });

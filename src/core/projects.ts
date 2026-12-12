@@ -599,6 +599,28 @@ export function placeCards(existing: Pick<BoardItem, 'x' | 'y' | 'w' | 'h'>[], n
   return Array.from({ length: n }, (_, k) => ({ x: x0 + (k % cols) * (CARD_W + gap), y: y0 + Math.floor(k / cols) * (CARD_H + gap) }));
 }
 
+// Find a clear strip in each direction and use the shortest move. Keep the
+// batch together, leave existing items untouched and allow drops inside frames.
+export function clearFileDrop(items: Pick<BoardItem,'x'|'y'|'w'|'h'>[], at: {x:number;y:number}, count:number) {
+  const gap = 24;
+  const w = Math.min(4,count)*(CARD_W+gap)-gap;
+  const h = Math.ceil(count/4)*(CARD_H+gap)-gap;
+  const moves = (horizontal:boolean) => {
+    const ranges = items.flatMap(item => {
+      const x = [item.x-at.x-w-gap,item.x+item.w+gap-at.x];
+      const y = [item.y-at.y-h-gap,item.y+item.h+gap-at.y];
+      const cross = horizontal ? y : x;
+      return cross[0] < 0 && cross[1] > 0 ? [horizontal ? x : y] : [];
+    }).sort((a,b) => a[0]-b[0]);
+    let positive = 0, negative = 0;
+    for (const [lo,hi] of ranges) if (lo < positive && positive < hi) positive = hi;
+    for (const [lo,hi] of ranges.reverse()) if (lo < negative && negative < hi) negative = lo;
+    return Math.abs(negative) < positive ? negative : positive;
+  };
+  const dx = moves(true), dy = moves(false);
+  return Math.abs(dx) < Math.abs(dy) ? {x:at.x+dx,y:at.y} : {x:at.x,y:at.y+dy};
+}
+
 /** Add file cards to a project ("加到项目"). Files already on that canvas are skipped. */
 export function addFilesToProject(store: Store, projectId: number, fileIds: number[], at?: { x: number; y: number }): { added: number; skipped: number; itemIds: string[] } {
   if (!store.get('SELECT 1 FROM projects WHERE id = ?', [projectId])) throw new Error('项目不存在');
@@ -607,7 +629,9 @@ export function addFilesToProject(store: Store, projectId: number, fileIds: numb
   const files = store.query({ ids: [...new Set(fileIds)], allVersions: true, content: false });
   const order = new Map(fileIds.map((id, i) => [id, i]));
   const fresh = files.filter((f) => !onBoard.has(f.id)).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  const spots = placeCards(board.items.filter((i) => i.type !== 'frame' || true), fresh.length, at);
+  const origin = at && fresh.length && board.boardSkin === 'standard'
+    ? clearFileDrop(board.items.filter(i => i.type !== 'frame'),at,fresh.length) : at;
+  const spots = placeCards(board.items, fresh.length, origin);
   const z = board.items.reduce((m, i) => Math.max(m, i.z), 0);
   const itemIds: string[] = [];
   const items: BoardItem[] = fresh.map((f, k) => {
