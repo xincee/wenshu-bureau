@@ -20,6 +20,8 @@ it('保留文件选择，隔离不同事项、来源组合和项目，版本变�
   expect(scheduleDecision(db,id,{...scope,files:[...files,{id:3,card:'c3',revision:1}]},ok).record).toBeNull();
   const updated={...scope,files:[{...files[0],revision:2},files[1]]};
   expect(scheduleDecision(db,id,updated,ok).stale).toBe(true);
+  expect(scheduleDecision(db,id,updated,ok).changed).toEqual([1]);
+  expect(scheduleDecision(db,id,{...scope,files:files.map(f=>({...f,revision:2})).reverse()},ok).changed).toEqual([1,2]);
   expect(()=>scheduleDecision(db,id,scope,ok,{expected:start.token,choice:null})).toThrow();
   expect(scheduleDecision(db,id,updated,ok,{expected:saved.token,choice:null}).record).toBeNull();
   scheduleDecision(db,id,scope,ok,{expected:start.token,choice});

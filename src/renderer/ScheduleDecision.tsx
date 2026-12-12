@@ -6,7 +6,10 @@ import {api} from './api';
 type Evidence=ReturnType<typeof scheduleConflicts>[number]['evidence'];
 type State=Awaited<ReturnType<typeof api.projectScheduleDecision>>;
 
-export function ScheduleDecision({projectId,issue,evidence}:{projectId:number;issue:string;evidence:Evidence}) {
+export function ScheduleDecision({projectId,issue,evidence,locate}:{
+  projectId:number;issue:string;evidence:Evidence;
+  locate:(row:Evidence[number],trigger:HTMLButtonElement)=>void;
+}) {
   // The parent remounts on project, issue, membership and revision changes.
   const [scope]=useState(()=>({issue:sha256Hex(issue),
     files:evidence.map(e=>({id:e.file,card:e.card!,revision:e.revision}))}));
@@ -44,7 +47,13 @@ export function ScheduleDecision({projectId,issue,evidence}:{projectId:number;is
   return <div className="lg-choice" data-testid="schedule-choice">
     {record && selected && <div role="status">
       <strong>{stale?'文件已更新，请重新复核。上次选择':'暂用'} {selected.ref}{!stale && ' · '+selected.date}</strong>
-      <div>{record.reason}</div>
+      {stale && state.changed.length>0 && <div className="lg-review-links">
+        {evidence.filter(e=>state.changed.includes(e.file)).map(e=>
+          <button type="button" key={e.file} className="lg-link" onClick={event=>locate(e,event.currentTarget)}>
+            查看{e.file===record.file?'上次选用的文件':'对照文件'} {e.ref} 的新版本
+          </button>)}
+      </div>}
+      <div>{stale?'上次理由 · ':''}<span>{record.reason}</span></div>
       <small>{new Date(record.at).toLocaleString('zh-CN')} · 仅本机</small>
     </div>}
     {editable && !editing && <button type="button" ref={trigger} className="lg-link" onClick={()=>{

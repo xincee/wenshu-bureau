@@ -695,6 +695,11 @@ try {
     await page.getByRole('button',{name:'返回引用处'}).click();
     assert(await issues.getByRole('button',{name:/排期来源 S2/}).evaluate(el=>document.activeElement===el));
     if (!ordinaryMode) {
+      const changedFile=decision.getByRole('button',{name:'查看对照文件 S1 的新版本'});
+      await changedFile.click({timeout:4000});
+      assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲交付日2026-12-31');
+      await page.getByRole('button',{name:'返回引用处'}).click();
+      assert(await changedFile.evaluate(el=>document.activeElement===el));
       await decision.getByRole('button',{name:'重新复核'}).click();
       assert.equal(await decision.locator('select').inputValue(),'0');
       assert.equal(await decision.locator('textarea').inputValue(),'');

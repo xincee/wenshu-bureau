@@ -258,6 +258,7 @@ export function LatticeDialog({
           </div>;
         })}
         {evidence.every(e=>e.card) && <ScheduleDecision projectId={projectId} issue={key} evidence={evidence}
+          locate={(row,trigger)=>jump(row.ref,trigger,{start:row.start,text:row.text})}
           key={JSON.stringify([projectId,key,evidence.map(e=>[e.file,e.revision,e.card])])}/>}
       </section>;
     })}
