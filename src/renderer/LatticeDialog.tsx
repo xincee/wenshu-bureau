@@ -586,7 +586,7 @@ export function LatticeDialog({
           {history && findingReview && <FindingReviewPanel {...findingReview} report={report} stale={history.stale} jump={jumpQuote}
             tasks={tasks} onLocate={onLocate} onCreate={onCreateTasks && !busy ? id=>void handle(async()=>onCreateTasks([id],true)):undefined}/>}
           {report.chunkNotice && <p className="lg-plan">{report.chunkNotice}</p>}
-          <EvidencePanel report={report} jump={jump}/>
+          <EvidencePanel key={"evidence:"+projectId+":"+report.key} report={report} jump={jump}/>
           <AnalysisMap reviews={findingReview?.entries} report={report} stale={history?.stale} jump={jump} jumpQuote={jumpQuote} />
           {history && !!tasks?.length && (
             <section className="lg-tasks" data-testid="check-list">

@@ -934,6 +934,12 @@ try {
   await page.getByTestId('lattice-report').waitFor();
   const audit108=page.getByTestId('evidence-audit');
   await audit108.locator('summary').click();
+  const impact116=audit108.getByTestId('source-impact-preview');
+  await impact116.locator('select').selectOption('S2');
+  assert.match(await impact116.getByRole('status').innerText(),/共影响 2 条判断 · 其中 1 条失去全部支持引文/);
+  assert.match(await impact116.getByRole('status').innerText(),/第 1 条 · 失去反向引文/);
+  await impact116.locator('select').selectOption('');
+  assert.equal(await impact116.getByRole('status').innerText(),'');
   const duplicate108=audit108.getByRole('button',{name:/依据 · S1 第/});
   assert.equal(await duplicate108.count(),2);
   await duplicate108.last().click();

@@ -37,3 +37,49 @@ it('文档模板按项目保存，内置模板不可覆盖，归档后不可修�
   deleteProject(db,id);
   expect(db.getKv('document.templates.'+id)).toBeUndefined();
 });
+
+import {evidenceDependencies} from '../src/core/evidence-dependencies';
+const finding=(model:string,ref:string,quote:string):Finding=>({
+  model,judgment:'需要进一步核实',counter:'',check:'',evidence:'原文匹配',citations:[{ref,quote}]
+});
+it('跨文件相同引文不作为额外印证，不把不同金额或否定条件合并',()=>{
+  const copy={...a,id:'S3',text:'采购 预算150万元。'};
+  const denied={...a,id:'S4',text:'未批准采购预算150万元。'};
+  const rows=[finding('a','S1','采购预算150万元'),finding('b','S3','采购 预算150万元'),
+    finding('c','S2','采购预算120万元'),finding('d','S4','未批准采购预算150万元')];
+  const deps=evidenceDependencies({sources:[a,b,copy,denied],rows});
+  expect(deps.rows.map(r=>r.notes.length)).toEqual([1,1,0,0]);
+  expect(deps.without('S1')).toEqual([{index:0,change:'失去全部支持引文',counter:false}]);
+});
+it('同文件不同卡一起试算，反证不计入支持，无效引文不参与',()=>{
+  const source={...a,fileVersion:{id:1,revision:1}};
+  const copy={...source,id:'S3'};
+  const rows=[finding('a','S1','采购预算150万元'),finding('b','S3','合同付款期限30天'),finding('c','S2','未出现的凭证')];
+  rows[0].counterCitations=[{ref:'S2',quote:'采购预算120万元'}];
+  rows[2].counterCitations=[{ref:'S3',quote:'采购预算150万元'}];
+  const deps=evidenceDependencies({sources:[source,b,copy],rows});
+  expect(deps.rows[0].notes.join()).toContain('反证');
+  expect(deps.groups).toEqual([['S1','S3'],['S2']]);
+  expect(deps.without('S1').map(r=>r.change)).toEqual(['失去全部支持引文','失去全部支持引文','']);
+  expect(deps.without('S2')).toEqual([{index:0,change:'',counter:true}]);
+  expect(deps.without('unknown')).toEqual([]);
+});
+it('剩余支持区分同句与不同句，不修改原始报告',()=>{
+  const row=finding('a','S1','采购预算150万元');
+  row.citations.push({ref:'S3',quote:'采购预算150万元'});
+  const report={rows:[row],sources:[a,b,{...a,id:'S3'}]};
+  const before=JSON.stringify(report);
+  expect(evidenceDependencies(report).without('S1')[0].change).toContain('仅剩相同措辞');
+  expect(JSON.stringify(report)).toBe(before);
+  row.citations.push({ref:'S2',quote:'合同付款期限20天'});
+  expect(evidenceDependencies(report).without('S1')[0].change).toBe('仍有其他支持引文');
+});
+it('只提示多条有效支持引文中明确重复的条件，保留否定和金额差异',()=>{
+  const quotes=['如果预算获批150万元，启动采购','如果预算获批150万元，通知供应商','如果预算未获批150万元，暂停','如果预算获批120万元，调整','如果预算获批150万元，缺少证据'];
+  const sources=quotes.map((text,i)=>({...a,id:'S'+(i+1),text}));
+  const rows=sources.map(s=>finding(s.id,s.id,s.text));
+  sources[4].text='没有对应原文';
+  const deps=evidenceDependencies({sources,rows});
+  expect(deps.rows.map(r=>r.notes.length)).toEqual([1,1,0,0,0]);
+  expect(deps.rows[0].notes[0]).toContain('如果预算获批150万元」· 第 1、2 条');
+});

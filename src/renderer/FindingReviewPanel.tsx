@@ -1,3 +1,4 @@
+import {evidenceDependencies} from '../core/evidence-dependencies';
 import {auditFinding} from '../core/finding-audit';
 import React,{useState} from 'react';
 import type {FindingReview} from '../core/projects';
@@ -15,6 +16,7 @@ export function FindingReviewPanel({report,entries,save,stale,jump,tasks,onCreat
 }) {
   const [draft,setDraft]=useState<FindingReview>();
   const [only,setOnly]=useState(false);
+  const deps=React.useMemo(()=>evidenceDependencies(report),[report]);
   const accepted=entries.filter(e=>e.action!=='驳回').length;
   return <details className="lg-plan lg-document" data-testid="finding-review">
     <summary>逐条审核 · 已采纳 {accepted} · 已驳回 {entries.length-accepted} · 待审核 {report.rows.length-entries.length}</summary>
@@ -25,7 +27,7 @@ export function FindingReviewPanel({report,entries,save,stale,jump,tasks,onCreat
       if (only && (!entry || entry.action==='驳回')) return null;
       const editing=draft?.index===index;
       const claim=entry?.action==='修改'?entry.text:row.judgment;
-      const warnings=auditFinding(row,report.sources,claim);
+      const warnings=[...auditFinding(row,report.sources,claim),...deps.rows[index].notes];
       const task=tasks?.find(t=>t.findings.includes(row));
       const followup=findingFollowup(task,row,claim,stale);
       return <section key={index} className="lg-plan" data-testid="finding-entry">

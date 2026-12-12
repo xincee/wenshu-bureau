@@ -1,3 +1,4 @@
+import {evidenceDependencies} from '../core/evidence-dependencies';
 import {sourceLocation} from '../core/source-position';
 import {confirmDialog} from './ui';
 import React,{useMemo,useState} from 'react';
@@ -42,8 +43,11 @@ export function TemplatePicker({projectId,apply}:{projectId:number;apply:(q:stri
   </details>;
 }
 export function EvidencePanel({report,jump}:{report:Report;jump:(ref:string,trigger:HTMLButtonElement,loc:{text:string;start:number})=>void}) {
+  const deps=useMemo(()=>evidenceDependencies(report),[report]);
+  const [excluded,setExcluded]=useState('');
+  const impact=useMemo(()=>deps.without(excluded),[deps,excluded]);
   const pairs=useMemo(()=>candidatePairs(report.sources),[report]);
-  const checks=useMemo(()=>report.rows.map(r=>auditFinding(r,report.sources)),[report]);
+  const checks=useMemo(()=>report.rows.map((r,i)=>[...auditFinding(r,report.sources),...deps.rows[i].notes]),[report,deps]);
   const link=(ref:string,text:string,start:number,label:string)=>{
     const source=report.sources.find(s=>s.id===ref);
     const where=source && sourceLocation(source,start,text);
@@ -53,6 +57,18 @@ export function EvidencePanel({report,jump}:{report:Report;jump:(ref:string,trig
   return <details className="lg-plan lg-document" data-testid="evidence-audit">
     <summary>证据检查 · {checks.filter(c=>c.length).length} 条需留意 · {pairs.length} 对候选片段</summary>
     <p>位置以本次资料快照为准，每条引文最多显示 20 处。数值按原文和单位比对，未自动换算。引文匹配不代表判断成立。</p>
+    {!!deps.groups.length && <section className="lg-plan" data-testid="source-impact-preview">
+      <label>如果这份资料失效 <select value={excluded} onChange={e=>setExcluded(e.target.value)}>
+        <option value="">选择资料</option>
+        {deps.groups.map(group=><option key={group[0]} value={group[0]}>{group.join('、')} · {report.sources.find(s=>s.id===group[0])?.text.slice(0,30)}</option>)}
+      </select></label>
+      <div role="status">{excluded && <>
+        <p>共影响 {impact.length} 条判断 · 其中 {impact.filter(t=>t.change==='失去全部支持引文').length} 条失去全部支持引文</p>
+        {impact.map(t=><p key={t.index}><b>第 {t.index+1} 条 · {[t.change,t.counter?'失去反向引文':''].filter(Boolean).join('，')}</b>
+          <br/>{report.rows[t.index].judgment}</p>)}
+        <small>按原稿引文试算，同一文件的其他编号一并排除。不会修改资料或任务。</small>
+      </>}</div>
+    </section>}
     {report.rows.map((r,i)=><section className="lg-plan" key={i}>
       <b>{i+1} · {r.judgment}</b>
       <p>{checks[i].join('；')||'已找到支持引文，仍需判断是否适用'}</p>

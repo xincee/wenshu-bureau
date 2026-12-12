@@ -1,3 +1,4 @@
+import {evidenceDependencies} from './evidence-dependencies';
 import {auditFinding} from './finding-audit';
 import {knowledgeWarnings} from './lattice-service';
 import { createHash } from 'node:crypto';
@@ -100,6 +101,7 @@ export function projectShare(store: Store, id:number,acceptedOnly=false,
       if (!report || report.sources.some(s=>s.fileVersion &&
         (!s.fileVersion.revision || revisions?.get(s.fileVersion.id)!==s.fileVersion.revision))) continue;
       const tasks=checkTasks(board,item.id,report);
+      const deps=evidenceDependencies(report);
       for (const entry of [...review.entries].sort((a,b)=>a.index-b.index)) {
         const row=report.rows[entry.index];
         if (!row || entry.action==='驳回') continue;
@@ -113,6 +115,7 @@ export function projectShare(store: Store, id:number,acceptedOnly=false,
         if(followup.basis!==undefined && !followup.basis.trim()) notes.push('未填写核查依据');
         if(warnings.some(w=>w.startsWith('数值未核实'))) notes.push('有数值未在支持引文中找到');
         if(warnings.some(w=>!w.startsWith('数值未核实'))) notes.push('引文或资料范围需复核');
+        if(deps.rows[entry.index].notes.length) notes.push('原稿有共用资料、重复引文或共同前提，请核对独立依据');
         reviewNotes[partId]=notes.join(' · ');
       }
     }
