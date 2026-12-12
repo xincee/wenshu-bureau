@@ -11,6 +11,8 @@ import { api } from './api';
 import { Modal, confirmDialog } from './ui';
 import { coverageLabel, usableMaterial, sourceUsage, chooseLenses, type FileChoice, type CheckTask, type SynthesisIssue, type Synthesis, type Finding, type Preview, type Report, type Run } from '../core/lattice';
 
+import { localFileLabels, previewScope } from './fileChanges';
+
 // S1, S2… can be reassigned when a question changes.
 function materialKey(m: Preview['materials'][number]) {
   return m.card ? 'card:' + m.card : m.entry ? 'entry:' + m.entry : JSON.stringify([m.layer, m.text]);
@@ -30,7 +32,7 @@ export function LatticeDialog({
   onCreateTasks,
 }: {
   projectId: number;
-  fileForCard?: (card:string) => number | null | undefined;
+  fileForCard?: Parameters<typeof localFileLabels>[1];
   batchMode?: 'ordinary' | 'grid';
   preserveLayout?: boolean;
   history?: { report: Report; citation?: import('../core/lattice-evidence').FindingQuote; fromList?: boolean; metric?: string; date?: string; ref?: string; stale: boolean; warnings?: string[] };
@@ -48,9 +50,10 @@ export function LatticeDialog({
   const [selected, setSelected] = useState<string[]>([]);
   const visibleFiles = useRef(new Set<number>());
   visibleFiles.current = new Set((preview?.materials.flatMap(m=>m.card ? [m.card] : []) ?? ids)
-    .map(card=>fileForCard?.(card)).filter((id):id is number=>typeof id === 'number'));
+    .map(card=>fileForCard?.(card)?.fileId).filter((id):id is number=>typeof id === 'number'));
   const [updates,setUpdates] = useState(new Map<number,symbol>());
-  const [updatedCards,setUpdatedCards] = useState(new Set<string>());
+  const [updatedCards,setUpdatedCards] = useState(new Map<string,string>());
+  const localLabels = localFileLabels(preview?.materials ?? [],fileForCard);
   useEffect(() => {
     if (history) return;
     return window.suku.on(event => {
@@ -61,7 +64,7 @@ export function LatticeDialog({
     });
   },[history]);
   const affected = (m:Preview['materials'][number]) =>
-    !!m.card && !!m.fileScope && updates.has(fileForCard?.(m.card) ?? -1);
+    !!m.card && !!m.fileScope && updates.has(fileForCard?.(m.card)?.fileId ?? -1);
   const pendingFiles = preview?.materials.filter(affected) ?? [];
   const excluded = useRef(new Set<string>());
   const updateButton = useRef<HTMLButtonElement>(null);
@@ -105,12 +108,14 @@ export function LatticeDialog({
     m.card && m.focusAt ? [{ card: m.card, position: m.focusAt, compareAt: m.compareAt }] : []);
   const refresh = async (q: string, choices?: FileChoice[]) => {
     const next = await api.latticePreview(projectId, { ids, question: q, fileChoices: choices });
-    const updated = new Set<string>();
+    const updated = new Map<string,string>();
     for (const m of next.materials) {
       if (!m.card || !m.fileScope) continue;
       const previous = preview?.materials.find(old => old.card === m.card);
       if (affected(m) || (previous && !usableMaterial(previous) && usableMaterial(m))) {
-        updated.add(m.card);
+        const before = previous && previewScope(previous);
+        const after = previewScope(m);
+        updated.set(m.card,before && before !== after ? before + ' → ' + after : '更新后 · ' + after);
         if (!next.local) excluded.current.add(materialKey(m));
       }
     }
@@ -443,7 +448,10 @@ export function LatticeDialog({
       )}
       {busy && <p role="status">正在处理。关闭窗口将停止等待，已发送的资料无法撤回。</p>}
       {pendingFiles.length > 0 && <div className="lg-warning" role="status" data-testid="text-changes">
-        {pendingFiles.map(m=>m.id).join('、')} 的正文状态已变化。
+        <b>正文状态已变化</b>
+        {pendingFiles.map(m => <div key={m.id} className="lg-file-change">
+          <div>{localLabels.get(m.card!) || '文件卡'} · {m.id}<div>原预览 · {previewScope(m)}</div></div>
+        </div>)}
         {report ? '当前报告仍使用分析时的资料。返回选择资料可查看更新，当前报告将关闭。' :
           '请更新资料后核对片段。' + (p?.local ? '' : '变动文件需重新勾选。')}
         {pendingFiles.some(m => m.focusAt) && '更新时将重新定位变动文件的片段。'}
@@ -699,9 +707,13 @@ export function LatticeDialog({
               <div>{p.local ? '已预选有正文的新增文件。' : '请逐个勾选允许发送的文件。'}关联资料需另选。</div>
             </div>}
             {!pendingFiles.length && updatedCards.size > 0 && <div ref={updatedSummary} tabIndex={-1} className="lg-summary" role="status" data-testid="text-updated">
-              已更新 {updatedCards.size} 张文件卡。{!p.local && '变动文件未勾选。'}
+              <b>已更新 {updatedCards.size} 张文件卡</b>{!p.local && ' · 变动文件需手动勾选'}
               {p.materials.filter(m=>m.card && updatedCards.has(m.card)).map(m =>
-                <button type="button" key={m.id} className="lg-link" onClick={() => jump(m.id)}>查看 {m.id} →</button>)}
+                <div key={m.id} className="lg-file-change">
+                  <div>{localLabels.get(m.card!) || '文件卡'}<div>{updatedCards.get(m.card!)}</div></div>
+                  <button type="button" className="lg-link" onClick={() => jump(m.id)}
+                    aria-label={'查看 ' + m.id + ' · ' + (localLabels.get(m.card!) || '文件卡')}>查看 {m.id} →</button>
+                </div>)}
             </div>}
             <fieldset className="am-list am-modes">
               <legend>分析方式</legend>
@@ -923,6 +935,8 @@ export function LatticeDialog({
             {timeline}
             <h4>{p.local ? '本机分析资料' : '待发送资料'} · 已选 {sources.length} 段</h4>
             {p.materials.map((s) => {
+              const localName = s.card ? localLabels.get(s.card) : undefined;
+              const showLocalName = localName && s.card && localName !== fileForCard?.(s.card)?.fileName;
               const options = p.fileOptions?.filter(o => o.card === s.card) ?? [];
               return (
               <article key={s.id} tabIndex={-1} ref={(el) => {
@@ -946,6 +960,7 @@ export function LatticeDialog({
                   </b>
                   {s.entry ? ' #' + s.entry : ''}
                   {usableMaterial(s) && s.sensitive && !p.local && <strong>　敏感片段 · 仅本次发送</strong>}
+                  {showLocalName && <span className="lg-local-name">{localName}（同名区分标识仅在本机显示）</span>}
                   {s.fileScope ? <strong>　{coverageLabel(s)}</strong> : s.truncated ? '　已截取片段' : ''}
                 </label>
                 {options.length > 1 && (

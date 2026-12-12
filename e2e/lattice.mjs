@@ -160,6 +160,7 @@ try {
       case 'latticeRun':
         if (batchContent) {
           const input = args[1];
+          assert(!JSON.stringify(input).includes('本地核对'));
           const current = core.previewLattice(db,batchContent,id,{ids:input.ids,question:''},config);
           assert.equal(input.hash,current.hash);
           assert.equal(input.mode,'ordinary');
@@ -297,6 +298,9 @@ try {
   await batch.getByRole('button',{name:'仅保留文件'}).press('Enter');
   assert.equal(await batch.count(),0);
   assert.equal(core.getBoard(db,id).items.length,4);
+  for (const fid of [82,83]) {
+    db.run('UPDATE files SET name=?,path=? WHERE id=?',['签收记录.txt',path.join(dir,'本地核对'+fid,'签收记录.txt'),fid]);
+  }
   await dropFiles([81,82,83]);
   assert.match(await batch.innerText(),/已加入 2 个文件 · 跳过 1 个/);
   const added = core.getBoard(db,id).items.filter(it => [82,83].includes(it.fileId));
@@ -338,25 +342,37 @@ try {
     db.run("UPDATE files SET text_status='ok' WHERE id=83");
     await page.evaluate(()=>window.emitText(83));
     await changedText.waitFor();
+    assert.match(await changedText.innerText(),/签收记录.txt · 本地核对83 · S2/);
+    assert(!((await changedText.innerText()).includes(dir)));
+    if (width===1320) await page.getByLabel('分析问题').fill('核对签收数量');
     assert.equal(await page.locator('.lattice article input:disabled').count(),1);
     assert(await page.getByTestId('lattice-run').isDisabled());
     assert.equal(calls,0);
     await page.getByRole('button',{name:/正文状态有变化，更新资料/}).press('Enter');
     const updated = page.getByTestId('text-updated');
     await updated.waitFor();
+    assert.match(await updated.innerText(),/签收记录.txt · 本地核对83/);
+    assert.match(await updated.innerText(),width===420 ? /无可用正文 → 双段对照/ : /无可用正文 → 有可用正文/);
+    await updated.getByRole('button',{name:width===420 ? /查看 S2/ : /查看 S3/}).waitFor();
+    if (process.env.CHANGE_CAPTURE && width===420) await page.screenshot({path:process.env.CHANGE_CAPTURE});
     assert.equal(await changedText.count(),0);
     assert.equal(await page.locator('.lattice article input:disabled').count(),0);
-    assert.equal(await page.locator('.lattice article input:checked').count(),0);
+    assert.equal(await page.locator('.lattice article').filter({hasText:'签收记录.txt'}).locator('input:checked').count(),0);
     assert.equal(await page.getByTestId('lattice-run').innerText(),mode);
     assert(await updated.evaluate(el=>el.closest('.modal-body').scrollWidth<=el.closest('.modal-body').clientWidth+1));
     await updated.getByRole('button').press('Enter');
     assert(await inputs.evaluateAll(els=>els.some(el=>el===document.activeElement)));
+    const targetRow = page.locator('.lattice article:has(input:focus)');
+    assert.match(await targetRow.locator('.lg-local-name').innerText(),/本地核对83/);
+    assert(!(await targetRow.locator('.lg-source').innerText()).includes('本地核对'));
+    assert.equal(await page.locator('.lattice article .lg-local-name').count(),2);
     assert.equal(calls,0);
     if (width===420) {
       await page.locator('.lattice article input:focus').press('Space');
       await page.getByRole('checkbox',{name:/允许向/}).check();
       await page.getByTestId('lattice-run').click();
       await page.getByTestId('lattice-report').waitFor();
+      assert(!(await page.getByTestId('lattice-report').innerText()).includes('本地核对'));
     }
     finishedIndex = false;
     db.run("UPDATE files SET text_status=NULL WHERE id=83");
@@ -407,6 +423,10 @@ try {
   const textFilter = statusDialog.getByRole('checkbox',{name:/只看需处理/});
   const cameraBefore = () => page.locator('.pb-world').evaluate(el => el.style.transform);
   const selectedIds = () => page.locator('.pb-item.sel').evaluateAll(nodes => nodes.map(n=>n.dataset.item).sort());
+  for (const fid of [82,83]) {
+    const name = '案例'+fid+'.txt';
+    db.run('UPDATE files SET name=?,path=? WHERE id=?',[name,path.join(dir,name),fid]);
+  }
   offlineId = 81;
   db.run("UPDATE files SET text_status='error' WHERE id=83");
   await page.setViewportSize({width:420,height:760});
