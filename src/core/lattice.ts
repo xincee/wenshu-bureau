@@ -103,7 +103,7 @@ export interface Selection {
 export type AnalysisMode = 'ordinary' | 'grid';
 export interface Run extends Selection {
   synthesis?: { scope:string; rows:Finding[] };
-  retry?: { model: string; scope: string };
+  retry?: { model: string; scope: string; concern?: SynthesisIssue['kind'] };
   mode?: AnalysisMode;
   hash: string;
   include: string[];
@@ -122,6 +122,12 @@ export interface Finding {
   check: string;
   evidence: '原文匹配' | '部分匹配' | '证据不足';
 }
+export type SynthesisIssue = {
+  kind:'payment'|'schedule'|'conflict';
+  message:string;
+  indices:number[];
+  match:'judgment'|'evidence'|'related';
+};
 export type Synthesis = {summary:string; disagreement:string};
 export interface Report {
   resynthesized?: true;

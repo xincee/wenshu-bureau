@@ -112,6 +112,22 @@ try {
           });
           result.synthesis = rebuilt.synthesis;
           result.synthesisMs = Math.round(performance.now()-start);
+          if (rebuilt.synthesisIssue) {
+            const issue = result.issue = rebuilt.synthesisIssue;
+            if (!process.argv.includes('--repair') || issue.match !== 'judgment' || issue.indices.length !== 1)
+              throw Error(issue.message);
+            const index = issue.indices[0];
+            const model = changed.rows[index].model;
+            const local = async messages => invoke(exe, [], JSON.stringify(messages));
+            const corrected = await core.runLattice(store,null,id,{...run,hash:retryContext.hash,
+              retry:{...retry,model,concern:issue.kind}},cfg,local);
+            result.correction = corrected.finding;
+            const next = core.replaceFinding(changed,corrected.finding);
+            const checked = await core.runLattice(store,null,id,{...run,hash:retryContext.hash,
+              synthesis:{scope:retryContext.scope,rows:next.rows}},cfg,local);
+            if (!checked.synthesis) throw Error(checked.synthesisIssue?.message || '没有通过复核的草稿');
+            result.synthesis = checked.synthesis;
+          }
         }
         result.stage = 'review';
       }

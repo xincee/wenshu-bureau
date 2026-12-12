@@ -133,7 +133,8 @@ try {
           const data = JSON.parse(messages[1].content);
           assert.equal(data.findings.length,3);
           assert.match(data.findings[2].judgment,/如检测缺失/);
-          assert.equal(data.findings[0].against[0].quote,'报告延期四天');
+          if (!summaries) assert.equal(data.findings[0].against[0].quote,'报告延期四天');
+          else assert.match(data.findings[0].judgment,/实际日期待核对/);
           assert(!JSON.stringify(data).includes('6500'));
           assert(!JSON.stringify(data).includes('2026年12月18日'));
           return JSON.stringify({summary:++summaries === 1 ? '产品已上线。' : '报告延期可能影响排期。',
@@ -142,6 +143,12 @@ try {
         if (args[1].retry) return core.runLattice(db,null,id,args[1],config,async messages => {
           if (holdRetry) await new Promise(resolve => { releaseRetry = resolve; });
           const data = JSON.parse(messages[1].content);
+          if (args[1].retry.concern === 'conflict') {
+            assert.deepEqual(data.models.map(m => m.id),['dependency']);
+            assert.match(messages[0].content,/冲突双方/);
+            return JSON.stringify({rows:[{model:'dependency',judgment:'检测报告是上线的前置条件，实际日期待核对',
+              ref:'S1',quote:'上线前需检测报告',check:'核实检测日期'}]});
+          }
           assert.deepEqual(data.models.map(m => m.id),['premortem']);
           assert(!JSON.stringify(messages).includes('6500'));
           assert(!JSON.stringify(messages).includes('存在调整排期的可能'));
@@ -711,6 +718,17 @@ try {
   const rebuild = coverage.getByRole('button',{name:'重新综合'});
   await rebuild.click();
   assert.match(await coverage.getByRole('alert').innerText(),/冲突/);
+  const related = coverage.getByRole('button',{name:/核对前置条件 · S1、S2/});
+  await related.press('Enter');
+  assert.match(await findings.locator('tr:focus').innerText(),/无法确认产品已上线/);
+  await findings.getByRole('button',{name:'返回复核提示'}).press('Enter');
+  assert(await related.evaluate(el => el === document.activeElement));
+  await related.click();
+  await findings.locator('tbody tr').first().getByRole('button',{name:'单独补充分析'}).click();
+  await compareRetry.getByRole('button',{name:'开始补充分析'}).click();
+  await compareRetry.getByRole('button',{name:'采用新判断'}).click();
+  assert.equal(await coverage.getByRole('alert').count(),0);
+  assert.match(await findings.locator('tbody tr').first().innerText(),/实际日期待核对/);
   await rebuild.click();
   await coverage.getByRole('button',{name:'放弃草稿'}).waitFor();
   assert(await page.getByTestId('lattice-apply').isDisabled());

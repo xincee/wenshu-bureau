@@ -63,3 +63,28 @@ it('rejects template text, unsupported payment and schedule claims in a replacem
   expect(check('报告已交付。')).toMatchObject({summary:'报告已交付。'});
   expect(check('无法确认对方是否已付款。')).toMatchObject({summary:'无法确认对方是否已付款。'});
 });
+
+it('links rejected synthesis to matching judgments or all relevant evidence without guessing', async () => {
+  const {verifySynthesis,SynthesisConflict} = await import('../src/core/lattice-synthesis');
+  const inspect = (notes:string[], judgments:string[],summary:string) => {
+    const items = notes.map((text,i) => ({id:'S'+(i+1),text,layer:'选中' as const,sensitive:false}));
+    const rows = verifyRows(models.map((m,i)=>({model:m.id,judgment:judgments[i],ref:items[i].id,quote:notes[i]})),models,items);
+    try {
+      verifySynthesis({summary,disagreement:'需复核记录日期'},rows,models,items);
+      throw Error('expected conflict');
+    } catch (error) {
+      if (!(error instanceof SynthesisConflict)) throw error;
+      return error.issue;
+    }
+  };
+  const payment = ['已发付款通知','尚无银行到账记录','项目档案需要复核'];
+  expect(inspect(payment,['通知不能证明付款','提示资金流向异常','补充项目材料'],'资金流向异常'))
+    .toMatchObject({kind:'payment',match:'judgment',indices:[1]});
+  expect(inspect(payment,['通知不能证明付款','不能证明资金流向异常','补充项目材料'],'资金流向异常'))
+    .toMatchObject({kind:'payment',match:'evidence',indices:[0,1]});
+  expect(inspect(['计划周五上线','预计周六交付','其他记录缺失'],['可能已延期','产品已经延期','核对日期'],'项目已延期'))
+    .toMatchObject({kind:'schedule',match:'judgment',indices:[0,1]});
+  expect(inspect(['验收纪要写明：本批设备已通过验收','同批设备的复核记录写明：本批设备未通过验收','签发日期缺失'],
+    ['查验验收记录','查验复核结论','核对签发日期'],'本批设备已通过验收'))
+    .toMatchObject({kind:'conflict',indices:[0,1]});
+});

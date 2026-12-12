@@ -80,3 +80,31 @@ it('checks compact local arrays against the authorized passage index without rep
   expect(verifyRows([row],lenses.slice(0,1),sources,null)[0].citations).toEqual([]);
   expect(verifyRows([row],lenses.slice(0,1),sources,passages,'ordinary')[0].citations).toEqual([]);
 });
+
+it('replays the local payment correction and verifies the other views stay intact', async () => {
+  const {default:fixture} = await import('./fixtures/lattice-payment-repair.json');
+  const {default:original} = await import('./fixtures/lattice-compact.json');
+  const {replaceFinding} = await import('../src/core/lattice-coverage');
+  const {verifySynthesis,synthesisMessages,SynthesisConflict} = await import('../src/core/lattice-synthesis');
+  const materials:Material[] = [
+    {id:'S2',layer:'选中',text:'周三向对方发出了付款通知。',sensitive:false},
+    {id:'S3',layer:'选中',text:'本项目尚无银行到账记录。',sensitive:false},
+  ];
+  const models = lenses.slice(0,3);
+  const rows = verifyRows(original.unknown.rows,models,materials,indexPassages(materials));
+  const initial = {rows,models,sources:materials,question:'能否确认对方已付款？',key:'payment',sourceHash:'payment',
+    summary:'',disagreement:''};
+  const before = replaceFinding(initial,{...fixture.before,evidence:'原文匹配'});
+  synthesisMessages(before.rows,models,materials,12000);
+  try {
+    verifySynthesis(fixture.rejected,before.rows,models,materials);
+    throw Error('expected rejected inference');
+  } catch (error) {
+    if (!(error instanceof SynthesisConflict)) throw error;
+    expect(error.issue).toMatchObject({kind:'payment',indices:[2],match:'judgment'});
+  }
+  const after = replaceFinding(before,{...fixture.after,evidence:'原文匹配'});
+  expect(after.rows.slice(0,2)).toEqual(rows.slice(0,2));
+  synthesisMessages(after.rows,models,materials,12000);
+  expect(verifySynthesis(fixture.accepted,after.rows,models,materials)).toEqual(fixture.accepted);
+});
