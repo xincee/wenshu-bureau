@@ -377,6 +377,8 @@ export const api = {
   searchProjects: (q: string) => call<ProjectHit[]>('searchProjects', q),
   fileIdsByPaths: (paths: string[], clueProjectId?: number) => call<{ ids: number[]; missing: string[] }>('fileIdsByPaths', paths, clueProjectId),
   previewProjectShare: (id: number) => call<SharePreview>('previewProjectShare', id),
+  previewShareDiagram: (id: number, choice: ShareChoice) => call<{ token: string; pages: string[] }>('previewShareDiagram', id, choice),
+  discardShareDiagram: (token: string) => call<void>('discardShareDiagram', token),
   saveProjectShare: (id: number, choice: ShareChoice) => call<string | null>('saveProjectShare', id, choice),
   exportProject: (id: number, opts: { thumbnails?: boolean; snapshot?: string | null }) => call<string | null>('exportProject', id, opts),
   // ---- 画布 ↔ 知识库

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
+import { Document, HeadingLevel, ImageRun, Packer, Paragraph, TextRun } from 'docx';
 import { protect } from './lattice';
 import { getBoard, getProject, getNote, noteFiles } from './projects';
 import type { Store } from './store';
@@ -10,6 +10,8 @@ export interface SharePart {
   text: string;
   sensitive: boolean;
   endpoints?: number[];
+  arrow?: string;
+  link?: string;
 }
 export interface SharePreview {
   hash: string;
@@ -20,6 +22,7 @@ export interface ShareChoice {
   hash: string;
   include: number[];
   confirmed: number[];
+  diagramToken?: string;
 }
 
 export function selectedParts(preview: SharePreview, choice: ShareChoice) {
@@ -33,7 +36,7 @@ export function selectedParts(preview: SharePreview, choice: ShareChoice) {
   return parts;
 }
 
-// Construct a separate text-only document. Do not pass source objects, paths,
+// Construct a separate text-only input for both the document and its diagram. Do not pass source objects, paths,
 // original metadata, image buffers or note links to the Word serializer.
 export function projectShare(store: Store, id: number): SharePreview {
   const project = getProject(store, id);
@@ -92,14 +95,26 @@ export function projectShare(store: Store, id: number): SharePreview {
     const from = ids.get(edge.from), to = ids.get(edge.to);
     if (from === undefined || to === undefined) continue;
     const arrow = edge.arrow === 'both' ? ' ↔ ' : edge.arrow === 'none' ? ' — ' : ' → ';
-    add('连线', parts[from].label + arrow + parts[to].label + (edge.label ? '　' + edge.label : ''), [from, to]);
+    const index = add('连线', edge.label || '', [from, to]);
+    const part = parts[index];
+    part.arrow = arrow.trim();
+    part.link = part.text;
+    part.text = parts[from].label + arrow + parts[to].label + (part.link ? '　' + part.link : '');
   }
   return { title: '项目分享', hash, parts };
 }
 
-export async function shareDocx(preview: SharePreview, choice: ShareChoice) {
+export interface DiagramImage { png: Buffer; height: number }
+
+export async function shareDocx(preview: SharePreview, choice: ShareChoice, images: DiagramImage[] = []) {
   const parts = selectedParts(preview, choice);
   const children = [new Paragraph({ heading: HeadingLevel.TITLE, text: preview.title })];
+  if (!!choice.diagramToken !== !!images.length) throw Error('请重新预览关系图');
+  for (const image of images) {
+    children.push(new Paragraph({ children: [new ImageRun({
+      type: 'png', data: image.png, transformation: { width: 580, height: Math.round(580 * image.height / 1800) },
+    })] }));
+  }
   for (const part of parts) {
     children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, text: part.label }));
     for (const line of part.text.split(/\r?\n/u)) {

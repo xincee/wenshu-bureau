@@ -6,6 +6,11 @@ import { Icon, Modal, toast } from './ui';
 export function ExportModal({ project, onClose, snapshot }: {
   project: ProjectRec; onClose: () => void; snapshot: () => Promise<string | null>;
 }) {
+  const [withDiagram, setWithDiagram] = useState(false);
+  const [diagram, setDiagram] = useState<{ token: string; pages: string[] }>();
+  useEffect(() => () => {
+    if (diagram) void api.discardShareDiagram(diagram.token);
+  }, [diagram]);
   const [archive, setArchive] = useState(false);
   const [thumbs, setThumbs] = useState(true);
   const [snap, setSnap] = useState(true);
@@ -32,24 +37,37 @@ export function ExportModal({ project, onClose, snapshot }: {
   const allowed = (p: SharePreview['parts'][number]) => !p.endpoints || p.endpoints.every(id => chosen.has(id));
   const selected = preview?.parts.filter(p => chosen.has(p.id) && allowed(p)) ?? [];
   const go = async () => {
-    if (!archive && !final) { setFinal(true); return; }
+    const choice = {
+      hash: preview?.hash ?? '', include: selected.map(p => p.id),
+      confirmed: selected.filter(p => p.sensitive).map(p => p.id),
+    };
     setBusy(true);
     try {
+      if (!archive && !final) {
+        setDiagram(withDiagram ? await api.previewShareDiagram(project.id, choice) : undefined);
+        setError('');
+        setFinal(true);
+        return;
+      }
+      if (!archive && withDiagram && !diagram) throw Error('请重新预览关系图');
       const file = archive
         ? await api.exportProject(project.id, { thumbnails: thumbs, snapshot: snap ? await snapshot() : null })
-        : await api.saveProjectShare(project.id, {
-          hash: preview!.hash, include: selected.map(p => p.id), confirmed: selected.filter(p => p.sensitive).map(p => p.id),
-        });
+        : await api.saveProjectShare(project.id, { ...choice, diagramToken: diagram?.token });
       if (file) { toast('已导出：' + file, 'ok'); onClose(); }
     } catch (e) {
       setError(String(e));
-      if (!archive) { setPreview(undefined); setFinal(false); }
+      if (!archive) {
+        if (final || String(e).includes('资料已变化')) setPreview(undefined);
+        setFinal(false);
+        setDiagram(undefined);
+        setWithDiagram(false);
+      }
     } finally { setBusy(false); }
   };
   return <Modal title={<><Icon name="word" /> 导出项目为 Word</>} width={660} className="project-export"
     onClose={() => { if (!busy) onClose(); }}
     footer={<>
-      {!archive && final && <button className="btn" disabled={busy} onClick={() => setFinal(false)}>返回调整</button>}
+      {!archive && final && <button className="btn" disabled={busy} onClick={() => { setFinal(false); setDiagram(undefined); }}>返回调整</button>}
       <button className="btn" disabled={busy} onClick={onClose}>取消</button>
       <button className="btn btn-primary" disabled={busy || (!archive && !selected.length)} onClick={go} data-testid="export-go">
         {busy ? '正在生成…' : archive ? '保存个人归档' : final ? '保存分享副本' : '预览分享副本'}
@@ -62,7 +80,7 @@ export function ExportModal({ project, onClose, snapshot }: {
           {[false, true].map(personal => <label key={String(personal)}>
             <input type="radio" name="export-mode" checked={archive === personal}
               data-testid={personal ? 'export-archive' : 'export-share'}
-              onChange={() => { setArchive(personal); setError(''); setFinal(false); setPreview(undefined); }} />
+              onChange={() => { setDiagram(undefined); setWithDiagram(false); setArchive(personal); setError(''); setFinal(false); setPreview(undefined); }} />
             {personal ? '个人归档' : '对外分享'}
           </label>)}
           <p>{archive ? '保留原始文字、路径、字段和标签，仅供个人保存。' : '本地生成文字副本，原项目保持不变。'}</p>
@@ -74,11 +92,17 @@ export function ExportModal({ project, onClose, snapshot }: {
         <label className="form-row checkbox"><input type="checkbox" checked={snap} onChange={e => setSnap(e.target.checked)} data-testid="export-snapshot" /> 附上画布截图</label>
         <div className="notice">关闭截图仍会保留便签和引文。Word 不含原始附件，完整迁移请使用项目备份。</div>
       </> : <>
-        <p className="notice">文件使用代号，移除文件清单中的路径、标签和字段，不含图片与附件。自动识别可能遗漏姓名或商业信息，请逐项核对。</p>
-        {!final && <button type="button" className="btn btn-sm" onClick={() => setReload(v => v + 1)}>重新预览并重置选择</button>}
+        <p className="notice">文件使用代号，移除文件清单中的路径、标签和字段，不含原图与附件。自动识别可能遗漏姓名或商业信息，请逐项核对。</p>
+        {!final && <label className="form-row checkbox">
+          <input type="checkbox" data-testid="share-diagram" checked={withDiagram} onChange={e => setWithDiagram(e.target.checked)} />
+          附上关系图，仅使用已选的脱敏内容重新绘制
+        </label>}
+        {!final && <button type="button" className="btn btn-sm" onClick={() => { setWithDiagram(false); setReload(v => v + 1); }}>重新预览并重置选择</button>}
         {!preview && !error && <p role="status">正在检查资料…</p>}
         {preview && <section key={String(final)} data-testid={final ? 'share-final' : 'share-selection'}>
           <h3>{final ? preview.title : '选择分享内容'} · {selected.length} 项</h3>
+          {diagram?.pages.map((src, i) => <img key={i} className="share-diagram" src={src}
+            alt={`分享关系图，第 ${i + 1} 页，共 ${diagram.pages.length} 页`} />)}
           {!preview.parts.length && <p>项目暂无可分享的文字。</p>}
           {(final ? selected : preview.parts).map(p => <article key={p.id}>
             {final ? <strong>{p.label}</strong> : <label>

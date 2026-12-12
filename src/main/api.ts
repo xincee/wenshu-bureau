@@ -1,4 +1,5 @@
-import { projectShare, shareDocx, type ShareChoice } from '../core/project-share';
+import { renderDiagram } from './share-diagram';
+import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import {knowledgeWarnings, previewLattice, runLattice, reviewLens, revokeLattice, resetLatticeGrants} from '../core/lattice-service';
 import type {Selection as GridSelection, Run as GridRun} from '../core/lattice';
 import fs from 'node:fs';
@@ -2096,9 +2097,30 @@ export class Api {
     return projectShare(this.store, id);
   }
 
+  private shareDiagram?: Awaited<ReturnType<typeof renderDiagram>>;
+
+  async previewShareDiagram(id: number, choice: ShareChoice) {
+    const preview = projectShare(this.store, id);
+    const draft = await renderDiagram(preview.hash, selectedParts(preview, choice));
+    this.shareDiagram = draft;
+    const token = draft.token;
+    setTimeout(() => this.discardShareDiagram(token), Math.max(0, draft.expires - Date.now())).unref();
+    return { token: draft.token, pages: draft.images.map(image => 'data:image/png;base64,' + image.png.toString('base64')) };
+  }
+
+  discardShareDiagram(token: string) {
+    if (this.shareDiagram?.token === token) this.shareDiagram = undefined;
+  }
+
   async saveProjectShare(id: number, choice: ShareChoice) {
     const preview = projectShare(this.store, id);
-    const buf = await shareDocx(preview, choice);
+    const selected = selectedParts(preview, choice);
+    const draft = choice.diagramToken ? this.shareDiagram : undefined;
+    if (choice.diagramToken && (!draft || draft.token !== choice.diagramToken || draft.hash !== preview.hash ||
+      draft.ids !== selected.map(p => p.id).join(',') || draft.expires < Date.now())) {
+      throw Error('关系图已过期或选择已变化，请重新预览');
+    }
+    const buf = await shareDocx(preview, choice, draft?.images);
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
     const result = await dialog.showSaveDialog(win, {
       title: '保存对外分享副本', defaultPath: '项目分享-' + reminders.ymd() + '.docx',

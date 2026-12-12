@@ -1,6 +1,7 @@
 // Colours of the exported canvas picture (项目导出里的画布图片). The picture is a document on white paper:
 // it looks the same whatever interface theme is on, so these are fixed values, not theme variables.
 export const PAPER = {
+  shareAccent: '#2456ac',
   page: '#ffffff',
   ink: '#1f2430',
   label: '#334155',

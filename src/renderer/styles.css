@@ -1209,3 +1209,4 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .export-options article p {white-space: pre-wrap; line-break: strict; font-size: 15px; line-height: 1.75}
 .export-options article b, .export-options [role="alert"] {color: var(--warn)}
 .project-export .modal-foot {flex-wrap: wrap}
+.export-options .share-diagram {display: block; width: 100%; height: auto; border-radius: 10px; margin: 12px 0}
