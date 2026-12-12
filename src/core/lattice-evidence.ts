@@ -7,6 +7,28 @@ export interface Citation {
 // Preserve word and number boundaries while allowing wrapped Chinese and card labels.
 export const citationKey = (s: string) => s.trim().replace(/\s+/gu, ' ')
   .replace(/([\p{Script=Han}\]]) (?=\p{Script=Han})/gu, '$1');
+// Inspect only the authorized text retained in the report, never the underlying file.
+export function citationContexts(text: string, quote: string) {
+  const source = citationKey(text);
+  const key = citationKey(quote);
+  const matches: { before: string; excerpt: string; after: string; warning: string }[] = [];
+  if (!key) return matches;
+  for (let at = source.indexOf(key); at !== -1; at = source.indexOf(key, at + 1)) {
+    const end = at + key.length;
+    const before = source.slice(Math.max(0, at - 32), at);
+    const after = source.slice(end, end + 32);
+    const splitNumber =
+      (/^\p{Nd}/u.test(key) && /(?:\p{Nd}[.,，．]?|[+＋−－-])$/u.test(before)) ||
+      (/\p{Nd}$/u.test(key) && /^(?:[.,，．]?\p{Nd}|[%％‰])/u.test(after));
+    const negated = /(?:未|不|没有|并非|禁止|拒绝|取消|无法|不得|尚未|未能|未予|未获|未曾|未被|否认|不再|无需|不能|不可|未正式|尚未正式)\s*$/u.test(before);
+    matches.push({
+      before, excerpt: key, after,
+      warning: splitNumber ? '数值可能被截断' : negated ? '前文含否定或限制词' : '',
+    });
+  }
+  return matches;
+}
+
 export function verifyCitations(ref: unknown, quote: unknown, sources: Material[]) {
   const citations: Citation[] = [];
   if (typeof ref !== 'string' || typeof quote !== 'string' || quote.length > 2400) return { citations, invalid: 1 };
@@ -22,7 +44,7 @@ export function verifyCitations(ref: unknown, quote: unknown, sources: Material[
       !source ||
       key.replace(/\s/g, '').length < 4 ||
       q.length > 300 ||
-      !citationKey(source.text).includes(key) ||
+      !citationContexts(source.text, q).some((m) => !m.warning) ||
       /^\[(便签|文件卡|知识卡|文字|邮箱|号码|密钥|凭据)\]$/.test(key)
     ) {
       invalid++;

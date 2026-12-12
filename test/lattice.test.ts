@@ -180,3 +180,18 @@ it('withholds an unsupported synthesis even when different judgments are returne
   const { report } = await runLattice(store, null, id, run, cfg, send);
   expect(report?.summary).toContain('暂不采纳');
 });
+it('rechecks legacy draft quotations even when the original source has not changed', async () => {
+  const { store, id, run } = await setup();
+  const board = getBoard(store, id);
+  board.items.find((item) => item.id === 'c28')!.text = '尚未批准本次上线安排';
+  saveBoard(store, id, board);
+  const request = { ...run, extract: true, hash: previewLattice(store, null, id, run, cfg).hash };
+  const extract = async () => JSON.stringify({
+    name: '上线复核', method: '确认审批', limit: '需记录', ref: 'S1', quote: '尚未批准本次上线安排',
+  });
+  const { draft } = await runLattice(store, null, id, request, cfg, extract);
+  const key = 'lattice.catalog.v1';
+  store.setKv(key, store.getKv(key)!.replaceAll('尚未批准本次上线安排', '批准本次上线安排'));
+  expect(() => reviewLens(store, draft!.id, true)).toThrow(/草稿引文不完整/);
+  reviewLens(store, draft!.id, false);
+});

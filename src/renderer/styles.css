@@ -1059,3 +1059,19 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .lattice .lg-dates > div span:first-of-type {color:var(--primary)}
 .lattice h4 {margin:18px 0 6px}
 .lattice .lg-scroll th,.lattice .lg-scroll td {font-size:14px}
+
+.lattice .lg-context summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-size: 12px;
+}
+.lattice .lg-context mark {
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+  color: inherit;
+  font-weight: 600;
+}
+.lattice .lg-context[open] {
+  max-height: 14rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}

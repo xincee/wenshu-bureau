@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
+import { citationContexts, reviewFinding, datedSources, verifyCitations, citationOverview } from '../src/core/lattice-evidence';
 import { verifyRows } from '../src/core/lattice-service';
 import { lenses, type Material } from '../src/core/lattice';
 const sources: Material[] = [
@@ -77,4 +77,19 @@ it('rejects invented amounts and joined words while allowing Chinese line wrappi
   expect(verifyCitations('S2', '编号 123', sample).invalid).toBe(1);
   expect(verifyCitations('S2', 'notable', sample).invalid).toBe(1);
   expect(verifyCitations('S2', '检测报告出具', sample).invalid).toBe(0);
+});
+it.each([
+  ['金额16500元', '6500元'], ['合同价6500.75元', '合同价6500'], ['降幅12.5%', '降幅12.5'],
+  ['增量−6500元', '6500元'], ['总计16,500元', '500元'], ['尚未批准本次上线', '批准本次上线'],
+  ['没有正式批准上线', '正式批准上线'], ['不得提前开售', '提前开售'],
+])('rejects a misleading excerpt from %s', (text, quote) => {
+  const sample = [{ ...sources[1], text }];
+  expect(verifyCitations('S2', quote, sample).invalid).toBe(1);
+  expect(verifyCitations('S2', text, sample).invalid).toBe(0);
+});
+it('locates repeated text and identifies the occurrence with a missing negation', () => {
+  const text = '昨日未批准本次上线。今日批准本次上线。';
+  const quote = '批准本次上线';
+  expect(citationContexts(text, quote).map((m) => m.warning)).toEqual(['前文含否定或限制词', '']);
+  expect(verifyCitations('S2', quote, [{ ...sources[1], text }]).invalid).toBe(0);
 });

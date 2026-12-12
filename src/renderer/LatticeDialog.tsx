@@ -1,8 +1,29 @@
-import { reviewFinding, citationOverview, datedSources } from '../core/lattice-evidence';
+import { citationContexts, type Citation, reviewFinding, citationOverview, datedSources } from '../core/lattice-evidence';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
 import { chooseLenses, type Preview, type Report, type Run } from '../core/lattice';
+
+function QuoteContext({ report, citation }: { report: Report; citation: Citation }) {
+  const source = report.sources.find((s) => s.id === citation.ref && s.layer !== '问题');
+  const matches = citationContexts(source?.text ?? '', citation.quote);
+  if (!matches.length) return <small>无法在快照中定位引文</small>;
+  const warnings = matches.filter((m) => m.warning);
+  return (
+    <>
+      {warnings.length > 0 && <div style={{ color: 'var(--warn)' }}>有 {warnings.length} 处需复核限定条件</div>}
+      <details className="lg-context">
+        <summary>上下文 · {matches.length} 处</summary>
+        {matches.map((m, i) => (
+          <p key={i}>
+            {m.warning && <strong>{m.warning} · </strong>}
+            {m.before}<mark>{m.excerpt}</mark>{m.after}
+          </p>
+        ))}
+      </details>
+    </>
+  );
+}
 
 export function LatticeDialog({
   projectId,
@@ -233,7 +254,7 @@ export function LatticeDialog({
                         {r.evidence}
                       </b>
                       {r.citations.map((c, i) => (
-                        <p key={i}>
+                        <div key={i}>
                           <button
                             className="lg-link"
                             type="button"
@@ -243,16 +264,18 @@ export function LatticeDialog({
                             {c.ref}
                           </button>{' '}
                           “{c.quote}”
-                        </p>
+                          <QuoteContext report={report} citation={c} />
+                        </div>
                       ))}
                     </td>
                     <td>
                       {r.counter}
                       {r.counterCitations?.map((c, i) => (
-                        <p key={i}>
+                        <div key={i}>
                           <button className="lg-link" type="button" aria-label={'查看反向来源 ' + c.ref}
                             onClick={() => jump(c.ref)}>{c.ref}</button>{' '}“{c.quote}”
-                        </p>
+                          <QuoteContext report={report} citation={c} />
+                        </div>
                       ))}
                       {!r.counterCitations?.length && <p>无可核对的反向引文</p>}
                     </td>

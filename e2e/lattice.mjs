@@ -27,7 +27,7 @@ try {
   const core = require(path.join(dir, 'service.cjs'));
   const db = await core.Store.open(null, path.resolve('node_modules/sql.js/dist/sql-wasm.wasm'));
   const id = core.createProject(db, '新品上线评审').id;
-  const items = ['12月18日上线前需检测报告', '12月22日交付，报告延期四天', '合同报价 6500 元'].map((text, i) => ({
+  const items = ['12月18日上线前需检测报告。复查：上线前需检测报告。', '12月22日交付，报告延期四天', '合同报价 6500 元'].map((text, i) => ({
     text,
     id: 'n' + i,
     x: i * 280,
@@ -114,6 +114,10 @@ try {
   await page.getByText('正反引文并存，请核对时间和适用条件。').waitFor();
   await page.getByRole('button', { name: '查看反向来源 S2' }).click();
   assert((await page.locator('.lattice details[open] summary:focus').innerText()).includes('S2'));
+  const context = page.locator('.lg-context').filter({ hasText: '上下文 · 2 处' });
+  await context.locator('summary').click();
+  assert.deepEqual(await context.locator('mark').allTextContents(), ['上线前需检测报告', '上线前需检测报告']);
+  await context.locator('summary').click();
   if (process.env.LATTICE_CAPTURE) await page.screenshot({ path: process.env.LATTICE_CAPTURE });
   await page.getByRole('button', { name: '查看来源 S2', exact: true }).click();
   assert((await page.locator('.lattice details[open]').filter({ hasText: '报告延期四天' }).count()) >= 1);
