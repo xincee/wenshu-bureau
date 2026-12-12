@@ -1100,7 +1100,7 @@ try {
   assert.equal(await sourceLines.count(), 2);
   const metricCard = page.locator('[data-lattice]').first();
   const mini = metricCard.getByTestId('card-metrics');
-  const miniBars = mini.getByRole('button');
+  const miniBars = mini.locator('.pb-read');
   await mini.waitFor();
   const groupMenu = mini.getByRole('combobox', {name:'切换对照指标'});
   assert.equal(await groupMenu.locator('option').count(), 3);
@@ -1154,6 +1154,35 @@ try {
   assert.match(await metricCard.locator('.pb-insight-row').first().innerText(), /甲库存80件/);
   assert(await groupMenu.evaluate(el => document.activeElement === el));
   assert.deepEqual(await miniBars.locator('i').evaluateAll(bars => bars.map(bar => parseFloat(bar.style.width))), [100,50]);
+  const locateStock = mini.getByRole('button',{name:/定位来源卡 · S2 · 乙库存/});
+  const backChart = page.getByRole('button',{name:'返回图表'});
+  await locateStock.focus();
+  const chartStart = await cameraBefore();
+  const chartScroll = await cardBody.evaluate(el=>el.scrollTop);
+  const chartSel = await selectedIds();
+  const saveCount = savedViews.length;
+  if (process.env.LOCATE_CAPTURE) await page.screenshot({path:process.env.LOCATE_CAPTURE});
+  await locateStock.press('Enter');
+  await backChart.waitFor();
+  assert(await backChart.evaluate(el=>el===document.activeElement));
+  assert.equal(await page.locator('[data-text-located]').getAttribute('data-item'),'n1');
+  assert.notEqual(await cameraBefore(),chartStart);
+  assert.match(await page.locator('.pb-chart-return').innerText(),/S2 · 乙库存40件/);
+  for (let i=0;i<100 && savedViews.length===saveCount;i++) await new Promise(resolve=>setTimeout(resolve,25));
+  assert(savedViews.length>saveCount);
+  assert.equal(chartStart,await page.evaluate(v=>{
+    const el=document.createElement('div');
+    el.style.transform='translate('+v.x+'px, '+v.y+'px) scale('+v.zoom+')';
+    return el.style.transform;
+  },savedViews.at(-1)));
+  await page.keyboard.press('Escape');
+  await backChart.waitFor({state:'detached'});
+  assert.equal(await cameraBefore(),chartStart);
+  assert.equal(await groupMenu.inputValue(),'库存 · 件');
+  assert.equal(await cardBody.evaluate(el=>el.scrollTop),chartScroll);
+  assert.deepEqual(await selectedIds(),chartSel);
+  assert.deepEqual(await cardPositions(),fixedPositions);
+  assert(await locateStock.evaluate(el=>el===document.activeElement));
   await groupMenu.selectOption('预算 · 万元');
   await insight.getByRole('button', {name:/追溯连线 · 乙预算/}).click();
   assert.match(await traceStatus.innerText(), /支持 1 · 反向 0 · 未引用 1/);
@@ -1217,6 +1246,7 @@ try {
   }
   assert.equal(await filterAll.count(), 0);
   await miniBars.first().focus();
+  assert.equal(await mini.locator('.pb-chart-locate').count(),0);
   assert.equal(await highlight.count(),0);
   assert.equal(await origin.count(),0);
   await page.getByTestId('board-undo').click();
@@ -1271,11 +1301,18 @@ try {
   assert.doesNotMatch(await datesCard.innerText(), /2月3日/);
   assert(await datesCard.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   if (process.env.DATES_CAPTURE) await metricCard.screenshot({ path:process.env.DATES_CAPTURE });
-  await datesCard.getByRole('button').nth(2).focus();
+  const locateDate = datesCard.locator('.pb-chart-locate').nth(2);
+  const dateCamera = await cameraBefore();
+  await locateDate.click();
+  assert.equal(await page.locator('[data-text-located]').getAttribute('data-item'),'n0');
+  await backChart.click();
+  assert.equal(await cameraBefore(),dateCamera);
+  assert(await locateDate.evaluate(el=>el===document.activeElement));
+  await datesCard.locator('.pb-read').nth(2).focus();
   await highlight.waitFor();
   assert.match(await highlight.textContent(),/S1 · 日期/);
   assert.equal(await origin.getAttribute('data-item'),'n0');
-  await datesCard.getByRole('button').nth(2).press('Enter');
+  await datesCard.locator('.pb-read').nth(2).press('Enter');
   const dateTarget = page.locator('.lg-event button:focus');
   await dateTarget.waitFor();
   await dateTarget.press('Enter');
@@ -1371,7 +1408,18 @@ try {
   assert.equal(await datesCard.locator('[data-kind]').count(), 6);
   assert.match(await datesCard.innerText(), /年份未明/);
   if (process.env.MIXED_CAPTURE) await metricCard.screenshot({path:process.env.MIXED_CAPTURE});
-  await datesCard.getByRole('button', {name:/补充协议/}).press('Enter');
+  const expandedLocate = datesCard.getByRole('button',{name:/定位来源卡.*补充协议/});
+  await expandedLocate.focus();
+  await cardBody.evaluate(el=>{el.scrollTop=65;});
+  const expandedScroll = await cardBody.evaluate(el=>el.scrollTop);
+  assert(expandedScroll>0);
+  await expandedLocate.press('Enter');
+  await backChart.waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await datesCard.locator('[data-kind]').count(),6);
+  assert.equal(await cardBody.evaluate(el=>el.scrollTop),expandedScroll);
+  assert(await expandedLocate.evaluate(el=>el===document.activeElement));
+  await datesCard.locator('.pb-read').filter({hasText:/补充协议/}).press('Enter');
   await dateTarget.press('Enter');
   assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), '2027-01-07');
   await page.keyboard.press('Escape');
@@ -1384,7 +1432,7 @@ try {
   await mini.getByRole('button', {name:/展开全部 5 项/}).click();
   assert.deepEqual(await ratios(), [37.5, 50, 62.5, 75, 100]);
   assert.equal(await mini.locator('i').count(), 5);
-  await mini.getByRole('button', {name:/戊预算/}).press('Enter');
+  await mini.locator('.pb-read').filter({hasText:/戊预算/}).press('Enter');
   await focusedBar.press('Enter');
   assert.equal(await page.locator('.lg-metric-hit:focus').innerText(), '40万元');
   await page.keyboard.press('Escape');
@@ -1401,6 +1449,53 @@ try {
   assert.equal(await views.count(), 0);
   assert.equal(await mini.count(), 0);
   assert.equal(await datesCard.count(), 0);
+  // Same filename, different folders. The second source is far outside the initial viewport.
+  core.saveBoard(db,id,{items:[],edges:[]});
+  for (const fid of [82,83]) {
+    const name = '区域预算.txt';
+    db.run("UPDATE files SET text_status='ok',name=?,path=? WHERE id=?",[name,path.join(dir,'区域'+fid,name),fid]);
+  }
+  const fileCards = core.addFilesToProject(db,id,[82,83]);
+  const budgets = {get:fid=>({text:fid===82?'甲预算15万元':'乙预算20万元'})};
+  batchContent=budgets;
+  const budgetQuery = {ids:fileCards.itemIds,question:''};
+  const budgetPreview = core.previewLattice(db,budgets,id,budgetQuery,config);
+  const budgetRun = await core.runLattice(db,budgets,id,{...budgetQuery,hash:budgetPreview.hash,
+    include:['S1','S2'],confirmed:['S1','S2'],mode:'ordinary',grant:true},config, async () =>
+      JSON.stringify({summary:'预算金额有差异',rows:['甲预算15万元','乙预算20万元'].map((quote,i)=>
+        ({category:'数据',judgment:quote,quote,ref:'S'+(i+1)}))}));
+  const remoteBoard = core.addReport(core.getBoard(db,id),budgetRun.report,()=>crypto.randomUUID());
+  core.saveBoard(db,id,{...remoteBoard,items:remoteBoard.items.map(it=>({...it,x:it.fileId ? -4500-it.fileId*10 : 0,y:0})),
+    viewport:{x:12,y:20,zoom:0.9}});
+  await page.setViewportSize({width:420,height:760});
+  await page.reload();
+  const remoteLocate = mini.getByRole('button',{name:/定位来源卡 · S2/});
+  await remoteLocate.waitFor();
+  const remoteView = await cameraBefore();
+  assert.match(await remoteLocate.getAttribute('title'),/区域预算.txt · 区域83/);
+  const otherLocate = mini.getByRole('button',{name:/定位来源卡 · S1/});
+  await otherLocate.focus();
+  assert.match(await page.getByTestId('visual-source-hint').innerText(),/区域预算.txt · 区域82/);
+  await otherLocate.press('Enter');
+  await backChart.waitFor();
+  assert(await page.locator('[data-text-located]').evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('[data-item]')===el;
+  }));
+  await backChart.press('Enter');
+  await remoteLocate.click();
+  await backChart.waitFor();
+  assert.equal(await page.locator('[data-text-located]').getAttribute('data-item'),fileCards.itemIds[1]);
+  assert.match(await page.locator('.pb-chart-return').innerText(),/区域预算.txt · 区域83/);
+  if (process.env.REMOTE_CAPTURE) await page.screenshot({path:process.env.REMOTE_CAPTURE});
+  assert(await page.locator('.pb-chart-return').evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+  assert(await page.locator('[data-text-located]').evaluate(el=>{
+    const r=el.getBoundingClientRect(), c=el.closest('[data-testid=board-canvas]').getBoundingClientRect();
+    return Math.abs(r.x+r.width/2-c.x-c.width/2)<3;
+  }));
+  await backChart.click();
+  assert.equal(await cameraBefore(),remoteView);
+  assert(await remoteLocate.evaluate(el=>el===document.activeElement));
   assert.deepEqual(errors, []);
   console.log('PASS: cloud review, matrix, source links, autosave and undo');
   db.close();

@@ -317,10 +317,23 @@ export function analysisLink(edge: BoardEdge, target?: BoardItem) {
 }
 
 // A visual point carries a report reference, never a value-based match.
-export function visualSourceEdges(target: BoardItem, edges: BoardEdge[], ref: string) {
+export function visualSources(target: BoardItem, edges: BoardEdge[]) {
+  const links = new Map<string,BoardEdge[]>();
   const report = readSnapshot(target.meta?.latticeSnapshot ?? '');
-  if (!report || reportCardId(report) !== target.id) return [];
-  return edges.filter(edge => edge.meta?.status !== 'rejected' && linkSource(edge,target,report)?.id === ref);
+  if (!report || reportCardId(report) !== target.id) return links;
+  for (const edge of edges) {
+    if (edge.meta?.status === 'rejected') continue;
+    const source = linkSource(edge,target,report);
+    if (!source) continue;
+    const group = links.get(source.id) ?? [];
+    group.push(edge);
+    links.set(source.id,group);
+  }
+  return links;
+}
+
+export function visualSourceEdges(target: BoardItem, edges: BoardEdge[], ref: string) {
+  return visualSources(target,edges).get(ref) ?? [];
 }
 
 // Temporary view of one judgment. Never create edges from citation text.

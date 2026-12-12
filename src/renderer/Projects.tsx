@@ -6,7 +6,8 @@ import { FileLabel } from './FileLabel';
 import { CheckOverview } from './CheckOverview';
 import {LatticeDialog} from './LatticeDialog';
 import { reviewedSummary } from '../core/lattice-coverage';
-import {visualSourceEdges,findingLinks,analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
+import {localFileLabels} from './fileChanges';
+import {visualSources,visualSourceEdges,findingLinks,analysisLink,reportText,arrange,addReport,addCheckTasks,checkTasks,readSnapshot,type Report} from '../core/lattice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api, fmtDate, fmtSize, isDerivedCardStale, thumbUrl,
@@ -298,7 +299,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [tool, setTool] = useState<Tool>('select');
   const [edgeMode, setEdgeMode] = useState<EdgeKind>('normal');
   const [edgeFilter, setEdgeFilter] = useState<'all' | 'relation' | 'synthesis'>('all');
-  const [visual,setVisual] = useState<{id:string;ref:string;snapshot:string;button:HTMLButtonElement;kind:string;quote:string}>();
+  const [chartPeek,setChartPeek] = useState<{target:string;source:string;ref:string;snapshot:string;original:Viewport;
+    trigger:HTMLButtonElement;scroll:number;name:string}>();
+  const [visual,setVisual] = useState<{id:string;ref:string;snapshot:string;button:HTMLButtonElement;kind:string;quote:string;fileLabel?:string}>();
   const [trace, setTrace] = useState<{ id: string; model: string; snapshot: string }>();
   const [focusChain, setFocusChain] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -344,7 +347,15 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   vpRef.current = vp;
   // A temporary file inspection must not replace the saved camera on autosave or unmount.
   const savedView = useRef(vp);
-  savedView.current = textPeek?.original ?? vp;
+  savedView.current = chartPeek?.original ?? textPeek?.original ?? vp;
+  const returnToChart = () => {
+    if (!chartPeek) return;
+    setVp(chartPeek.original);
+    setChartPeek(undefined);
+    const pane = chartPeek.trigger.closest('.pb-derived-body');
+    if (pane) pane.scrollTop = chartPeek.scroll;
+    chartPeek.trigger.focus({preventScroll:true});
+  };
   const returnFromText = () => {
     if (!textPeek) return;
     setVp(textPeek.original);
@@ -1182,6 +1193,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('.modal-mask, .palette-mask')) return;
+      if (chartPeek && e.key === 'Escape' && !drag.current) {
+        returnToChart();
+        e.preventDefault();
+        return;
+      }
       if (visual && e.key === 'Escape' && !drag.current) {
         setVisual(undefined);
         e.preventDefault();
@@ -1524,6 +1540,24 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const visibleEdges = useMemo(() => traced ? availableEdges.filter(e => traced.links.has(e.id)) :
     edgeFilter === 'all' ? availableEdges :
     availableEdges.filter(e => e.kind === edgeFilter), [availableEdges, edgeFilter, traced]);
+  const locateChart = (target:BoardItem,ref:string,trigger:HTMLButtonElement,name:string) => {
+    const snapshot = target.meta?.latticeSnapshot;
+    if (!snapshot || chartPeek || textPeek || staleById.get(target.id)) return;
+    const link = visualSourceEdges(target,availableEdges,ref)[0];
+    const source = link && byId.get(link.from);
+    if (!source) return;
+    setVisual(undefined);
+    setChartPeek({target:target.id,source:source.id,ref,snapshot,trigger,name,original:vpRef.current,
+      scroll:trigger.closest('.pb-derived-body')?.scrollTop ?? 0});
+    centerOn(source);
+  };
+  React.useLayoutEffect(() => {
+    if (!chartPeek) return;
+    const target = items.find(item=>item.id === chartPeek.target);
+    if (!chartPeek.trigger.isConnected || !target || staleById.get(target.id) ||
+        target.meta?.latticeSnapshot !== chartPeek.snapshot || !items.some(item=>item.id === chartPeek.source) ||
+        visualSourceEdges(target,availableEdges,chartPeek.ref)[0]?.from !== chartPeek.source) returnToChart();
+  },[chartPeek,items,availableEdges,staleById,editing,pendingResynthId]);
   const visualEdges = useMemo(() => {
     if (!visual || trace || historyGrid || staleById.get(visual.id) || pendingResynthId === visual.id || editing === visual.id) return [];
     const target = items.find(it=>it.id === visual.id);
@@ -1532,7 +1566,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   },[visual,trace,historyGrid,staleById,pendingResynthId,editing,items,availableEdges]);
   const visualCard = byId.get(visualEdges[0]?.from);
   const origin = visualCard?.id;
-  const visualName = visualCard?.type === 'file' ? visualCard.fileName :
+  const visualName = visualCard?.type === 'file' ? visual?.fileLabel || visualCard.fileName :
     visualCard?.type === 'knowledge' ? '知识卡' : visualCard?.meta?.latticeSnapshot ? '分析卡' : '便签';
   React.useLayoutEffect(() => {
     if (visual && (!visual.button.isConnected || !origin)) setVisual(undefined);
@@ -2002,6 +2036,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         }}
         data-testid="board-canvas"
       >
+        {chartPeek && <div className="pb-chart-return">
+          <button type="button" autoFocus className="btn btn-sm" onMouseDown={e=>e.stopPropagation()}
+            title="返回图表（Esc）" onClick={returnToChart}>返回图表</button>
+          <span role="status">{chartPeek.ref} · {chartPeek.name}</span>
+        </div>}
         {visual && visualCard && <div role="status" className="pb-visual-hint" data-testid="visual-source-hint">
           <b>{visual.ref} · {visual.kind}来源</b>
           <span>{visualName} · {visual.quote}</span>
@@ -2289,12 +2328,16 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               selected={sel.has(it.id)}
               single={!readOnly && single?.id === it.id}
               editing={!readOnly && editing === it.id}
-              textLocated={textPeek?.id === it.id}
-              dimmed={origin !== it.id && !(origin && visual?.id === it.id) && textPeek?.id !== it.id && isItemDimmed(it)}
+              textLocated={textPeek?.id === it.id || chartPeek?.source === it.id}
+              sourceEdges={availableEdges}
+              lookupCard={id=>byId.get(id)}
+              onLocateChart={(ref,trigger,name)=>locateChart(it,ref,trigger,name)}
+              locating={!!chartPeek || !!textPeek}
+              dimmed={chartPeek?.source !== it.id && origin !== it.id && !(origin && visual?.id === it.id) && textPeek?.id !== it.id && isItemDimmed(it)}
               visualOrigin={origin === it.id}
-              onVisual={(button,ref,kind,quote) => {
+              onVisual={(button,ref,kind,quote,fileLabel) => {
                 const snapshot = it.meta?.latticeSnapshot;
-                if (ref && snapshot && !trace) setVisual({id:it.id,ref,snapshot,button,kind,quote});
+                if (ref && snapshot && !trace && !chartPeek) setVisual({id:it.id,ref,snapshot,button,kind,quote,fileLabel});
                 else setVisual(prev => prev?.button === button ? undefined : prev);
               }}
               traceBadge={origin === it.id && visual ? visual.ref + ' · ' + visual.kind + '来源' : traced?.badges.get(it.id)}
@@ -2611,7 +2654,7 @@ function CardSummary({ text, lead }: { text: string; lead: boolean }) {
 function BoardItemView({
   it, file, fstate, textInfo, textLocated, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
   clue, clueNumberValue, clueOptionNumber, clueArchived, clueClosed, frozen, premiseWarning, clueEvidence, onOpenSource, onClueInspect,
-  onToggleTask, onHistory, onVisual, visualOrigin, traceBadge, traceModel, onTrace, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
+  onToggleTask, onHistory, sourceEdges, lookupCard, onLocateChart, locating, onVisual, visualOrigin, traceBadge, traceModel, onTrace, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
   it: BoardItem; file?: FileRow; fstate?: string; textInfo?: FileTextInfo; textLocated:boolean; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
@@ -2619,7 +2662,9 @@ function BoardItemView({
   premiseWarning: boolean; clueEvidence?: BoardEvidence; onOpenSource?: () => void; onClueInspect?: () => void;
   onDown: (e: React.MouseEvent) => void; onResize: (e: React.MouseEvent) => void; onLink: (e: React.MouseEvent) => void;
   onEdit: () => void; onText: (t: string) => void;
-  visualOrigin:boolean; onVisual:(button:HTMLButtonElement,ref:string|undefined,kind:string,quote:string)=>void;
+  sourceEdges:BoardEdge[]; lookupCard:(id:string)=>BoardItem|undefined; locating:boolean;
+  onLocateChart:(ref:string,trigger:HTMLButtonElement,name:string)=>void;
+  visualOrigin:boolean; onVisual:(button:HTMLButtonElement,ref:string|undefined,kind:string,quote:string,fileLabel?:string)=>void;
   traceBadge?: string; traceModel?: string; onTrace: (model: string) => void;
   onToggleTask: () => void; onHistory: (metric?: string, date?: string) => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
   onMenu: (e: React.MouseEvent) => void;
@@ -2663,16 +2708,30 @@ function BoardItemView({
   const timeline = group === '引文时间轴';
   const previewSource = (ref:string,quote:string) => {
     const kind = timeline ? '日期' : '数值';
+    const from = chartLinks?.get(ref)?.[0]?.from;
+    const fileLabel = from && chartLabels?.get(from);
     return {
-      onMouseEnter:(e:React.MouseEvent<HTMLButtonElement>) => onVisual(e.currentTarget,ref,kind,quote),
+      onMouseEnter:(e:React.MouseEvent<HTMLButtonElement>) => onVisual(e.currentTarget,ref,kind,quote,fileLabel),
       onMouseLeave:(e:React.MouseEvent<HTMLButtonElement>) => {
         if (!e.currentTarget.matches(':focus-visible')) onVisual(e.currentTarget,undefined,kind,quote);
       },
-      onFocus:(e:React.FocusEvent<HTMLButtonElement>) => onVisual(e.currentTarget,ref,kind,quote),
+      onFocus:(e:React.FocusEvent<HTMLButtonElement>) => onVisual(e.currentTarget,ref,kind,quote,fileLabel),
       onBlur:(e:React.FocusEvent<HTMLButtonElement>) => onVisual(e.currentTarget,undefined,kind,quote),
     };
   };
   const showVisual = !!group && !stale && !pendingResynth;
+  const chartLinks = useMemo(()=>showVisual ? visualSources(it,sourceEdges) : undefined,[showVisual,it,sourceEdges]);
+  const chartLabels = showVisual && insight ? localFileLabels(insight.report.sources,lookupCard) : undefined;
+  const locateButton = (ref:string,quote:string) => {
+    const link = chartLinks?.get(ref)?.[0];
+    const source = link && lookupCard(link.from);
+    if (!source) return null;
+    const name = chartLabels?.get(source.id) || source.fileName || quote;
+    return <button type="button" className="pb-chart-locate" aria-disabled={locating}
+      aria-label={'定位来源卡 · ' + ref + ' · ' + quote + (name === quote ? '' : ' · ' + name)} title={'定位来源卡 · ' + name}
+      {...previewSource(ref,quote)} onMouseDown={stop} onDoubleClick={stop}
+      onClick={e=>{e.stopPropagation(); if (!locating) onLocateChart(ref,e.currentTarget,name);}}>定位</button>;
+  };
   const count = points?.length ?? insight?.events.length ?? 0;
   const limit = showAll ? count : 4;
   // Keep the latest fully dated events in view. Dates without a year never displace them.
@@ -2810,14 +2869,18 @@ function BoardItemView({
                       {timeline && insight.events.slice(from + 4).some(e => !e.year) && ' · 展开可看年份未明的记录'}
                     </small>}
                     {points ? points.slice(0, limit).map((point, i) => (
-                      <button type="button" key={group + ':' + i} {...previewSource(point.ref,point.quote)} onMouseDown={stop} onDoubleClick={stop}
+                      <span className="pb-visual-row" key={group + ':' + i}>
+                      <button type="button" className="pb-read" {...previewSource(point.ref,point.quote)} onMouseDown={stop} onDoubleClick={stop}
                         title={'查看原文数值 · ' + point.quote}
                         onClick={e => { e.stopPropagation(); onHistory(point.ref + ':' + point.location.start); }}>
                         <span>{point.ref}</span><span>{point.quote}</span>
                         <span aria-hidden="true"><i style={{ width: (max ? point.value / max * 100 : 0) + '%' }} /></span>
                       </button>
+                      {locateButton(point.ref,point.quote)}
+                      </span>
                     )) : insight.events.slice(from, from + limit).map(event => (
-                      <button type="button" {...previewSource(event.ref,event.clause || event.date)} data-undated={!event.year} key={event.ref + ':' + event.start} onMouseDown={stop} onDoubleClick={stop}
+                      <span className="pb-visual-row" key={event.ref + ':' + event.start} data-undated={!event.year}>
+                      <button type="button" className="pb-read" {...previewSource(event.ref,event.clause || event.date)} data-undated={!event.year} onMouseDown={stop} onDoubleClick={stop}
                         title={event.context} onClick={e => {
                           e.stopPropagation();
                           onHistory(undefined, event.ref + ':' + event.start);
@@ -2828,6 +2891,8 @@ function BoardItemView({
                         <span>{event.clause || '查看上下文'}</span>
                         <span>{event.ref}</span>
                       </button>
+                      {locateButton(event.ref,event.clause || event.date)}
+                      </span>
                     ))}
                   </section>
                 )}
