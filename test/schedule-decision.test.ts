@@ -39,3 +39,27 @@ it('无效文件、过期版本、无理由及只读项目均拒绝写入',async
   db.run("UPDATE projects SET status='archived' WHERE id=?",[id]);
   expect(()=>scheduleDecision(db,id,scope,ok,{expected,choice})).toThrow();
 });
+it('按自然日区分重提取和实际改期，重排文件后仍按来源对应',async()=>{
+  const db=await Store.open(null,WASM);
+  const id=createProject(db,'排期').id;
+  const original={...scope,files:files.map(f=>({...f,day:20817+f.id}))};
+  const expected=scheduleDecision(db,id,original,ok).token;
+  const saved=scheduleDecision(db,id,original,ok,{expected,choice});
+  expect(saved.stale).toBe(false);
+  const revised={...scope,files:original.files.map(f=>({...f,revision:2,day:f.day+(f.id===1?1:0)})).reverse()};
+  const review=scheduleDecision(db,id,revised,ok);
+  expect(review.dates).toEqual({1:'changed',2:'same'});
+  expect(review.stale).toBe(true);
+  expect(scheduleDecision(db,id,revised,ok,{expected:saved.token,choice}).stale).toBe(false);
+  expect(()=>scheduleDecision(db,id,{...scope,files:[{...files[0],day:1.2},files[1]]},ok)).toThrow();
+});
+it('没有日期摘要的旧决定不误报改期',async()=>{
+  const db=await Store.open(null,WASM);
+  const id=createProject(db,'旧决定').id;
+  const expected=scheduleDecision(db,id,scope,ok).token;
+  scheduleDecision(db,id,scope,ok,{expected,choice});
+  const dated=files.map(f=>({...f,day:20817+f.id}));
+  expect(scheduleDecision(db,id,{...scope,files:dated},ok).stale).toBe(false);
+  dated[0].revision++;
+  expect(scheduleDecision(db,id,{...scope,files:dated},ok).dates).toEqual({1:'unknown'});
+});

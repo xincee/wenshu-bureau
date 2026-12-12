@@ -649,7 +649,11 @@ try {
   }));
   await page.setViewportSize({width:420,height:760});
   for (const ordinaryMode of [true,false]) {
-    if (!ordinaryMode) scheduleFixture[0].fileVersion.revision++;
+    if (!ordinaryMode) {
+      for (const m of scheduleFixture) m.fileVersion.revision++;
+      scheduleFixture[0].text=scheduleFixture[0].text.replace('2026-12-31','2027-01-01');
+      scheduleFixture[1].text=scheduleFixture[1].text.replace('2027年1月3日','2027-01-03');
+    }
     await openAnalysis.click();
     const issues=page.getByTestId('schedule-conflicts');
     const boxes=page.locator('.lattice article input[type=checkbox]');
@@ -657,7 +661,7 @@ try {
     assert.equal(await issues.count(),0);
     await boxes.last().check();
     await issues.waitFor({timeout:4000});
-    assert.match(await issues.innerText(),/相差 3 天/);
+    assert.match(await issues.innerText(),ordinaryMode?/相差 3 天/:/相差 2 天/);
     const decision=issues.getByTestId('schedule-choice');
     const rules=issues.getByTestId('deadline-limit');
     const priority=issues.locator('.lg-priority');
@@ -691,13 +695,16 @@ try {
     assert.match(await decision.innerText(),ordinaryMode?/暂用 S2/:/文件已更新，请重新复核。上次选择 S2/);
     if(process.env.SCHEDULE_CAPTURE) await issues.screenshot({path:process.env.SCHEDULE_CAPTURE});
     await issues.getByRole('button',{name:/排期来源 S2/}).click();
-    assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲交付日2027年1月3日');
+    assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),ordinaryMode?'甲交付日2027年1月3日':'甲交付日2027-01-03');
     await page.getByRole('button',{name:'返回引用处'}).click();
     assert(await issues.getByRole('button',{name:/排期来源 S2/}).evaluate(el=>document.activeElement===el));
     if (!ordinaryMode) {
+      const updates=decision.locator('.lg-plan-update');
+      assert.match(await updates.first().innerText(),/S1.*排期日期已改/s);
+      assert.match(await updates.last().innerText(),/S2.*排期日期未变/s);
       const changedFile=decision.getByRole('button',{name:'查看对照文件 S1 的新版本'});
       await changedFile.click({timeout:4000});
-      assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲交付日2026-12-31');
+      assert.equal(await page.locator('.lg-metric-hit:focus').innerText({timeout:3000}),'甲交付日2027-01-01');
       await page.getByRole('button',{name:'返回引用处'}).click();
       assert(await changedFile.evaluate(el=>document.activeElement===el));
       await decision.getByRole('button',{name:'重新复核'}).click();

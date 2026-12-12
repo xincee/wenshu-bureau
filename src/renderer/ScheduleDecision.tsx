@@ -12,7 +12,7 @@ export function ScheduleDecision({projectId,issue,evidence,locate}:{
 }) {
   // The parent remounts on project, issue, membership and revision changes.
   const [scope]=useState(()=>({issue:sha256Hex(issue),
-    files:evidence.map(e=>({id:e.file,card:e.card!,revision:e.revision}))}));
+    files:evidence.map(e=>({id:e.file,card:e.card!,revision:e.revision,day:e.day}))}));
   const [state,setState]=useState<State>();
   const [error,setError]=useState(false);
   const [editing,setEditing]=useState(false);
@@ -47,12 +47,17 @@ export function ScheduleDecision({projectId,issue,evidence,locate}:{
   return <div className="lg-choice" data-testid="schedule-choice">
     {record && selected && <div role="status">
       <strong>{stale?'文件已更新，请重新复核。上次选择':'暂用'} {selected.ref}{!stale && ' · '+selected.date}</strong>
-      {stale && state.changed.length>0 && <div className="lg-review-links">
-        {evidence.filter(e=>state.changed.includes(e.file)).map(e=>
-          <button type="button" key={e.file} className="lg-link" onClick={event=>locate(e,event.currentTarget)}>
-            查看{e.file===record.file?'上次选用的文件':'对照文件'} {e.ref} 的新版本
-          </button>)}
-      </div>}
+      {stale && !state.changed.length && <small>旧记录缺少逐份文件的日期，无法判断排期是否变化。</small>}
+      {stale && evidence.filter(e=>state.changed.includes(e.file)).map(e=>{
+        const status=state.dates[e.file];
+        return <div className="lg-plan-update" key={e.file}>
+          <button type="button" className="lg-link" onClick={event=>locate(e,event.currentTarget)}
+            aria-label={'查看'+(e.file===record.file?'上次选用的文件':'对照文件')+' '+e.ref+' 的新版本'}>
+            {e.ref} · {e.file===record.file?'上次选用':'对照文件'}
+          </button>
+          {status==='changed'?<b>排期日期已改</b>:status==='same'?'排期日期未变':'缺少日期对照'}
+        </div>;
+      })}
       <div>{stale?'上次理由 · ':''}<span>{record.reason}</span></div>
       <small>{new Date(record.at).toLocaleString('zh-CN')} · 仅本机</small>
     </div>}
