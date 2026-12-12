@@ -83,7 +83,9 @@ try {
   page.setDefaultTimeout(5000);
   let archived = false;
   let fixture = [];
+  let skin = 'standard';
   let previewIds;
+  const drops = [];
   const errors = [];
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -91,8 +93,11 @@ try {
   });
   await page.exposeFunction('invoke', async (method, ...args) => {
     switch (method) {
+      case 'addToProject':
+        drops.push(args[1]);
+        return { added: 0, skipped: 1, itemIds: [] };
       case 'getProject':
-        return archived ? { ...core.getProject(db, id), status: 'archived' } : core.getProject(db, id);
+        return archived ? { ...core.getProject(db, id), status: 'archived' } : { ...core.getProject(db, id), boardSkin: skin };
       case 'getBoard':
         return { ...core.getBoard(db, id), ...(fixture ? { items: fixture } : {}), fileState: {}, evidence: {} };
       case 'saveBoard':
@@ -116,7 +121,30 @@ try {
   const openAnalysis = page.getByTestId('lattice-open');
   await page.setViewportSize({ width: 420, height: 760 });
   await page.getByTestId('empty-note').waitFor();
-  assert(await openAnalysis.isDisabled());
+  const more = page.getByTestId('empty-tools');
+  for (skin of ['clue', 'standard']) {
+    await page.reload();
+    await more.waitFor();
+    assert.equal(await page.getByTestId('board-add-files').count(), 1);
+    assert.equal(await openAnalysis.count(), 0);
+    assert.equal(await page.locator('.clue-legend').count(), 0);
+    await more.press('Enter');
+    assert(await openAnalysis.isDisabled());
+    assert.equal(await page.getByTestId('board-add-files').count(), 1);
+    assert(await page.getByTestId('tool-note').isVisible());
+    assert(await more.evaluate(el => document.activeElement === el));
+    await more.press('Space');
+    assert.equal(await openAnalysis.count(), 0);
+    const received = drops.length;
+    await page.getByTestId('board-canvas').evaluate(el => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('application/x-suku-ids', '[42]');
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+    });
+    for (let i = 0; i < 50 && drops.length === received; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(drops.length, received + 1);
+    assert.deepEqual(drops.at(-1), [42]);
+  }
   const toolbar = page.getByTestId('board-toolbar');
   assert(await page.locator(".project-head").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   assert(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth + 1));

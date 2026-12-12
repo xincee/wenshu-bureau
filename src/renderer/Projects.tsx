@@ -260,6 +260,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [loaded, setLoaded] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [selEdge, setSelEdge] = useState<string | null>(null);
+  const [showEmptyTools, setShowEmptyTools] = useState(false);
   const [tool, setTool] = useState<Tool>('select');
   const [edgeMode, setEdgeMode] = useState<EdgeKind>('normal');
   const [edgeFilter, setEdgeFilter] = useState<'all' | 'relation' | 'synthesis'>('all');
@@ -1128,6 +1129,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       if (document.querySelector('.modal-mask, .palette-mask')) return;
       const k = e.key.toLowerCase();
       if (e.key === ' ') {
+        if (t.closest('button, summary, [role="button"]')) return;
         space.current = true;
         e.preventDefault();
         e.stopPropagation();
@@ -1558,6 +1560,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     ]);
   };
 
+  // Keep recovery controls and pending work visible when the last card disappears.
+  const canSimplify = loaded && !items.length && !readOnly && !decision && !drawer && !kbDrawer &&
+    !discoverOpen && !folderPending.length && !pendingClueEdges.length && !timelineOpen &&
+    !hist.current.past.length && !hist.current.future.length && tool === 'select';
+  const simpleStart = canSimplify && !showEmptyTools;
   const toolButtons = ([
     ['select', 'pointer', '选择（V）', 'Select (V)', '移动', 'Move'],
     ['hand', 'hand', '拖动画面（H，或按住空格）', 'Pan (H or hold Space)', '平移', 'Pan'],
@@ -1582,6 +1589,11 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   return (
     <div className="pb-wrap">
       <div className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-empty={loaded && !items.length} role="group" aria-label="看板工具" data-testid="board-toolbar">
+        {canSimplify && <button className="btn btn-sm" data-testid="empty-tools" aria-expanded={showEmptyTools}
+          onClick={() => setShowEmptyTools(value => !value)}>
+          {showEmptyTools ? biText('收起工具', 'Hide tools') : biText('展开看板工具', 'Show board tools')}
+        </button>}
+        {!simpleStart && <>
         {taskItems.length > 0 && (
           <button className="btn btn-sm" data-testid="open-checks" onClick={() => setShowChecks(true)}>
             核查总览 · 完成 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}{(archived || readOnly) && ' · 只读'}
@@ -1694,13 +1706,14 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         >
           <Icon name="eye" size={14} /> {clue ? biText('链路聚焦', 'Focus links') : '链路聚焦'}
         </button>
+        </>}
         <span className="spacer" />
         <span className="muted small" data-testid="board-status">
           {clue ? <>
             {biText(`${items.length} 张卡片 · ${board.edges.length} 根线`, `${items.length} cards · ${board.edges.length} threads`)} ·{' '}
             <span aria-live="polite" className={saving === 'error' ? 'warn-text' : ''}>{saving === 'saved' ? biText('已保存', 'Saved') : saving === 'error' ? biText('保存失败', 'Save failed') : biText('保存中…', 'Saving…')}</span>
           </> : <>
-            {counts.files - counts.dangling} 个文件{counts.dangling ? <span className="warn-text"> · 另有 {counts.dangling} 张卡片的文件已不在文枢</span> : null}{counts.kb ? ` · ${counts.kb} 张知识卡` : ''} · {board.edges.length} 条连线 ·{' '}
+            {items.filter(it => it.type !== 'frame').length} 张卡片 · {counts.files - counts.dangling} 个文件{counts.dangling ? <span className="warn-text"> · 另有 {counts.dangling} 张卡片的文件已不在文枢</span> : null}{counts.kb ? ` · ${counts.kb} 张知识卡` : ''} · {board.edges.length} 条连线 ·{' '}
             {saving === 'saved' ? '已自动保存' : saving === 'error' ? <span className="warn-text">保存失败</span> : '保存中…'}
           </>}
         </span>
@@ -2037,7 +2050,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             <ClueBendGrip edge={edge} from={gripFrom} to={gripTo} onDown={onClueThreadDown} />}
         </div>
         {clue && <>
-          <ClueLegend showRejected={showRejected} onShowRejected={setShowRejected} count={board.edges.filter((edge) => edge.meta?.status === 'rejected').length} />
+          {!!items.length && <ClueLegend showRejected={showRejected} onShowRejected={setShowRejected} count={board.edges.filter((edge) => edge.meta?.status === 'rejected').length} />}
           {decision && <DecisionReasoningPanel decision={decision} board={decisionBoard} today={ymd()}
             onScore={() => setDecisionOpen(true)} onFocus={(ids, edgeId) => {
               const target = byId.get(ids[0]);
@@ -2045,6 +2058,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               setSelEdge(edgeId ?? null);
               if (target) centerOn(target);
             }} />}
+          {!simpleStart && <>
           <div className="clue-tools" role="toolbar" aria-label={biText('线索墙工具', 'Clue wall tools')}
             onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
             {readOnly ? toolButtons.slice(0, 2) : toolButtons}
@@ -2053,6 +2067,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
             {viewButtons}
           </div>
+          </>}
         </>}
         {clue && timelineOpen && <div className="clue-wall-timeline" data-testid="clue-wall-timeline" onMouseDown={(e) => e.stopPropagation()}>
           {datedEvidence.length ? datedEvidence.map(({ date, quote }) => <button key={quote.itemId} onClick={() => {
@@ -2080,7 +2095,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
               <p>{biText('可从素材库拖入文件，原文件保留在原处。', 'Drag files from the library. Originals stay in place.')}</p>
               {!drawer && !kbDrawer && !discoverOpen && tool === 'select' &&
                 <div className="pb-start" onMouseDown={e => e.stopPropagation()}>
-                  <button className="btn btn-primary" data-testid="empty-files" onClick={toggleFiles}>{biText('添加文件', 'Add files')}</button>
+                  {simpleStart && <button className="btn btn-primary" data-testid="board-add-files" onClick={toggleFiles}>{biText('添加文件', 'Add files')}</button>}
+                  {simpleStart && kb && <button className="btn" data-testid="board-add-kb" onClick={() => setKbDrawer(true)}>{biText('添加知识', 'Add knowledge')}</button>}
                   <button className="btn" data-testid="empty-note" onClick={() => addItem('note', viewCenter())}>{biText('写便签', 'Write a note')}</button>
                 </div>}
             </>}

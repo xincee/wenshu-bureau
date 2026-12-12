@@ -230,6 +230,7 @@ try {
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   await page.getByTestId('board-undo').click();
   await page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
+  await page.getByTestId('empty-tools').click();
   await toggle.click();
   await layoutConfirm.click();
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
@@ -370,6 +371,7 @@ try {
   await next.page.getByTestId('lattice-report').getByText('版本已更新', { exact: false }).waitFor();
   await next.page.keyboard.press('Escape');
   await next.page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
+  await next.page.getByTestId('empty-tools').click();
   await next.page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'true');
   assert.equal(await next.page.getByTestId('open-checks').count(), 0);
   // A local fixture supplies the same method with revised evidence.

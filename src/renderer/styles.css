@@ -1258,7 +1258,7 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .pb-toolbar > button {flex-shrink:0; white-space:nowrap}
 .pb-toolbar button:focus-visible, .pb-start button:focus-visible {outline:2px solid var(--primary); outline-offset:2px}
 .pb-canvas .pb-empty {width:calc(100% - 32px); top:48%}
-.pb-start {display:flex; justify-content:center; gap:10px; margin-top:16px}
+.pb-start {display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin-top:16px}
 .pb-start button {pointer-events:auto}
 .project {min-width:0}
 .project-head {flex-wrap:wrap; row-gap:4px; column-gap:8px; padding-inline:12px}
