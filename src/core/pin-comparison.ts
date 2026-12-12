@@ -52,3 +52,35 @@ export function comparePin(old:Material,pin:CheckPin,next:Material){
   }
   return hits;
 }
+
+// Align whole amounts and qualifiers. Bound the matrix for long unpunctuated OCR lines.
+export function pinDifference(before:string,after:string){
+  const tokenize=(s:string)=>s.match(new RegExp(amounts.source+'|'+negatives.source+'|[a-zA-Z]+|.','gsu'))??[];
+  const a=tokenize(before), b=tokenize(after);
+  const left=new Set<number>(),right=new Set<number>();
+  if(a.length*b.length<=90000){
+    const lengths=Array.from({length:a.length+1},()=>new Uint32Array(b.length+1));
+    for(let i=a.length-1;i>=0;i--) for(let j=b.length-1;j>=0;j--)
+      lengths[i][j]=a[i]===b[j]?1+lengths[i+1][j+1]:Math.max(lengths[i+1][j],lengths[i][j+1]);
+    for(let i=0,j=0;i<a.length && j<b.length;){
+      if(a[i]===b[j]) {left.add(i++);right.add(j++);}
+      else if(lengths[i+1][j]>=lengths[i][j+1]) i++;
+      else j++;
+    }
+  } else {
+    let i=0;
+    while(i<Math.min(a.length,b.length) && a[i]===b[i]) {left.add(i);right.add(i++);}
+    for(let x=a.length-1,y=b.length-1;x>=i && y>=i && a[x]===b[y];x--,y--){left.add(x);right.add(y);}
+  }
+  function group(tokens:string[],same:Set<number>){
+    const parts:{changed:boolean;text:string}[]=[];
+    tokens.forEach((text,i)=>{
+      const changed=!same.has(i);
+      const last=parts.at(-1);
+      if(last && last.changed===changed) last.text+=text;
+      else parts.push({text,changed});
+    });
+    return parts;
+  }
+  return [group(a,left),group(b,right)];
+}

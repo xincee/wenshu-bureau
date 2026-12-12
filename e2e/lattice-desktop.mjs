@@ -412,6 +412,36 @@ try {
   assert.equal(cases.length, 1);
   await next.page.getByTestId('lattice-report').getByText('版本已更新', { exact: false }).waitFor();
   await next.page.keyboard.press('Escape');
+  // Persist a second synthetic report through the production snapshot encoder and board IPC.
+  const bundle=path.join(root,'compare.cjs');
+  require('esbuild').buildSync({stdin:{contents:"export {addReport} from './src/core/lattice';export {computeSourceHash} from './src/core/projects'",resolveDir:process.cwd()},bundle:true,platform:'node',outfile:bundle});
+  const {addReport,computeSourceHash}=require(bundle);
+  const board122=await next.call('getBoard',id);
+  const revised=board122.items.find(it=>it.id==='c1');
+  revised.text='交付更新。报告延期至12月25日。签收人需确认。';
+  const original122=JSON.parse(board122.items.find(it=>it.meta?.latticeSnapshot).meta.latticeSnapshot).report;
+  const report122={...original122,key:'comparison122',question:'新版交付日期',summary:'交付核查',rows:[],
+    sourceHash:computeSourceHash(board122,['c1']),sources:[{id:'S4',card:'c1',layer:'选中',sensitive:false,text:revised.text}]};
+  const updated122=addReport(board122,report122,()=> 'edge122');
+  await next.call('saveBoard',id,{items:updated122.items,edges:updated122.edges});
+  await next.page.reload();
+  await enter(next.page);
+  await next.page.getByTestId('open-checks').click();
+  await compare121.locator('summary').click();
+  await compare121.locator('select').selectOption({index:1});
+  assert.equal(await compare121.locator('del').innerText(),'22');
+  assert.equal(await compare121.locator('ins').innerText(),'25');
+  await compare121.getByText('查看候选上下文').click();
+  assert.equal(await compare121.locator('mark').innerText(),'报告延期至12月25日');
+  assert.match(await compare121.innerText(),/签收人需确认/);
+  const priorWidth=next.page.viewportSize();
+  await next.page.setViewportSize({width:420,height:760});
+  assert(await compare121.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert(await compare121.locator('.pin-pair').evaluate(el=>el.children[0].offsetTop<el.children[1].offsetTop));
+  await next.page.setViewportSize(priorWidth??{width:1280,height:800});
+  assert.deepEqual((await next.call('getBoard',id)).items.find(it=>it.meta?.checkRecord).meta.checkRecord,
+    saved.items.find(it=>it.meta?.checkRecord).meta.checkRecord);
+  await next.page.keyboard.press('Escape');
   await next.page.getByTestId('nav-project').filter({ hasText: '偏好对照组' }).click();
   await next.page.getByTestId('empty-tools').click();
   await next.page.waitForFunction(() => document.querySelector('[data-testid="lattice-auto"]')?.getAttribute('aria-pressed') === 'true');

@@ -148,3 +148,13 @@ it('核查总览只列出已校验、未过期的同源报告，排除原报告�
   expect(options.map(o=>[o.id,o.source.id])).toEqual([[items[1].id,'S2']]);
   expect(comparePin(old,premiseMatches([old],'采购预算')[0],options[0].source)[0].changes).toEqual(['数字或单位变化']);
 });
+
+import {pinDifference} from '../src/core/pin-comparison';
+it('按完整金额、单位和状态词高亮，保留其他原文及换行',()=>{
+  const texts=['甲已批准150万元，乙50元。','甲尚未批准120美元，乙50元。'];
+  const diff=pinDifference(texts[0],texts[1]);
+  expect(diff.map(ps=>ps.map(p=>p.text).join(''))).toEqual(texts);
+  expect(diff.map(ps=>ps.filter(p=>p.changed).map(p=>p.text))).toEqual([['已','150万元'],['尚未','120美元']]);
+  const long='😀甲\n'.repeat(200);
+  expect(pinDifference(long+'甲',long+'乙')[1].at(-1)).toEqual({changed:true,text:'乙'});
+});
