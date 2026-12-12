@@ -377,31 +377,42 @@ export function addCheckTasks(board: Snap, source: string, selected: string[], n
   return { items, edges };
 }
 
+type CheckTrace = { task: CheckTask; report: Report; origins: string[] };
+
 // Read each referenced snapshot once, and only while the project overview is open.
 export function projectChecks(items: BoardItem[], stale: ReadonlyMap<string, boolean>) {
   const byId = new Map(items.map((it) => [it.id, it]));
-  const originals = new Map<string, Map<string, { task: CheckTask; report: Report }>>();
+  const originals = new Map<string, Map<string, CheckTrace>>();
   return items.flatMap((item) => {
     const source = item.meta?.taskSource;
     if (!source || item.type !== 'note') return [];
     const parent = byId.get(source);
     if (!originals.has(source)) {
-      const report = readSnapshot(parent?.meta?.latticeSnapshot ?? '');
-      const matches = new Map<string, { task: CheckTask; report: Report }>();
+      const snapshot = parent?.meta?.latticeSnapshot ?? '';
+      const report = readSnapshot(snapshot);
+      const matches = new Map<string, CheckTrace>();
       if (report && reportCardId(report) === source) {
+        const digest = sha256Hex(snapshot);
         for (const task of checkTasks({ items: [], edges: [] }, source, report)) {
-          matches.set(task.id, { task, report });
+          const origins = task.findings.map((row, i) => sha256Hex(JSON.stringify([digest, task.id, row.model, i])));
+          matches.set(task.id, { task, report, origins });
         }
       }
       originals.set(source, matches);
     }
-    const trace = originals.get(source)?.get(item.id);
+    const candidate = originals.get(source)?.get(item.id);
+    const record = item.meta?.checkRecord;
+    const trace = record?.origin && !candidate?.origins.includes(record.origin) ? undefined : candidate;
+    const finding = record?.origin && trace ? trace.task.findings[trace.origins.indexOf(record.origin)] : undefined;
+    const originLabel = !record?.origin ? '手动填写' : !finding ? '原视角不可用' :
+      (record.claim.trim() === finding.judgment.trim() ? '视角原句' : '人工改写') + ' · ' +
+      (trace?.report.models.find(m => m.id === finding.model)?.name ?? finding.model);
     const original = trace?.task.text;
-    const warning = !parent ? '原分析卡已移除' : !original ? '无法匹配原始建议' :
+    const warning = !parent ? '原分析卡已移除' : candidate && !trace ? '原视角快照无法匹配' : !original ? '无法匹配原始建议' :
       stale.get(source) ? '来源资料已变化' : '';
     return [{
       id: item.id, text: item.text, done: !!item.meta?.taskDone, perspective: trace?.task.perspectives.join('、') ?? item.meta?.perspective,
-      source: parent?.id, original, warning, trace, record: item.meta?.checkRecord,
+      source: parent?.id, original, warning, trace, record, originLabel,
     }];
   });
 }

@@ -40,6 +40,7 @@ export type BoardPerspective = (typeof BOARD_PERSPECTIVES)[number] | (string & {
 
 export const CHECK_OUTCOMES = ['支持', '反驳', '仍无法判断'] as const;
 export interface CheckRecord {
+  origin?: string;
   outcome: typeof CHECK_OUTCOMES[number];
   claim: string;
   basis: string;
@@ -318,7 +319,9 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
       typeof record.basis === 'string' && record.basis.length <= 2000 &&
       typeof record.recordedAt === 'number' && Number.isSafeInteger(record.recordedAt) &&
       record.recordedAt > 0 && record.recordedAt <= 8640000000000000) {
-      out.checkRecord = { outcome: record.outcome, claim: record.claim.trim(),
+      out.checkRecord = {
+        ...(typeof record.origin === 'string' && /^[a-f0-9]{64}$/.test(record.origin) ? { origin: record.origin } : {}),
+        outcome: record.outcome, claim: record.claim.trim(),
         basis: record.basis.trim(), recordedAt: record.recordedAt };
     }
   }

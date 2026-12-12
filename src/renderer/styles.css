@@ -1235,3 +1235,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .check-editor fieldset label {display: inline-flex; gap: 5px; align-items: center; margin-right: 18px; cursor: pointer}
 .check-editor input[type="radio"] {accent-color: var(--primary)}
 .check-editor [role="alert"] {color: var(--warn)}
+.check-editor textarea[rows="2"] {min-height: 64px}
+.check-editor > details {margin-top: 10px}
+.check-editor > details > summary {cursor: pointer; color: var(--primary); font-weight: 600; padding-block: 4px}

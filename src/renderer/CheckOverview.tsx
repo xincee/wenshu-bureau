@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { QuoteContext } from './QuoteContext';
 import { reviewFinding } from '../core/lattice-evidence';
+import { usableJudgment } from '../core/lattice-coverage';
 import { projectChecks } from '../core/lattice';
 import { CHECK_OUTCOMES, type CheckRecord, type BoardItem } from '../core/projects';
 import { confirmDialog, Modal } from './ui';
@@ -77,7 +78,7 @@ export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onCl
               {t.source && <button className="btn btn-sm" onClick={() => onLocate(t.source!)}>定位分析卡</button>}
             </div>
             {t.record && <section className="check-record" data-testid="check-record">
-              <small>人工核查 · {t.record.outcome}　{new Date(t.record.recordedAt).toLocaleString('zh-CN')}</small>
+              <small>人工核查 · {t.record.outcome} · {t.originLabel}　{new Date(t.record.recordedAt).toLocaleString('zh-CN')}</small>
               <strong>{t.record.claim}</strong>
               <p>{t.record.basis || '未填写依据'}</p>
             </section>}
@@ -91,11 +92,11 @@ export function CheckOverview({ items, stale, onToggle, onRecord, onLocate, onCl
   );
 }
 
-function TaskTrace({ trace }: { trace: NonNullable<ReturnType<typeof projectChecks>[number]['trace']> }) {
+function TaskTrace({ trace, origin }: { origin?: string; trace: NonNullable<ReturnType<typeof projectChecks>[number]['trace']> }) {
   const { report, task } = trace;
   return <>
     <header>分析时的资料快照 · {report.question || '思维格栅'}</header>
-    {task.findings.map((row, i) => (
+    {task.findings.map((row, i) => origin && trace.origins[i] !== origin ? null : (
       <section key={i} className="check-finding">
         <h4>{report.models.find(m => m.id === row.model)?.name}</h4>
         <p>{row.judgment}</p>
@@ -123,39 +124,67 @@ function RecordEditor({ task, onSave, onClose }: {
   onSave: (record?: CheckRecord) => void;
   onClose: () => void;
 }) {
-  const [claim, setClaim] = useState(task.record?.claim ?? '');
-  const [basis, setBasis] = useState(task.record?.basis ?? '');
-  const [outcome, setOutcome] = useState<CheckRecord['outcome']>(task.record?.outcome ?? '仍无法判断');
-  const dirty = claim !== (task.record?.claim ?? '') || basis !== (task.record?.basis ?? '') ||
-    outcome !== (task.record?.outcome ?? '仍无法判断');
+  type Draft = Pick<CheckRecord, 'claim' | 'basis' | 'outcome'>;
+  const { trace, record } = task;
+  const saved = record?.origin ?? '';
+  const [origin, select] = useState(saved);
+  const [drafts, setDrafts] = useState(new Map<string, Draft>());
+  const finding = trace?.task.findings[trace.origins.indexOf(origin)];
+  const initial = (key: string): Draft => key === saved && record ? record : {
+    claim: trace?.task.findings[trace.origins.indexOf(key)]?.judgment ?? '', basis: '', outcome: '仍无法判断',
+  };
+  const draft = drafts.get(origin) ?? initial(origin);
+  const { claim, basis, outcome } = draft;
+  const change = (patch: Partial<Draft>) => {
+    const next = new Map(drafts);
+    const value = { ...draft, ...patch };
+    const base = initial(origin);
+    if (value.claim === base.claim && value.basis === base.basis && value.outcome === base.outcome) next.delete(origin);
+    else next.set(origin, value);
+    setDrafts(next);
+  };
+  const save = async () => {
+    const other = [...drafts.keys()].some(key => key !== origin);
+    if (other && !await confirmDialog('只保存当前说法？', '其他说法的未保存修改将丢失。', '只保存当前说法', true)) return;
+    onSave({ ...(origin ? { origin } : {}), outcome, claim: claim.trim(), basis: basis.trim(), recordedAt: Date.now() });
+  };
   const cancel = async () => {
-    if (!dirty || await confirmDialog('放弃修改？', '尚未保存的核查记录将丢失。', '放弃修改', true)) onClose();
+    if (!drafts.size || await confirmDialog('放弃修改？', '尚未保存的核查记录将丢失。', '放弃修改', true)) onClose();
   };
   return <Modal title="人工核查记录" onClose={cancel} width={580} footer={<>
     {task.record && <button className="btn" onClick={async () => {
       if (await confirmDialog('清除核查记录？', '保留任务进度和原始分析。', '清除记录', true)) onSave();
     }}>清除记录</button>}
     <button className="btn" onClick={cancel}>取消</button>
-    <button className="btn btn-primary" disabled={!claim.trim() || !dirty} onClick={() =>
-      onSave({ outcome, claim: claim.trim(), basis: basis.trim(), recordedAt: Date.now() })}>保存记录</button>
+    <button className="btn btn-primary" disabled={!claim.trim() || (origin === saved && !drafts.has(origin))} onClick={save}>保存记录</button>
   </>}>
     <section className="check-editor">
       <strong>{task.text}</strong>
       {task.warning && <p role="alert">{task.warning}，请先核对最新资料。</p>}
+      {trace && <fieldset><legend>说法来源</legend>
+        <label><input type="radio" name="origin" checked={!origin} onChange={() => select('')} />手动填写</label>
+        {trace.task.findings.map((row, i) => usableJudgment(row.judgment) && row.judgment.length <= 400 &&
+          <label key={i}><input type="radio" name="origin" checked={origin === trace.origins[i]}
+            onChange={() => select(trace.origins[i])} />{trace.report.models.find(m => m.id === row.model)?.name ?? row.model}</label>)}
+      </fieldset>}
       <label>核查的说法
-        <input className="input" autoFocus maxLength={400} value={claim} onChange={e => setClaim(e.target.value)}
+        <textarea className="input" rows={2} autoFocus maxLength={400} value={claim} onChange={e => change({ claim: e.target.value })}
           placeholder="例如，第二批设备款已到账" />
       </label>
-      <fieldset><legend>现有依据对这条说法的判断</legend>
+      {finding && trace && <details key={origin} className="check-trace">
+        <summary>核对原句和引文 · 支持 {finding.citations.length} · 反向 {finding.counterCitations?.length ?? 0}</summary>
+        <TaskTrace trace={trace} origin={origin} />
+      </details>}
+      <fieldset><legend>证据是否支持这条说法？</legend>
         {CHECK_OUTCOMES.map(value => <label key={value}>
-          <input type="radio" name="outcome" checked={outcome === value} onChange={() => setOutcome(value)} />{value}
+          <input type="radio" name="outcome" checked={outcome === value} onChange={() => change({ outcome: value })} />{value}
         </label>)}
       </fieldset>
       <label>核查依据（可选）
-        <textarea className="input" maxLength={2000} rows={4} value={basis} onChange={e => setBasis(e.target.value)}
+        <textarea className="input" maxLength={2000} rows={4} value={basis} onChange={e => change({ basis: e.target.value })}
           placeholder="记录查看过的资料、日期或尚缺的证据" />
       </label>
-      <p>记录保存在本地项目中，不改变任务进度和原始判断，不随 AI 分析或项目分享发送。</p>
+      <p>每项任务只保留一条记录。仅本地保存，不发送给 AI 或随项目分享。</p>
     </section>
   </Modal>;
 }

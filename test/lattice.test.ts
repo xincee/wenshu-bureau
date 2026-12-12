@@ -435,12 +435,18 @@ it('keeps personal check records out of model requests and shared Word content',
   const taskId = checkTasks(base, parent.id, report!)[0].id;
   const next = addCheckTasks(base, parent.id, [taskId], () => 'link');
   const task = next.items.at(-1)!;
-  const record = { outcome: '反驳' as const, claim: 'PRIVATE_CLAIM', basis: 'PRIVATE_BASIS', recordedAt: 1770000000000 };
+  const origin = projectChecks(next.items, new Map())[0].trace!.origins[0];
+  const record = { origin, outcome: '反驳' as const, claim: 'PRIVATE_CLAIM', basis: 'PRIVATE_BASIS', recordedAt: 1770000000000 };
   task.meta!.checkRecord = record;
   saveBoard(store, id, next);
   const board = getBoard(store, id);
   expect(projectChecks(board.items, new Map())[0]).toMatchObject({ done: false, record });
   expect(board.items.find(item => item.id === parent.id)?.meta?.latticeSnapshot).toBe(parent.meta!.latticeSnapshot);
+  expect(projectChecks([task], new Map())[0]).toMatchObject({ record, originLabel: '原视角不可用' });
+  const changed = { ...parent, meta: { ...parent.meta, latticeSnapshot: parent.meta!.latticeSnapshot + ' ' } };
+  expect(projectChecks([task, changed], new Map())[0]).toMatchObject({
+    record, trace: undefined, warning: '原视角快照无法匹配',
+  });
   const selection = { ids: [taskId], question: '' };
   const pre = previewLattice(store, null, id, selection, cfg);
   const request = latticeRequest(pre, { ...run, ...selection, include: ['S1'], hash: pre.hash });
