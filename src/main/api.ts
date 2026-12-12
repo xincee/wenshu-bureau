@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, shell } from 'electron';
-import { ContentIndex, contentJobKind, eligibleExts, extractDocText, normalizeText, parseSpreadsheetPreview, DOC_EXT, OCR_IMAGE_EXT, PDF_EXT } from '../core/content';
+import { ContentIndex, fileTextInfo, contentJobKind, eligibleExts, extractDocText, normalizeText, parseSpreadsheetPreview, DOC_EXT, OCR_IMAGE_EXT, PDF_EXT } from '../core/content';
 import * as reminders from '../core/reminders';
 import { changeDecision, decisionReviewContext, decisionView, getDecision, importDecisionReviews, reopenDecision, similarDecisions } from '../core/decision-project';
 import { createReviewSheet, MAX_REVIEW_BYTES, summarizeReview } from '../core/decision-review';
@@ -1920,9 +1920,13 @@ export class Api {
     const b = projects.getBoard(this.store, id);
     const roots = new Map(this.store.listRoots().map((r) => [r.id, r]));
     const state: Record<number, 'ok' | 'offline' | 'missing'> = {};
+    const textInfo: Record<number, ReturnType<typeof fileTextInfo>> = {};
+    const indexed = b.boardSkin === 'standard' ? this.content?.withText(b.files.filter(f => f.textStatus === 'ok').map(f => f.id)) : undefined;
     for (const f of b.files) {
       const r = roots.get(f.rootId);
       state[f.id] = !r?.online ? 'offline' : fs.existsSync(f.path) ? 'ok' : 'missing';
+      if (b.boardSkin === 'standard') textInfo[f.id] = fileTextInfo(f.ext,f.textStatus,r?.contentMode ?? 'off',
+        !!indexed?.has(f.id),state[f.id],this.contentPaused);
     }
     const evidence: Record<number, projects.BoardEvidence> = {};
     if (b.boardSkin === 'clue') {
@@ -1933,7 +1937,7 @@ export class Api {
         if (quote) evidence[f.id] = quote;
       }
     }
-    return { ...b, fileState: state, evidence, knowledgeWarnings: knowledgeWarnings(this.store, b.items) };
+    return { ...b, fileState: state, textInfo, evidence, knowledgeWarnings: knowledgeWarnings(this.store, b.items) };
   }
   saveBoard(id: number, board: Parameters<typeof projects.saveBoard>[2]) {
     const result = projects.saveBoard(this.store, id, board);

@@ -32,6 +32,33 @@ export function contentJobKind(ext: string, mode: ContentMode): ContentJobKind |
   return null;
 }
 
+export interface FileTextInfo {
+  indexed: boolean;
+  label: string;
+  detail: string;
+}
+
+// Availability of an indexed excerpt and reachability of the original are independent.
+export function fileTextInfo(ext:string, status:string|null, mode:ContentMode, hasText:boolean,
+  original:'ok'|'offline'|'missing', paused:boolean): FileTextInfo {
+  const unavailable = (label:string, detail:string) => ({indexed:false,label,detail});
+  if (status === 'ok' && hasText) return {indexed:true,
+    label:original === 'ok' ? '有正文索引' : '仅有缓存正文',
+    detail:original === 'ok' ? '打开分析预览，核对实际纳入的片段。' : '原件不可访问，缓存可能过时。请核对版本。'};
+  if (original === 'offline') return unavailable('文件夹离线','连接原文件夹后刷新状态。');
+  if (original === 'missing') return unavailable('找不到原件','检查原文件位置并重新扫描所在文件夹。');
+  if (mode === 'off') return unavailable('未开启正文索引','可在文件夹设置中开启正文索引。');
+  if (status === 'unsupported' || !contentJobKind(ext,'ocr')) return unavailable('格式暂不支持','可另存为支持的文档或文本格式。');
+  if (!contentJobKind(ext,mode)) return unavailable('需文字识别','如需提取图片文字，请在文件夹设置中开启 OCR。');
+  if (status === 'empty') return unavailable('未提取到文字','检查原件是否包含可识别文字。');
+  if (status === 'error') return unavailable('提取失败','检查原件是否可打开，稍后重试提取。');
+  if (status === 'skipped') return unavailable('已跳过提取','检查文件大小和格式，必要时分成较小的文件。');
+  if (status === 'ok') return unavailable('正文缓存不可用','请检查索引并重新提取。');
+  if (status !== null) return unavailable('暂无正文','请核对文件和索引状态。');
+  return paused ? unavailable('索引已暂停','恢复索引后刷新状态。')
+    : unavailable('等待提取','索引完成后刷新状态。');
+}
+
 /** SQL list of extensions eligible for a mode (for job queries). */
 export function eligibleExts(mode: ContentMode): string[] {
   if (mode === 'off') return [];
@@ -401,6 +428,16 @@ export class ContentIndex implements ContentSearch {
       } catch { /* legacy or corrupted cache metadata */ }
     }
     return result;
+  }
+
+  // Index writes normalize and trim the text. Do not transfer document bodies to the board.
+  withText(ids: number[]): Set<number> {
+    const found = new Set<number>();
+    for (const batch of chunks(ids, 300)) {
+      const rows = this.all(`SELECT file_id FROM texts WHERE file_id IN (${batch.map(() => '?').join(',')}) AND text <> ''`, batch);
+      for (const row of rows) found.add(Number(row.file_id));
+    }
+    return found;
   }
 
   ids(): number[] {

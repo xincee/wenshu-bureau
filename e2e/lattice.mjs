@@ -20,7 +20,7 @@ try {
       ...(platform === 'node' ? { alias: { 'sql.js': require.resolve('sql.js') } } : {}),
     });
   await bundle(
-    `export {Store} from './src/core/store';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
+    `export {Store} from './src/core/store';export {fileTextInfo} from './src/core/content';export {addReport} from './src/core/lattice';export * from './src/core/projects';export * from './src/core/lattice-service'`,
     'node',
     'service.cjs',
   );
@@ -89,7 +89,7 @@ try {
   let previewIds;
   let fileScope, mockPair;
   const drops = [];
-  let batchContent;
+  let batchContent, finishedIndex = false;
   const errors = [];
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -106,7 +106,10 @@ try {
       case 'getProject':
         return archived ? { ...core.getProject(db, id), status: 'archived' } : { ...core.getProject(db, id), boardSkin: skin };
       case 'getBoard':
-        return { ...core.getBoard(db, id), ...(fixture ? { items: fixture } : {}), fileState: {}, evidence: {} };
+        const board = core.getBoard(db,id);
+        const textInfo = Object.fromEntries(board.files.map(f => [f.id,
+          core.fileTextInfo(f.ext,f.textStatus,'text',!!batchContent?.get(f.id),'ok',false)]));
+        return { ...board,textInfo, ...(fixture ? { items: fixture } : {}), fileState: {}, evidence: {} };
       case 'boardUpdateItemMeta':
         return core.updateBoardItemMeta(db, id, args[1], args[2]);
       case 'saveBoard':
@@ -233,13 +236,13 @@ try {
   assert(await openAnalysis.isDisabled());
   assert.match(await openAnalysis.innerText(), /请选框内卡片/);
   fixture = null;
-  const root = db.addRoot(dir,'readonly','拖放测试','on');
+  const root = db.addRoot(dir,'readonly','拖放测试','text');
   for (const fid of [81,82,83]) {
     const name = '案例'+fid+'.txt';
     db.run('INSERT INTO files (id,root_id,path,rel_path,name,ext,kind,size,mtime,text_status) VALUES (?,?,?,?,?,?,?,?,?,?)',
       [fid,root.id,path.join(dir,name),name,name,'txt','doc',30,1000,fid === 83 ? null : 'ok']);
   }
-  batchContent = {get: fid => fid === 83 ? undefined : {text:'本批资料共计 30 件。'}};
+  batchContent = {get: fid => fid === 83 && !finishedIndex ? undefined : {text:'本批资料共计 30 件。'}};
   const dropFiles = ids => page.getByTestId('board-canvas').evaluate((el,ids) => {
     const dataTransfer = new DataTransfer();
     dataTransfer.setData('application/x-suku-ids',JSON.stringify(ids));
@@ -270,6 +273,15 @@ try {
     await batch.getByRole('button',{name:'定位本批'}).click();
     assert(await batch.evaluate(el => el.scrollWidth <= el.clientWidth+1 && el.scrollHeight <= el.clientHeight+1));
     if (process.env.BATCH_CAPTURE) await page.screenshot({path:process.env.BATCH_CAPTURE+width+'.png'});
+    const statusButton = batch.getByRole('button',{name:/正文状态/});
+    assert.match(await statusButton.innerText(),/1\/2/);
+    await statusButton.press('Enter');
+    const reviewText = page.locator('.pb-text-review');
+    assert.match(await reviewText.innerText(),/等待提取/);
+    assert(await reviewText.locator('.modal-body').evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+    if (process.env.BATCH_CAPTURE) await page.screenshot({path:process.env.BATCH_CAPTURE+width+'-status.png'});
+    await page.keyboard.press('Escape');
+    assert(await statusButton.evaluate(el => document.activeElement === el));
     await trigger.press('Enter');
     assert.match(await page.getByTestId('batch-scope').innerText(),/1 个正文不可用/);
     assert.deepEqual(previewIds,added.map(it=>it.id));
@@ -280,6 +292,21 @@ try {
     await page.keyboard.press('Escape');
     assert(await trigger.evaluate(el => document.activeElement === el));
   }
+  await batch.getByRole('button',{name:/正文状态/}).click();
+  db.run("UPDATE files SET text_status='ok' WHERE id=83");
+  finishedIndex = true;
+  const statusDialog = page.locator('.pb-text-review');
+  await statusDialog.getByRole('button',{name:'刷新状态'}).click();
+  await statusDialog.getByText(/已刷新正文状态/).waitFor();
+  assert.match(await statusDialog.innerText(),/2 \/ 2 个文件有正文索引/);
+  assert.equal(await page.locator('.pb-text-status[data-indexed="false"]').count(),0);
+  await statusDialog.getByRole('button',{name:'定位卡片'}).last().click();
+  await batch.getByRole('button',{name:/普通分析/}).click();
+  await page.getByTestId('batch-scope').waitFor();
+  assert.equal(await page.locator('.lattice article input:checked').count(),0);
+  assert.equal(await page.locator('.lattice article input:disabled').count(),0);
+  assert(await page.getByTestId('lattice-run').isDisabled());
+  await page.keyboard.press('Escape');
   await dropFiles([82]);
   await batch.waitFor({state:'detached'});
   assert.deepEqual(core.getBoard(db,id).items.filter(it => [82,83].includes(it.fileId)).map(it=>[it.id,it.x,it.y]),initialPositions);

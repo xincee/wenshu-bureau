@@ -3,7 +3,7 @@ import { _electron as electron } from 'playwright-core';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -438,6 +438,36 @@ try {
   assert.match(await ui.locator('.lg-scroll tbody tr').first().innerText(), /核对报告签收记录，修订版/);
   assert(JSON.stringify(cases[3]).includes('按签收记录检查交期'));
   assert.deepEqual(errors, []);
+  // Real desktop extraction in a temporary read-only library. Status checks must not expose bodies.
+  const testFolder = path.join(root,'file-readiness');
+  mkdirSync(testFolder);
+  const paths = ['ready.txt','blank.txt'].map(name=>path.join(testFolder,name));
+  writeFileSync(paths[0],'READINESS_PRIVATE_EXCERPT');
+  writeFileSync(paths[1],'   \n  ');
+  await next.call('addRoot',testFolder,'readonly','text');
+  const textProject = await next.call('createProject','正文状态');
+  let fileIds = [];
+  for (let i=0;i<100;i++) {
+    fileIds = (await next.call('fileIdsByPaths',paths)).ids;
+    if (fileIds.length === 2) break;
+    await delay(100);
+  }
+  assert.equal(fileIds.length,2);
+  const inserted = await next.call('addToProject',textProject.id,fileIds);
+  assert.equal(inserted.added,2);
+  let statusBoard;
+  for (let i=0;i<100;i++) {
+    statusBoard = await next.call('getBoard',textProject.id);
+    if (statusBoard.textInfo[fileIds[0]].indexed && statusBoard.textInfo[fileIds[1]].label === '未提取到文字') break;
+    await delay(100);
+  }
+  assert.equal(statusBoard.textInfo[fileIds[0]].label,'有正文索引');
+  assert.equal(statusBoard.textInfo[fileIds[1]].label,'未提取到文字');
+  assert(!JSON.stringify(statusBoard).includes('READINESS_PRIVATE_EXCERPT'));
+  const check = await next.call('latticePreview',textProject.id,{ids:inserted.itemIds,question:''});
+  assert.deepEqual(check.materials.filter(m=>m.layer === '选中').map(m=>m.fileScope),['indexed','unavailable']);
+  assert.equal(cases.length,4);
+  assert.deepEqual(errors,[]);
   console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');
 } finally {
   await app?.close();

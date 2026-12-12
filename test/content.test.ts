@@ -5,7 +5,7 @@ import { strToU8, zipSync } from 'fflate';
 import { Store, loadSql } from '../src/core/store';
 import { scanRoot } from '../src/core/indexer';
 import {
-  ContentIndex, cleanOcrText, contentJobKind, decodeText, looksScanned, extractDocText, makeSnippet, normalizeText, officeText, ooxmlText, MAX_TEXT_CHARS,
+  ContentIndex, fileTextInfo, cleanOcrText, contentJobKind, decodeText, looksScanned, extractDocText, makeSnippet, normalizeText, officeText, ooxmlText, MAX_TEXT_CHARS,
 } from '../src/core/content';
 import { makeTree, tmpDir, WASM } from './helpers';
 
@@ -169,4 +169,30 @@ it('skips empty cleanups but persists deletions from either index across batches
   const reopened = await ContentIndex.open(p, WASM);
   expect(reopened.clueIds()).toEqual([]);
   reopened.close();
+});
+
+it('checks indexed bodies in batches without counting missing or whitespace-only documents', async () => {
+  const index = await ContentIndex.open(null,WASM);
+  try {
+    index.set(1,'有效内容','text');
+    index.set(2,'  \n  ','text');
+    index.set(601,'另一批正文','ocr');
+    expect(index.withText([])).toEqual(new Set());
+    expect(index.withText(Array.from({length:601},(_,i)=>i+1))).toEqual(new Set([1,601]));
+    expect(index.withText([2,4,4])).toEqual(new Set());
+  } finally { index.close(); }
+});
+
+it('separates cached text, disabled indexing, unsupported formats and extraction results', () => {
+  expect(fileTextInfo('txt','ok','text',true,'offline',false)).toMatchObject({indexed:true,label:'仅有缓存正文'});
+  expect(fileTextInfo('txt','ok','text',false,'ok',false).indexed).toBe(false);
+  expect(fileTextInfo('txt',null,'text',true,'ok',false).label).toBe('等待提取');
+  expect(fileTextInfo('txt',null,'text',false,'ok',true).label).toBe('索引已暂停');
+  expect(fileTextInfo('jpg',null,'text',false,'ok',false).label).toBe('需文字识别');
+  expect(fileTextInfo('jpg',null,'off',false,'ok',false).label).toBe('未开启正文索引');
+  expect(fileTextInfo('foo',null,'ocr',false,'ok',false).label).toBe('格式暂不支持');
+  expect(fileTextInfo('txt',null,'text',false,'missing',false).label).toBe('找不到原件');
+  for (const status of ['empty','error','skipped','unsupported']) {
+    expect(fileTextInfo('txt',status,'text',true,'ok',false).indexed).toBe(false);
+  }
 });
