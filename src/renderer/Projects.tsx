@@ -1334,8 +1334,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const reviewFiles = useMemo(() => (selectedFiles.length ? selectedFiles : items.filter(item => item.type === 'file')).map(item => {
     const info = item.fileId === null ? undefined : textInfo[item.fileId];
     const state = item.fileId === null ? undefined : fileState[item.fileId];
-    return {item,info,needsAttention:!info?.indexed || state === 'offline' || state === 'missing'};
-  }),[items,selectedFiles,textInfo,fileState]);
+    return {item,info,file:item.fileId === null ? undefined : files.get(item.fileId),state,needsAttention:!info?.indexed || state === 'offline' || state === 'missing'};
+  }),[items,selectedFiles,textInfo,fileState,files]);
   const indexedCount = reviewFiles.filter(f => f.info?.indexed).length;
   const problems = reviewFiles.filter(f => f.needsAttention);
   const openText = (trigger:HTMLButtonElement) => {
@@ -1351,16 +1351,20 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     setTextTrigger(undefined);
     textTrigger?.focus({preventScroll:true});
   };
-  const refreshText = async () => {
+  const refreshText = async (retryId?:number) => {
+    let queued = false;
     setCheckingText(true);
     setTextNotice('');
     try {
+      if (retryId !== undefined) queued = await api.retryBoardText(projectId,retryId);
       const next = await api.getBoard(projectId);
+      setFiles(new Map(next.files.map(f => [f.id,f])));
       setTextInfo(next.textInfo ?? {});
       setFileState(next.fileState);
-      setTextNotice('已刷新正文状态');
+      setTextNotice(retryId === undefined ? '已刷新正文状态' : queued
+        ? '已提交本地提取，稍后刷新查看结果' : '文件或索引状态已变化，未重新排队');
     } catch {
-      setTextNotice('刷新失败，请稍后重试');
+      setTextNotice(queued ? '已提交提取，刷新失败，请稍后刷新' : '操作失败，请刷新状态后重试');
     } finally {
       setCheckingText(false);
     }
@@ -2357,7 +2361,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       </section>}
       {textTrigger && <Modal title={textScope + '文件的正文状态'} className="pb-text-review" width={540} onClose={closeText}
         footer={<>
-          <button type="button" className="btn" autoFocus disabled={checkingText} onClick={refreshText}>
+          <button type="button" className="btn" autoFocus disabled={checkingText} onClick={() => void refreshText()}>
             {checkingText ? '刷新中…' : '刷新状态'}
           </button>
           <button type="button" className="btn btn-primary" onClick={closeText}>返回看板</button>
@@ -2369,11 +2373,21 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           只看需处理的文件（{problems.length}）
         </label>
         {onlyProblems && !problems.length && <p role="status">当前范围没有需要处理的文件。</p>}
-        {(onlyProblems ? problems : reviewFiles).map(({item,info}) => <section key={item.id}>
+        {(onlyProblems ? problems : reviewFiles).map(({item,info,file,state}) => <section key={item.id}>
           <div>
             <strong>{(item.fileId !== null && files.get(item.fileId)?.name) || item.fileName}</strong>
             <b data-indexed={!!info?.indexed}>{info?.label ?? '未取得索引状态'}</b>
             <small>{info?.detail ?? '请确认文件仍在文枢中。'}</small>
+            {file && info?.canRetry && !archived && !readOnly && <button type="button" className="btn btn-sm pb-text-retry"
+              disabled={checkingText} onClick={e => {
+                e.currentTarget.parentElement?.querySelector('summary')?.focus({preventScroll:true});
+                void refreshText(file.id);
+              }}>重新提取正文</button>}
+            {file && <details>
+              <summary>文件详情</summary>
+              <small>{state === 'offline' ? '文件夹离线' : state === 'missing' ? '原件缺失' : '原件位置'} · {file.path}</small>
+              <small>{file.size.toLocaleString()} 字节 · 修改于 {new Date(file.mtime).toLocaleString()}</small>
+            </details>}
           </div>
           <button type="button" className="btn btn-sm" aria-label={'定位卡片 · ' + ((item.fileId !== null && files.get(item.fileId)?.name) || item.fileName)} onClick={() => {
             setTextPeek({id:item.id,original:textPeek?.original ?? vpRef.current,trigger:textTrigger});

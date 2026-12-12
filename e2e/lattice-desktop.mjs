@@ -464,8 +464,33 @@ try {
   assert.equal(statusBoard.textInfo[fileIds[0]].label,'有正文索引');
   assert.equal(statusBoard.textInfo[fileIds[1]].label,'未提取到文字');
   assert(!JSON.stringify(statusBoard).includes('READINESS_PRIVATE_EXCERPT'));
+  const retry = fid => next.call('retryBoardText',textProject.id,fid);
+  assert.equal(await retry(fileIds[0]),false);
+  assert.equal(await next.call('retryBoardText',other.id,fileIds[1]),false);
+  await next.call('archiveProject',textProject.id,true);
+  assert.equal(await retry(fileIds[1]),false);
+  await next.call('archiveProject',textProject.id,false);
+  await next.call('pauseContent',true);
+  assert.equal(await retry(fileIds[1]),false);
+  await next.call('pauseContent',false);
+  assert.equal(await retry(fileIds[1]),true);
+  for (let i=0;i<100;i++) {
+    if ((await next.call('getFileText',fileIds[1])).status === 'empty') break;
+    await delay(100);
+  }
+  assert.equal((await next.call('getFileText',fileIds[1])).status,'empty');
+  assert.match((await next.call('getFileText',fileIds[0])).text,/READINESS_PRIVATE_EXCERPT/);
   const check = await next.call('latticePreview',textProject.id,{ids:inserted.itemIds,question:''});
   assert.deepEqual(check.materials.filter(m=>m.layer === '选中').map(m=>m.fileScope),['indexed','unavailable']);
+  writeFileSync(paths[1],'RECOVERED_LOCAL_TEXT');
+  assert.equal(await retry(fileIds[1]),true);
+  for (let i=0;i<100;i++) {
+    if ((await next.call('getBoard',textProject.id)).textInfo[fileIds[1]].indexed) break;
+    await delay(100);
+  }
+  assert.equal((await next.call('getFileText',fileIds[1])).text,'RECOVERED_LOCAL_TEXT');
+  const recovered = await next.call('latticePreview',textProject.id,{ids:inserted.itemIds,question:''});
+  assert.deepEqual(recovered.materials.filter(m=>m.layer === '选中').map(m=>m.fileScope),['indexed','indexed']);
   assert.equal(cases.length,4);
   assert.deepEqual(errors,[]);
   console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');

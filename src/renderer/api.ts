@@ -292,6 +292,7 @@ export const api = {
   contentStatus: () => call<ContentStatus>('contentStatus'),
   pauseContent: (p: boolean) => call('pauseContent', p),
   getFileText: (id: number) => call<{ status: string | null; text: string; method: string }>('getFileText', id),
+  retryBoardText: (projectId:number, fileId:number) => call<boolean>('retryBoardText',projectId,fileId),
   redoContent: (id: number) => call('redoContent', id),
   previewText: (id: number) => call<{ text: string; truncated: boolean }>('previewText', id),
   previewTable: (id: number) => call<SpreadsheetPreview>('previewTable', id),

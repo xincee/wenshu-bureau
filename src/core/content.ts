@@ -33,6 +33,7 @@ export function contentJobKind(ext: string, mode: ContentMode): ContentJobKind |
 }
 
 export interface FileTextInfo {
+  canRetry?: boolean;
   indexed: boolean;
   label: string;
   detail: string;
@@ -50,10 +51,13 @@ export function fileTextInfo(ext:string, status:string|null, mode:ContentMode, h
   if (mode === 'off') return unavailable('未开启正文索引','可在文件夹设置中开启正文索引。');
   if (status === 'unsupported' || !contentJobKind(ext,'ocr')) return unavailable('格式暂不支持','可另存为支持的文档或文本格式。');
   if (!contentJobKind(ext,mode)) return unavailable('需文字识别','如需提取图片文字，请在文件夹设置中开启 OCR。');
-  if (status === 'empty') return unavailable('未提取到文字','检查原件是否包含可识别文字。');
-  if (status === 'error') return unavailable('提取失败','检查原件是否可打开，稍后重试提取。');
+  const retryable = (label:string, detail:string) => ({
+    ...unavailable(label,paused ? '恢复索引后再重试。' : detail), canRetry:!paused,
+  });
+  if (status === 'empty') return retryable('未提取到文字','检查原件是否包含可识别文字。');
+  if (status === 'error') return retryable('提取失败','检查原件是否可打开，稍后重试提取。');
   if (status === 'skipped') return unavailable('已跳过提取','检查文件大小和格式，必要时分成较小的文件。');
-  if (status === 'ok') return unavailable('正文缓存不可用','请检查索引并重新提取。');
+  if (status === 'ok') return retryable('正文缓存不可用','请检查索引并重新提取。');
   if (status !== null) return unavailable('暂无正文','请核对文件和索引状态。');
   return paused ? unavailable('索引已暂停','恢复索引后刷新状态。')
     : unavailable('等待提取','索引完成后刷新状态。');

@@ -1039,6 +1039,19 @@ export class Api {
     return { status: f?.text_status ?? null, text: t?.text ?? '', method: t?.method ?? '' };
   }
 
+  retryBoardText(projectId:number, fileId:number) {
+    const project = projects.getProject(this.store,projectId);
+    if (!project || project.status !== 'active' || project.boardSkin !== 'standard' ||
+        project.decisionClosedAt !== undefined || !this.content || !Number.isSafeInteger(fileId)) return false;
+    const board = this.getBoard(projectId);
+    if (!board.items.some(item => item.type === 'file' && item.fileId === fileId) ||
+        !board.textInfo[fileId]?.canRetry || this.contentRunning.has(fileId)) return false;
+    // Preserve any cached text until successful extraction replaces it.
+    this.store.run('UPDATE files SET text_status = NULL WHERE id = ?', [fileId]);
+    this.kickContent();
+    return true;
+  }
+
   /** Re-run extraction for one file (e.g. after OCR failed). */
   redoContent(id: number) {
     this.content?.remove([id]);

@@ -196,3 +196,14 @@ it('separates cached text, disabled indexing, unsupported formats and extraction
     expect(fileTextInfo('txt',status,'text',true,'ok',false).indexed).toBe(false);
   }
 });
+
+it('offers local retries only for reachable, eligible files outside the active queue', () => {
+  for (const status of ['empty','error','ok']) {
+    expect(fileTextInfo('txt',status,'text',false,'ok',false).canRetry).toBe(true);
+    expect(fileTextInfo('txt',status,'text',false,'ok',true).canRetry).toBeFalsy();
+    expect(fileTextInfo('txt',status,'text',false,'offline',false).canRetry).toBeFalsy();
+    expect(fileTextInfo('txt',status,'off',false,'ok',false).canRetry).toBeFalsy();
+  }
+  expect(fileTextInfo('txt','ok','text',true,'ok',false).canRetry).toBeFalsy();
+  expect(fileTextInfo('txt',null,'text',false,'ok',false).canRetry).toBeFalsy();
+});

@@ -107,6 +107,10 @@ try {
         return { added: 0, skipped: 1, itemIds: [] };
       case 'getProject':
         return archived ? { ...core.getProject(db, id), status: 'archived' } : { ...core.getProject(db, id), boardSkin: skin };
+      case 'retryBoardText':
+        assert.deepEqual(args,[id,83]);
+        db.run("UPDATE files SET text_status=NULL WHERE id=83");
+        return true;
       case 'getBoard':
         const board = core.getBoard(db,id);
         const textInfo = Object.fromEntries(board.files.map(f => [f.id,
@@ -337,6 +341,13 @@ try {
   assert.match(await statusDialog.innerText(),/仅有缓存正文/);
   assert.match(await statusDialog.innerText(),/提取失败/);
   assert(await statusDialog.locator('.modal-body').evaluate(el => el.scrollWidth<=el.clientWidth+1));
+  const failedRow = statusDialog.locator('section').filter({hasText:'案例83'});
+  const retryText = statusDialog.getByRole('button',{name:'重新提取正文'});
+  await statusDialog.locator('summary').first().click();
+  await failedRow.locator('summary').press('Enter');
+  assert.equal(await retryText.count(),1);
+  assert(await statusDialog.locator('.modal-body').evaluate(el => el.scrollWidth<=el.clientWidth+1));
+  if (process.env.DETAIL_CAPTURE) await page.screenshot({path:process.env.DETAIL_CAPTURE});
   if (process.env.TEXT_SCOPE_CAPTURE) await page.screenshot({path:process.env.TEXT_SCOPE_CAPTURE});
   await page.keyboard.press('Escape');
   assert(await textState.evaluate(el=>el===document.activeElement));
@@ -355,6 +366,16 @@ try {
   assert.equal(await statusDialog.locator('section').count(),2);
   await textFilter.check();
   assert.equal(await statusDialog.locator('section').count(),1);
+  await retryText.waitFor();
+  await failedRow.locator('summary').press('Enter');
+  await retryText.press('Enter');
+  await statusDialog.getByText(/已提交本地提取/).waitFor();
+  assert.match(await failedRow.innerText(),/等待提取/);
+  assert(await failedRow.locator('details').evaluate(el=>el.open));
+  assert(await failedRow.locator('summary').evaluate(el=>el===document.activeElement));
+  assert(await textFilter.isChecked());
+  assert.equal(await retryText.count(),0);
+  assert.deepEqual(await selectedIds(),selectedAtStart);
   const oldSaveCount = savedViews.length;
   await statusDialog.getByRole('button',{name:'定位卡片'}).press('Enter');
   assert.match(await page.locator('[data-text-located]').innerText(),/案例83/);
@@ -378,9 +399,12 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await cameraBefore(),viewAtStart);
   assert.deepEqual(await selectedIds(),selectedAtStart);
+  db.run("UPDATE files SET text_status='error' WHERE id=83");
   archived = true;
   await page.reload();
   await textState.click();
+  await failedRow.locator('summary').click();
+  assert.equal(await retryText.count(),0);
   await textFilter.check();
   db.run("UPDATE files SET text_status='ok' WHERE id=83");
   offlineId = undefined;
