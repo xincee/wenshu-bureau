@@ -388,6 +388,10 @@ try {
   await overview.getByText('来源资料已变化，请复查').waitFor();
   assert.match(await overview.locator('.check-state').innerText(), /任务 · 已完成[\s\S]*上次人工判断 · 反驳/);
   assert.match(await overview.getByTestId('check-record').innerText(), /PRIVATE_28/);
+  const compare121=overview.getByTestId('pin-comparison');
+  await compare121.locator('summary').click();
+  await compare121.getByText(/没有可对照的同源快照/).waitFor();
+  assert(!(await compare121.innerText()).includes('未经本次授权的新正文'));
   await overview.getByRole('button',{name:'编辑记录'}).click();
   assert.equal(await next.page.getByLabel('核查依据').inputValue(),savedBasis);
   assert.equal(await next.page.getByTestId('basis-picker').count(),0);

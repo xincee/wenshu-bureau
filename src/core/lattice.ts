@@ -283,7 +283,7 @@ export function reportPosition(items: BoardItem[], ids: string[], w: number, h: 
   return { x, y };
 }
 
-function reportCardId(report: Report) {
+export function reportCardId(report: Report) {
   return 'grid_' + sha256Hex(report.key).slice(0, 22);
 }
 

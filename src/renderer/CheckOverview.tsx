@@ -1,3 +1,4 @@
+import {PinComparison} from './PinComparison';
 import React, { useMemo, useState } from 'react';
 import {evidenceDependencies,premiseMatches} from '../core/evidence-dependencies';
 import {sourceLocation} from '../core/source-position';
@@ -112,7 +113,7 @@ export function CheckOverview({ items, stale, notices, onToggle, onRecord, onLoc
                 <button className="lg-link" onClick={()=>onLocate(t.record!.riskSource!)}>定位记录时的分析卡</button>}
               <strong>{t.record.claim}</strong>
               <p>{t.record.basis || (!t.record.pins?.length && '未填写依据')}</p>
-              <PinList pins={t.record.pins} report={t.trace?.report}/>
+              <PinList pins={t.record.pins} report={t.trace?.report} compare={t.source && t.warning?{items,stale,parent:t.source}:undefined}/>
             </section>}
             {t.trace && <section className="check-trace" id={'trace-' + t.id} hidden={expanded !== t.id}>
               {expanded === t.id && <TaskTrace trace={t.trace} />}
@@ -151,7 +152,7 @@ function TaskTrace({ trace, origin }: { origin?: string; trace: NonNullable<Retu
   </>;
 }
 
-export function PinList({pins,report,remove}:{pins?:CheckPin[];report?:Report;remove?:(i:number)=>void}) {
+export function PinList({pins,report,remove,compare}:{compare?:{items:BoardItem[];stale:ReadonlyMap<string,boolean>;parent:string};pins?:CheckPin[];report?:Report;remove?:(i:number)=>void}) {
   return <>{pins?.map((pin,i)=>{
     const source=report && pinSource(report.sources,pin);
     const where=source && sourceLocation(source,pin.start,pin.text);
@@ -163,6 +164,7 @@ export function PinList({pins,report,remove}:{pins?:CheckPin[];report?:Report;re
         <summary>查看快照原文</summary>
         <div className="pin-source">{source.text.slice(0,pin.start)}<mark tabIndex={-1}>{pin.text}</mark>{source.text.slice(pin.start+pin.text.length)}</div>
       </details>}
+      {source && compare && <PinComparison {...compare} old={source} pin={pin}/>}
       {remove && <button type="button" className="btn btn-sm" onClick={()=>remove(i)}>移除引用</button>}
     </div>;
   })}</>;

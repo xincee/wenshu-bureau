@@ -112,3 +112,39 @@ it('核查引用保留重复句的第二处位置，原位上下文变化后不�
   expect(read([pin,pin,{...pin,start:-1},{...pin,context:'不同内容'}])).toEqual({...record,pins:[pin]});
   expect(read(undefined)).toEqual(record);
 });
+
+import {comparePin,sameMaterial} from '../src/core/pin-comparison';
+it('同一文件的新快照区分原句移动、重复、金额与否定词变化',()=>{
+  const old={...a,fileVersion:{id:3,revision:1},text:'批准采购150万元。'};
+  const pin=premiseMatches([old],'批准采购')[0];
+  const next={...old,id:'S4',fileVersion:{id:3,revision:2},text:'通知。批准采购150万元。批准采购150万元。未批准采购120万元。'};
+  expect(comparePin(old,pin,next).map(h=>h.changes)).toEqual([['原句位置变化'],['原句位置变化'],['数字或单位变化','状态或否定词变化']]);
+  expect(comparePin(old,pin,{...next,text:'未批准采购150万元。'})[0].changes).toEqual(['状态或否定词变化']);
+  expect(comparePin(old,pin,{...next,text:'批准采购150美元。'})[0].changes).toEqual(['数字或单位变化']);
+  expect(comparePin(old,{...pin,start:3},next)).toEqual([]);
+  expect(sameMaterial(next,old)).toBe(false);
+  expect(sameMaterial(old,{...old,fileVersion:{id:4,revision:1}})).toBe(false);
+  expect(sameMaterial(a,a)).toBe(false);
+  expect(sameMaterial({...a,entry:2},{...b,entry:2})).toBe(true);
+  expect(sameMaterial({...a,card:'a'},{...b,card:'a',layer:'问题'})).toBe(false);
+});
+
+import {comparisonSources} from '../src/core/pin-comparison';
+import {reportCardId,type Report} from '../src/core/lattice';
+import type {BoardItem} from '../src/core/projects';
+it('核查总览只列出已校验、未过期的同源报告，排除原报告和未知状态',()=>{
+  const old={...a,card:'note1'};
+  const make=(key:string):BoardItem=>{
+    const report:Report={key,summary:'采购',question:'',disagreement:'',sourceHash:'hash',models:[],rows:[],
+      sources:[{...b,card:'note1'},{...a,card:'note2'}]};
+    return {id:reportCardId(report),type:'note',x:0,y:0,w:100,h:100,z:1,color:'',text:'',
+      fileId:null,fileName:'',filePath:'',kbId:null,meta:{latticeSnapshot:JSON.stringify({schema:1,report})}};
+  };
+  const items=['original','current','stale','unknown','mismatch'].map(make);
+  items[4].meta=items[1].meta;
+  const stale=new Map(items.map((item,i)=>[item.id,i===2] as const));
+  stale.delete(items[3].id);
+  const options=comparisonSources(items,stale,items[0].id,old);
+  expect(options.map(o=>[o.id,o.source.id])).toEqual([[items[1].id,'S2']]);
+  expect(comparePin(old,premiseMatches([old],'采购预算')[0],options[0].source)[0].changes).toEqual(['数字或单位变化']);
+});
