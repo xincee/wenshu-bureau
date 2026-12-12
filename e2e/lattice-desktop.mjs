@@ -37,6 +37,9 @@ const server = createServer(async (req, res) => {
       { model: 'premortem', check: '确认客户可接受的排期', judgment: '需提前核实风险', ref: 'S2', quote: '上线前需要报告' },
     ],
   };
+  if(cases.length===5) {
+    answer.rows=answer.rows.map(row=>({...row,ref:'S1',quote:'NEW_UNINDEXED_TEXT',counterRef:undefined,counterQuote:undefined}));
+  }
   if (cases.length === 4) {
     answer.rows[0] = { model: 'dependency', judgment: '签收记录需要核对', ref: 'S1.1' };
   }
@@ -842,6 +845,31 @@ try {
   await ui.getByTestId('review-preview').waitFor();
   assert.deepEqual((await next.call('getBoard',textProject.id)).items.find(it=>it.id===task126.id).meta.checkRecord,record126);
   assert.equal(cases.length,4);
+  await ui.getByTestId('review-preview').click();
+  await ui.locator('.lattice article').filter({hasText:'起始卡片'}).getByRole('checkbox').first().check();
+  await ui.getByTestId('lattice-run').click();
+  await ui.getByTestId('lattice-apply').click();
+  const notice128=ui.getByTestId('review-result');
+  await notice128.filter({hasText:'本次分析已保存'}).waitFor();
+  assert.equal(await picker126.inputValue(),copies126[0].id);
+  assert(await notice128.evaluate(el=>el===document.activeElement));
+  const compare128=ui.getByTestId('pin-comparison');
+  await compare128.locator('summary').click();
+  const select128=compare128.locator('select');
+  assert.equal(await select128.inputValue(),'');
+  assert.match(await select128.locator('option').nth(1).innerText(),/本次分析.*敏感资料/);
+  await select128.selectOption({index:1});
+  assert.match(JSON.stringify(cases[4]),/NEW_UNINDEXED_TEXT/);
+  assert.doesNotMatch(JSON.stringify(cases[4]),/READINESS 历史数据已修改/);
+  assert.match(await compare128.innerText(),/快照内未找到对应原句/);
+  assert.equal(await compare128.locator('blockquote').count(),0);
+  await ui.keyboard.press('Escape');
+  await ui.getByTestId('board-undo').click();
+  await ui.getByTestId('open-checks').click();
+  await ui.getByRole('button',{name:'需复查 1'}).click();
+  await ui.getByRole('button',{name:/缺少同源快照 1/}).click();
+  assert.match(await notice128.innerText(),/撤销或移除/);
+  assert.equal(cases.length,5);
   assert.deepEqual(errors,[]);
   console.log(process.platform, process.arch, 'PASS: duplicate excerpts, counterevidence, Electron IPC, excluded material, save, restart and offline history');
 } finally {

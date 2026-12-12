@@ -200,3 +200,17 @@ export function reviewCardLabels(choices:BoardItem[],items:BoardItem[],edges:Boa
     return title+' · 关联 '+links.get(item.id)!.size+' 张卡片';
   });
 }
+
+export type ReviewResult={id:string;key:string;card:string};
+export function resultStatus(result:ReviewResult,items:BoardItem[],stale:ReadonlyMap<string,boolean>,saving:string){
+  const item=items.find(it=>it.id===result.id);
+  if(!item) return {message:'本次分析卡已撤销或移除。'};
+  if(saving==='error') return {message:'本次分析卡尚未保存，请返回看板检查保存状态。'};
+  if(saving!=='saved') return {message:'正在保存本次分析卡…'};
+  const report=readSnapshot(item.meta?.latticeSnapshot??'');
+  if(!report || reportCardId(report)!==result.id || stale.get(item.id)!==false)
+    return {message:'本次分析卡已过期或无法核对，请检查来源。'};
+  const matches=report.sources.filter(s=>s.layer==='选中' && s.card===result.card && reviewSourceKey(s)===result.key);
+  if(!matches.length) return {message:'本次快照未收录所选来源，请重新核对资料范围。'};
+  return {message:'本次分析已保存。展开下方的原文对照，查看标有“本次分析”的快照。',result};
+}

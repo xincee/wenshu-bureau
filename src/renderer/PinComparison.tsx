@@ -4,17 +4,18 @@ import {sourceLocation} from '../core/source-position';
 import type {BoardItem,CheckPin} from '../core/projects';
 import type {Material} from '../core/lattice';
 
-type Props={items:BoardItem[];stale:ReadonlyMap<string,boolean>;parent:string;old:Material;pin:CheckPin};
+type Props={latest?:import('../core/pin-comparison').ReviewResult;items:BoardItem[];stale:ReadonlyMap<string,boolean>;parent:string;old:Material;pin:CheckPin};
 export function PinComparison(props:Props){
   const [open,setOpen]=useState(false);
   return <details className="pin-comparison" data-testid="pin-comparison" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary>对照其他已保存的快照</summary>
+    <summary>对照其他已保存的快照{props.latest && ' · 含本次分析'}</summary>
     {open && <Compare {...props}/>}
   </details>;
 }
-function Compare({items,stale,parent,old,pin}:Props){
+function Compare({items,stale,parent,old,pin,latest}:Props){
   const options=useMemo(()=>comparisonSources(items,stale,parent,old),[items,stale,parent,old]);
-  const [key,select]=useState('');
+  const recent=options.filter(o=>o.id===latest?.id && o.source.card===latest.card && o.source.layer==='选中');
+  const [key,select]=useState(()=>recent.length===1 && !recent[0].source.sensitive?recent[0].id+':'+recent[0].source.id:'');
   const [limit,setLimit]=useState(5);
   const [filter,setFilter]=useState<PinFilter>('全部');
   const [originalOrder,setOriginalOrder]=useState(false);
@@ -26,7 +27,7 @@ function Compare({items,stale,parent,old,pin}:Props){
   return <>
     <label>选择同源快照<select className="input" value={source?key:''} onChange={e=>{select(e.target.value);setLimit(5);setFilter('全部');setOriginalOrder(false);}}>
       <option value="">请选择</option>
-      {options.map((o,i)=><option key={id(o)} value={id(o)}>{i+1} · {o.title.slice(0,35)} · {o.source.id}
+      {[...recent,...options.filter(o=>!recent.includes(o))].map((o,i)=><option key={id(o)} value={id(o)}>{recent.includes(o)?'本次分析 · ':''}{i+1} · {o.title.slice(0,35)} · {o.source.id}
         {o.source.fileVersion && ' · 文件版本 '+o.source.fileVersion.revision}{o.source.sensitive?' · 敏感资料':''}</option>)}
     </select></label>
     {source && <>

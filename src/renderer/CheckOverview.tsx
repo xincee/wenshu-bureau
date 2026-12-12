@@ -1,4 +1,4 @@
-import {reviewBySource,reviewSourceKey,reviewTarget,reviewFileChoices,reviewCardLabels} from '../core/pin-comparison';
+import {resultStatus,type ReviewResult,reviewBySource,reviewSourceKey,reviewTarget,reviewFileChoices,reviewCardLabels} from '../core/pin-comparison';
 import {PinComparison} from './PinComparison';
 import React, { useMemo, useState } from 'react';
 import {evidenceDependencies,premiseMatches} from '../core/evidence-dependencies';
@@ -10,8 +10,10 @@ import { pinSource, projectChecks, type Report } from '../core/lattice';
 import { CHECK_OUTCOMES, type CheckPin, type CheckRecord, type BoardItem, type BoardEdge } from '../core/projects';
 import { confirmDialog, Modal } from './ui';
 
-export function CheckOverview({ items, edges, stale, notices, suspended, recheck, unavailable, onToggle, onRecord, onLocate, onClose }: {
+export function CheckOverview({ items, edges, stale:boardStale, result, saving, notices, suspended, recheck, unavailable, onToggle, onRecord, onLocate, onClose }: {
   suspended?:boolean;
+  result?:ReviewResult;
+  saving:string;
   recheck?:(card:string,key:string)=>void;
   unavailable?:(item:BoardItem)=>string;
   notices:import('./useRiskDeadlines').Notices;
@@ -28,7 +30,9 @@ export function CheckOverview({ items, edges, stale, notices, suspended, recheck
   const [judgment, setJudgment] = useState('');
   const [expanded, setExpanded] = useState<string>();
   const [query, setQuery] = useState('');
-  const tasks = useMemo(() => projectChecks(items, stale), [items, stale]);
+  const status=useMemo(()=>result && resultStatus(result,items,boardStale,saving),[result,items,boardStale,saving]);
+  const stale=useMemo(()=>result && !status?.result?new Map(boardStale).set(result.id,true):boardStale,[result,status,boardStale]);
+  const tasks = useMemo(() => projectChecks(items, boardStale), [items, boardStale]);
   const [sourceKey,setKey]=useState('');
   const [choice,choose]=useState<string>();
   const setSourceKey=(key:string)=>{setKey(key);choose(undefined);};
@@ -41,6 +45,7 @@ export function CheckOverview({ items, edges, stale, notices, suspended, recheck
   const showPicker=choices.length>1 || (choices.length===1 && (!original?.item || lostChoice));
   const target=active && choice?reviewTarget(active.key,choice,items):original;
   const reason=target?.error || (target?.item && unavailable?.(target.item));
+  const resultNotice=React.useRef<HTMLParagraphElement>(null);
   const previewButton=React.useRef<HTMLButtonElement>(null);
   const locateButton=React.useRef<HTMLButtonElement>(null);
   const picker=React.useRef<HTMLSelectElement>(null);
@@ -48,7 +53,7 @@ export function CheckOverview({ items, edges, stale, notices, suspended, recheck
   const wasSuspended=React.useRef(false);
   React.useLayoutEffect(()=>{
     if(wasSuspended.current && !suspended){
-      const target=locating.current?locateButton.current:previewButton.current;
+      const target=locating.current?locateButton.current:resultNotice.current??previewButton.current;
       (target??picker.current??list.current?.querySelector<HTMLInputElement>('input[type=search]'))?.focus();
       locating.current=false;
     }
@@ -115,6 +120,8 @@ export function CheckOverview({ items, edges, stale, notices, suspended, recheck
               <span>{[g.ready?'可对照 '+g.ready:'',g.missing?'缺少同源快照 '+g.missing:'',g.unlinked?'无可定位的人工引用 '+g.unlinked:''].filter(Boolean).join(' · ')}</span>
             </button>)}
           </div>
+          {active && active.key===result?.key && status &&
+            <p role="status" tabIndex={-1} ref={resultNotice} data-testid="review-result">{status.message}</p>}
           {active && showPicker && <div className="review-file-choice">
             <label>选择同源文件卡
               <select ref={picker} value={target?.item?.id??''} onChange={e=>choose(e.target.value)}>
@@ -174,7 +181,7 @@ export function CheckOverview({ items, edges, stale, notices, suspended, recheck
                 <button className="lg-link" onClick={()=>onLocate(t.record!.riskSource!)}>定位记录时的分析卡</button>}
               <strong>{t.record.claim}</strong>
               <p>{t.record.basis || (!t.record.pins?.length && '未填写依据')}</p>
-              <PinList selected={active?.key} pins={t.record.pins} report={t.trace?.report} compare={t.source && t.warning?{items,stale,parent:t.source}:undefined}/>
+              <PinList latest={status?.result} selected={active?.key} pins={t.record.pins} report={t.trace?.report} compare={t.source && t.warning?{items,stale,parent:t.source}:undefined}/>
             </section>}
             {t.trace && <section className="check-trace" id={'trace-' + t.id} hidden={expanded !== t.id}>
               {expanded === t.id && <TaskTrace trace={t.trace} />}
@@ -213,7 +220,7 @@ function TaskTrace({ trace, origin }: { origin?: string; trace: NonNullable<Retu
   </>;
 }
 
-export function PinList({pins,report,remove,compare,selected}:{selected?:string;compare?:{items:BoardItem[];stale:ReadonlyMap<string,boolean>;parent:string};pins?:CheckPin[];report?:Report;remove?:(i:number)=>void}) {
+export function PinList({pins,report,remove,compare,selected,latest}:{latest?:ReviewResult;selected?:string;compare?:{items:BoardItem[];stale:ReadonlyMap<string,boolean>;parent:string};pins?:CheckPin[];report?:Report;remove?:(i:number)=>void}) {
   return <>{pins?.map((pin,i)=>{
     const source=report && pinSource(report.sources,pin);
     const where=source && sourceLocation(source,pin.start,pin.text);
@@ -225,7 +232,7 @@ export function PinList({pins,report,remove,compare,selected}:{selected?:string;
         <summary>查看快照原文</summary>
         <div className="pin-source">{source.text.slice(0,pin.start)}<mark tabIndex={-1}>{pin.text}</mark>{source.text.slice(pin.start+pin.text.length)}</div>
       </details>}
-      {source && compare && <PinComparison {...compare} old={source} pin={pin}/>}
+      {source && compare && <PinComparison {...compare} latest={latest?.key===reviewSourceKey(source)?latest:undefined} old={source} pin={pin}/>}
       {remove && <button type="button" className="btn btn-sm" onClick={()=>remove(i)}>移除引用</button>}
     </div>;
   })}</>;

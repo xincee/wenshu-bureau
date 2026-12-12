@@ -335,6 +335,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [showChecks, setShowChecks] = useState(false);
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
   const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;citation?:FindingQuote;fromList?:boolean;trigger?:HTMLButtonElement;ref?:string;metric?:string;date?:string}|null>(null);
+  const [reviewResult,setReviewResult]=useState<import('../core/pin-comparison').ReviewResult>();
   const [reviewKey,setReviewKey]=useState<string>();
   const [gridIds,setGridIds]=useState<string[]|null>(null);
   const [newFiles,setNewFiles] = useState<{ids:string[]; skipped:number}>();
@@ -2617,7 +2618,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
-      {showChecks && <CheckOverview edges={board.edges} suspended={locatingCheck || (!!reviewKey && !!gridIds && !readOnly && !archived)}
+      {showChecks && <CheckOverview result={reviewResult} saving={saving} edges={board.edges} suspended={locatingCheck || (!!reviewKey && !!gridIds && !readOnly && !archived)}
         unavailable={item=>{
           if(saving!=='saved') return saving==='error'?'看板保存失败，请先重试保存。':'正在保存看板，请稍候。';
           if(item.type==='file' && (!item.fileId || !files.has(item.fileId) || fileState[item.fileId]!=='ok'))
@@ -2631,7 +2632,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         }}
         recheck={readOnly || archived ? undefined : (card,key)=>{
           setBatchMode(undefined);batchTrigger.current=null;
-          setReviewKey(key);setGridIds([card]);
+          setReviewResult(undefined);setReviewKey(key);setGridIds([card]);
         }} notices={notices} items={items} stale={staleById}
         onRecord={readOnly || archived ? undefined : (id, record) => {
           const current = boardRef.current;
@@ -2695,7 +2696,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           const result=followRisks(next,reportId,risks,()=>newId('ge'));
           commit(result.board, boardRef.current, automatic, automatic ? 'on' : 'off');
           setGridIds(null);
-          if(reviewKey){setReviewKey(undefined);setShowChecks(false);}
+          if(reviewKey){
+            setReviewResult({id:reportId,key:reviewKey,card:gridIds[0]});
+            setReviewKey(undefined);
+          }
           setSelEdge(null);
           const card=boardRef.current.items.find(i=>i.id===reportId)!;
           setSel(new Set([card.id]));

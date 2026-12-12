@@ -129,7 +129,7 @@ it('同一文件的新快照区分原句移动、重复、金额与否定词变�
   expect(sameMaterial({...a,card:'a'},{...b,card:'a',layer:'问题'})).toBe(false);
 });
 
-import {comparisonSources} from '../src/core/pin-comparison';
+import {resultStatus,comparisonSources} from '../src/core/pin-comparison';
 import {reportCardId,type Report} from '../src/core/lattice';
 import type {BoardItem} from '../src/core/projects';
 it('核查总览只列出已校验、未过期的同源报告，排除原报告和未知状态',()=>{
@@ -144,6 +144,13 @@ it('核查总览只列出已校验、未过期的同源报告，排除原报告�
   items[4].meta=items[1].meta;
   const stale=new Map(items.map((item,i)=>[item.id,i===2] as const));
   stale.delete(items[3].id);
+  const result={id:items[1].id,key:'card:note1',card:'note1'};
+  expect(resultStatus(result,items,stale,'saved').result).toEqual(result);
+  expect(resultStatus(result,items,stale,'saving').result).toBeUndefined();
+  expect(resultStatus(result,items,stale,'error').message).toContain('尚未保存');
+  expect(resultStatus(result,[],stale,'saved').message).toContain('撤销');
+  expect(resultStatus({...result,card:'absent'},items,stale,'saved').message).toContain('未收录');
+  expect(resultStatus({...result,id:items[2].id},items,stale,'saved').result).toBeUndefined();
   const options=comparisonSources(items,stale,items[0].id,old);
   expect(options.map(o=>[o.id,o.source.id])).toEqual([[items[1].id,'S2']]);
   expect(comparePin(old,premiseMatches([old],'采购预算')[0],options[0].source)[0].changes).toEqual(['数字或单位变化']);
