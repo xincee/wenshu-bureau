@@ -13,15 +13,17 @@ import type {
   ExpenseStatusOpts,
   ExpenseSummary,
 } from '../core/expenses';
+import type { ArchiveEntry } from '../core/company-form';
 import type { InvoiceRecord } from '../core/invoices';
 import { FilePickerField } from './AdminModals';
-import { api, today } from './api';
+import { api, today, type HrEmployee } from './api';
 import { useLocale } from './i18n';
 import { attempt, confirmDialog, Icon, Modal, toast } from './ui';
 
 type ExpenseApi = {
   advList: (filter?: AdvanceFilter) => Promise<AdminAdvance[]>;
   advSave: (input: AdvanceInput) => Promise<AdminAdvance>;
+  advSettle: (id: number, amountCents: number, note?: string) => Promise<AdminAdvance>;
   advDelete: (id: number) => Promise<void>;
   expList: (filter?: ExpenseFilter) => Promise<AdminExpense[]>;
   expSave: (input: ExpenseInput) => Promise<AdminExpense>;
@@ -29,6 +31,7 @@ type ExpenseApi = {
   expDelete: (id: number) => Promise<void>;
   expSummary: (month?: string) => Promise<ExpenseSummary>;
   expSaveCsv: (filter?: ExpenseFilter) => Promise<{ file: string; rows: number } | null>;
+  expCreateForm: (id: number) => Promise<ArchiveEntry>;
 };
 
 const expApi = api as typeof api & ExpenseApi;
@@ -49,6 +52,11 @@ const EMPTY_SUMMARY = (month: string): ExpenseSummary => ({
   approvedUnpaidCount: 0,
   openAdvanceCount: 0,
   openAdvanceBalanceCents: 0,
+  byCurrency: {},
+  monthTotalByCurrency: {},
+  monthPaidByCurrency: {},
+  yearPaidByCurrency: {},
+  openAdvanceBalanceByCurrency: {},
   byCategory: [],
   byDepartment: [],
 });
@@ -69,6 +77,18 @@ function fmtMoney(cents: number, currency = 'CNY'): string {
     maximumFractionDigits: 2,
   });
   return `${sym}${val}`;
+}
+
+function fmtCurrencyKpi(byCur: Record<string, number> | undefined, fallbackCents: number): { main: string; hint: string } {
+  const entries = Object.entries(byCur ?? {})
+    .filter(([, v]) => v > 0)
+    .sort(([a], [b]) => (a === 'CNY' ? -1 : b === 'CNY' ? 1 : a.localeCompare(b)));
+  if (entries.length === 0) return { main: fmtMoney(fallbackCents, 'CNY'), hint: '' };
+  if (entries.length === 1) return { main: fmtMoney(entries[0][1], entries[0][0]), hint: '' };
+  return {
+    main: fmtMoney(entries[0][1], entries[0][0]),
+    hint: entries.map(([c, v]) => fmtMoney(v, c)).join(' + '),
+  };
 }
 
 function centsToYuanInput(cents: number): string {
@@ -181,7 +201,7 @@ export function ExpenseDesk({
 }: {
   dataVersion: number;
   onSelectFile: (id: number) => void;
-  onOpenForms?: (templateKey?: string) => void;
+  onOpenForms?: (formKey?: string) => void;
   onChanged: () => void;
 }) {
   const { bi } = useLocale();
@@ -208,12 +228,16 @@ export function ExpenseDesk({
   const [allExpensesForDedup, setAllExpensesForDedup] = useState<AdminExpense[]>([]);
   const [advances, setAdvances] = useState<AdminAdvance[]>([]);
   const [allAdvances, setAllAdvances] = useState<AdminAdvance[]>([]);
+  const [hrEmployees, setHrEmployees] = useState<HrEmployee[]>([]);
   const [summary, setSummary] = useState<ExpenseSummary>(() => EMPTY_SUMMARY(defaultMonth));
   const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
 
   // Modals
   const [editExpense, setEditExpense] = useState<ExpenseDraftState | null>(null);
   const [editAdvance, setEditAdvance] = useState<AdvanceDraftState | null>(null);
+  const [settleTarget, setSettleTarget] = useState<AdminAdvance | null>(null);
+  const [settleYuan, setSettleYuan] = useState('');
+  const [settleNote, setSettleNote] = useState('');
   const [approveTarget, setApproveTarget] = useState<{ exp: AdminExpense; nextStatus: 'approved' | 'paid' | 'rejected' } | null>(null);
   const [approveApprover, setApproveApprover] = useState('');
   const [approvePaidDate, setApprovePaidDate] = useState(todayStr);
@@ -291,18 +315,20 @@ export function ExpenseDesk({
       status: advStatus || undefined,
       kind: advKind || undefined,
     };
-    const [eList, eAll, aList, aAll, sum] = await Promise.all([
+    const [eList, eAll, aList, aAll, sum, hrs] = await Promise.all([
       expApi.expList(expFilter),
       expApi.expList({}),
       expApi.advList(advFilter),
       expApi.advList({}),
       expApi.expSummary(month),
+      api.hrList().catch(() => [] as HrEmployee[]),
     ]);
     setExpenses(eList);
     setAllExpensesForDedup(eAll);
     setAdvances(aList);
     setAllAdvances(aAll);
     setSummary(sum);
+    setHrEmployees(hrs);
   }, [expQ, expStatus, expCategory, expDept, filterByMonth, month, advQ, advStatus, advKind]);
 
   useEffect(() => {
@@ -427,6 +453,21 @@ export function ExpenseDesk({
       return res;
     });
 
+  const handleCreateExpenseForm = async (exp: AdminExpense) => {
+    const res = await attempt(
+      () => expApi.expCreateForm(exp.id),
+      bi(`已生成签字报销单草稿：${exp.code}`, `Created printable form for ${exp.code}`),
+    );
+    if (res) {
+      await refreshAfterMutation();
+      onOpenForms?.(res.key);
+    }
+  };
+
+  const monthKpi = fmtCurrencyKpi(summary.monthTotalByCurrency ?? summary.byCurrency, summary.monthTotalCents);
+  const advanceKpi = fmtCurrencyKpi(summary.openAdvanceBalanceByCurrency, summary.openAdvanceBalanceCents);
+  const yearKpi = fmtCurrencyKpi(summary.yearPaidByCurrency, summary.yearPaidCents);
+
   return (
     <div className="v5-admin-section" data-testid="expense-desk">
       {/* KPI Bar */}
@@ -435,7 +476,8 @@ export function ExpenseDesk({
           <span className="muted small">
             {bi(`本月报销总额（${summary.month}）`, `Monthly Claims (${summary.month})`)}
           </span>
-          <b data-testid="exp-kpi-month">{fmtMoney(summary.monthTotalCents)}</b>
+          <b className="mono" data-testid="exp-kpi-month">{monthKpi.main}</b>
+          {monthKpi.hint && <span className="muted small mono" data-testid="exp-kpi-month-ccy">{monthKpi.hint}</span>}
         </div>
         <div className={`v5-stat-card ${summary.pendingApprovalCount > 0 ? 'has-warn' : ''}`}>
           <span className="muted small">
@@ -450,13 +492,15 @@ export function ExpenseDesk({
           <span className="muted small">
             {bi(`未冲账备用金余额（${summary.openAdvanceCount} 笔）`, `Open Advance Balance (${summary.openAdvanceCount})`)}
           </span>
-          <b data-testid="exp-kpi-advance">{fmtMoney(summary.openAdvanceBalanceCents)}</b>
+          <b className="mono" data-testid="exp-kpi-advance">{advanceKpi.main}</b>
+          {advanceKpi.hint && <span className="muted small mono" data-testid="exp-kpi-advance-ccy">{advanceKpi.hint}</span>}
         </div>
         <div className="v5-stat-card">
           <span className="muted small">
             {bi(`本年累计已付（${summary.month.slice(0, 4)}）`, `YTD Paid (${summary.month.slice(0, 4)})`)}
           </span>
-          <b data-testid="exp-kpi-year">{fmtMoney(summary.yearPaidCents)}</b>
+          <b className="mono" data-testid="exp-kpi-year">{yearKpi.main}</b>
+          {yearKpi.hint && <span className="muted small mono" data-testid="exp-kpi-year-ccy">{yearKpi.hint}</span>}
         </div>
       </div>
 
@@ -513,10 +557,10 @@ export function ExpenseDesk({
           <button
             type="button"
             className="btn"
-            onClick={() => onOpenForms('费用报销单')}
+            onClick={() => onOpenForms()}
             data-testid="exp-open-forms"
           >
-            <Icon name="word" size={14} /> {bi('生成签字报销单', 'Printable Claim Form')}
+            <Icon name="word" size={14} /> {bi('行政签字单据库', 'Signable Forms')}
           </button>
         )}
 
@@ -744,9 +788,10 @@ export function ExpenseDesk({
                           <button
                             type="button"
                             className="btn btn-sm"
-                            onClick={() => onOpenForms(exp.category === 'travel' ? '差旅费报销单' : '费用报销单')}
+                            onClick={() => void handleCreateExpenseForm(exp)}
+                            data-testid="exp-create-form"
                           >
-                            {bi('签字报销单', 'Sign Form')}
+                            {bi('生成签字报销单', 'Sign Form')}
                           </button>
                         )}
                         <button type="button" className="btn btn-sm" onClick={() => openEditExpense(exp)}>
@@ -935,25 +980,39 @@ export function ExpenseDesk({
                       </div>
                       <div className="row gap center">
                         {(adv.status === 'open' || adv.status === 'partial') && (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-primary"
-                            onClick={() => {
-                              setSubTab('expenses');
-                              openNewExpense({
-                                applicant: adv.applicant,
-                                empCode: adv.empCode,
-                                department: adv.department,
-                                category: adv.kind === 'travel' ? 'travel' : 'office',
-                                title: adv.purpose ? `${adv.purpose} 报销` : '',
-                                offsetAdvanceId: adv.id,
-                                offsetYuan: centsToYuanInput(adv.remainingCents),
-                                currency: adv.currency,
-                              });
-                            }}
-                          >
-                            {bi('发起冲账报销', 'Claim & Offset')}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              onClick={() => {
+                                setSubTab('expenses');
+                                openNewExpense({
+                                  applicant: adv.applicant,
+                                  empCode: adv.empCode,
+                                  department: adv.department,
+                                  category: adv.kind === 'travel' ? 'travel' : 'office',
+                                  title: adv.purpose ? `${adv.purpose} 报销` : '',
+                                  offsetAdvanceId: adv.id,
+                                  offsetYuan: centsToYuanInput(adv.remainingCents),
+                                  currency: adv.currency,
+                                });
+                              }}
+                            >
+                              {bi('发起冲账报销', 'Claim & Offset')}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => {
+                                setSettleTarget(adv);
+                                setSettleYuan(centsToYuanInput(adv.remainingCents));
+                                setSettleNote('');
+                              }}
+                              data-testid="adv-action-settle"
+                            >
+                              {bi('现金退回/结清', 'Cash Settle')}
+                            </button>
+                          </>
                         )}
                         {adv.status === 'draft' && (
                           <button
@@ -1051,6 +1110,7 @@ export function ExpenseDesk({
           initial={editExpense}
           advances={allAdvances}
           existingExpenses={allExpensesForDedup}
+          hrEmployees={hrEmployees}
           categoryLabel={categoryLabel}
           onClose={() => setEditExpense(null)}
           onSaved={async () => {
@@ -1064,6 +1124,7 @@ export function ExpenseDesk({
       {editAdvance && (
         <AdvanceEditorModal
           initial={editAdvance}
+          hrEmployees={hrEmployees}
           advanceKindLabel={advanceKindLabel}
           advanceStatusLabel={advanceStatusLabel}
           onClose={() => setEditAdvance(null)}
@@ -1072,6 +1133,84 @@ export function ExpenseDesk({
             await refreshAfterMutation();
           }}
         />
+      )}
+
+      {/* Direct Cash Settle Advance Modal */}
+      {settleTarget && (
+        <Modal
+          title={bi(`现金退回/结清 · ${settleTarget.code}`, `Cash Settle Advance · ${settleTarget.code}`)}
+          onClose={() => setSettleTarget(null)}
+          width={480}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setSettleTarget(null)}>
+                {bi('取消', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={async () => {
+                  const cents = parseYuanToCents(settleYuan);
+                  if (cents <= 0) {
+                    toast(bi('请填写大于 0 的退回/结清金额', 'Enter an amount greater than 0'), 'error');
+                    return;
+                  }
+                  const res = await attempt(
+                    () => expApi.advSettle(settleTarget.id, cents, settleNote.trim() || undefined),
+                    bi(`备用金 ${settleTarget.code} 已登记结清`, `Advance ${settleTarget.code} settled`),
+                  );
+                  if (res) {
+                    setSettleTarget(null);
+                    await refreshAfterMutation();
+                  }
+                }}
+                data-testid="adv-settle-confirm"
+              >
+                {bi('确认结清', 'Confirm Settle')}
+              </button>
+            </>
+          }
+        >
+          <div className="v5-admin-section">
+            <div className="small muted">
+              {bi('借款人', 'Applicant')}: <b>{settleTarget.applicant}</b>
+              {' · '}
+              {bi('借款总额', 'Total')}: <b className="mono">{fmtMoney(settleTarget.amountCents, settleTarget.currency)}</b>
+              {' · '}
+              {bi('当前未冲余额', 'Remaining')}: <b className="mono v5-loan-open">{fmtMoney(settleTarget.remainingCents, settleTarget.currency)}</b>
+            </div>
+            <label className="form-row">
+              <span>{bi(`本次现金退回/结清金额 (${settleTarget.currency}) *`, `Cash Repayment / Settlement (${settleTarget.currency}) *`)}</span>
+              <div className="row gap center">
+                <input
+                  className="input mono grow"
+                  value={settleYuan}
+                  onChange={(e) => setSettleYuan(e.target.value)}
+                  placeholder="0.00"
+                  autoFocus
+                  data-testid="adv-settle-yuan"
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setSettleYuan(centsToYuanInput(settleTarget.remainingCents))}
+                >
+                  {bi('全额结清', 'Full Balance')}
+                </button>
+              </div>
+            </label>
+            <label className="form-row">
+              <span>{bi('退回方式 / 备注', 'Method / Note')}</span>
+              <input
+                className="input"
+                value={settleNote}
+                onChange={(e) => setSettleNote(e.target.value)}
+                placeholder={bi('如：银行转账退回 / 现金归还财务', 'e.g., Bank transfer / Cash returned')}
+                data-testid="adv-settle-note"
+              />
+            </label>
+          </div>
+        </Modal>
       )}
 
       {/* Approve / Pay / Reject Confirmation Modal */}
@@ -1164,6 +1303,7 @@ function ExpenseEditorModal({
   initial,
   advances,
   existingExpenses,
+  hrEmployees,
   categoryLabel,
   onClose,
   onSaved,
@@ -1171,6 +1311,7 @@ function ExpenseEditorModal({
   initial: ExpenseDraftState;
   advances: AdminAdvance[];
   existingExpenses: AdminExpense[];
+  hrEmployees: HrEmployee[];
   categoryLabel: (c: ExpenseCategory) => string;
   onClose: () => void;
   onSaved: () => Promise<void>;
@@ -1429,11 +1570,28 @@ function ExpenseEditorModal({
             <span>{bi('申请人 *', 'Applicant *')}</span>
             <input
               className="input"
+              list="exp-hr-employees"
               value={form.applicant}
-              onChange={(e) => setForm({ ...form, applicant: e.target.value })}
-              placeholder={bi('姓名', 'Full Name')}
+              onChange={(e) => {
+                const val = e.target.value;
+                const match = hrEmployees.find((emp) => emp.name === val.trim());
+                setForm({
+                  ...form,
+                  applicant: val,
+                  empCode: match?.empCode || form.empCode,
+                  department: match?.department || form.department,
+                });
+              }}
+              placeholder={bi('姓名（支持花名册联想）', 'Full Name (HR autocomplete)')}
               data-testid="exp-applicant-input"
             />
+            <datalist id="exp-hr-employees">
+              {hrEmployees.map((emp) => (
+                <option key={emp.id} value={emp.name}>
+                  {[emp.empCode, emp.department].filter(Boolean).join(' · ')}
+                </option>
+              ))}
+            </datalist>
           </label>
           <label className="form-row">
             <span>{bi('工号', 'Emp Code')}</span>
@@ -1748,12 +1906,14 @@ function ExpenseEditorModal({
 
 function AdvanceEditorModal({
   initial,
+  hrEmployees,
   advanceKindLabel,
   advanceStatusLabel,
   onClose,
   onSaved,
 }: {
   initial: AdvanceDraftState;
+  hrEmployees: HrEmployee[];
   advanceKindLabel: (k: AdvanceKind) => string;
   advanceStatusLabel: (s: AdvanceStatus) => string;
   onClose: () => void;
@@ -1809,12 +1969,29 @@ function AdvanceEditorModal({
             <span>{bi('借款人 / 申请人 *', 'Applicant *')}</span>
             <input
               className="input"
+              list="adv-hr-employees"
               value={form.applicant}
-              onChange={(e) => setForm({ ...form, applicant: e.target.value })}
-              placeholder={bi('姓名', 'Full Name')}
+              onChange={(e) => {
+                const val = e.target.value;
+                const match = hrEmployees.find((emp) => emp.name === val.trim());
+                setForm({
+                  ...form,
+                  applicant: val,
+                  empCode: match?.empCode || form.empCode,
+                  department: match?.department || form.department,
+                });
+              }}
+              placeholder={bi('姓名（支持花名册联想）', 'Full Name (HR autocomplete)')}
               autoFocus
               data-testid="adv-applicant-input"
             />
+            <datalist id="adv-hr-employees">
+              {hrEmployees.map((emp) => (
+                <option key={emp.id} value={emp.name}>
+                  {[emp.empCode, emp.department].filter(Boolean).join(' · ')}
+                </option>
+              ))}
+            </datalist>
           </label>
           <label className="form-row">
             <span>{bi('工号', 'Emp Code')}</span>

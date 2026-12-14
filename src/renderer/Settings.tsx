@@ -402,20 +402,87 @@ function FieldsTab({ state, onChanged }: { state: AppState; onChanged: () => voi
   );
 }
 
+interface DbIntegrityResult {
+  ok: boolean;
+  details: string;
+  tables: number;
+  files: number;
+  bytes: number;
+}
+
+const BACKUP_KEEP_OPTIONS = [7, 14, 30] as const;
+
 function BackupTab({ state, onChanged }: { state: AppState; onChanged: () => void }) {
   const { locale, bi } = useLocale();
   const [list, setList] = useState<Awaited<ReturnType<typeof api.listAutoBackups>>>([]);
+  const [restoringPath, setRestoringPath] = useState<string | null>(null);
+  const [checkingDb, setCheckingDb] = useState(false);
+  const [integrity, setIntegrity] = useState<DbIntegrityResult | null>(null);
+  const keepCount = (state.config as AppState['config'] & { autoBackupKeep?: number }).autoBackupKeep ?? 7;
   const load = async () => setList(await api.listAutoBackups());
   useEffect(() => {
     void load();
   }, []);
+  const setKeepCount = async (next: number) => {
+    await attempt(
+      () => api.saveConfig({ autoBackupKeep: next } as Partial<AppState['config']>),
+      bi(`自动备份保留份数已设为 ${next} 份`, `Auto-backup retention set to ${next} copies`),
+    );
+    onChanged();
+  };
+  const restoreSnapshot = async (b: { path: string; name: string }) => {
+    if (
+      !(await confirmDialog(
+        bi('恢复此备份', 'Restore Snapshot'),
+        bi(
+          <>确定恢复自动备份 <b>{b.name}</b>？当前索引与设置会先自动备份，原文件不受影响。</>,
+          <>Restore snapshot <b>{b.name}</b>? Current metadata will be backed up automatically first. Original files stay untouched.</>,
+        ),
+        bi('确认恢复', 'Restore'),
+      ))
+    ) return;
+    setRestoringPath(b.path);
+    try {
+      const r = await attempt(() => callEntryApi<{ file: string; createdAt: number } | null>('restoreBackupFile', b.path));
+      if (r) {
+        toast(
+          bi(
+            `已恢复备份（${fmtDate(r.createdAt, true)}）。如盘符变动，请点「重新定位」。`,
+            `Restored (${fmtDate(r.createdAt, true)}). Use Relocate if drive letters changed.`,
+          ),
+          'ok',
+        );
+        await load();
+        onChanged();
+      }
+    } finally {
+      setRestoringPath(null);
+    }
+  };
+  const runIntegrityCheck = async () => {
+    setCheckingDb(true);
+    try {
+      const r = await attempt(() => callEntryApi<DbIntegrityResult>('dbIntegrityCheck'));
+      if (r) {
+        setIntegrity(r);
+        toast(
+          r.ok
+            ? bi(`数据库健康体检通过（${r.tables} 张表 · ${r.files} 个文件）`, `Database healthy (${r.tables} tables · ${r.files} files)`)
+            : bi(`数据库校验发现异常：${r.details}`, `Database integrity issues: ${r.details}`),
+          r.ok ? 'ok' : 'error',
+        );
+      }
+    } finally {
+      setCheckingDb(false);
+    }
+  };
   const copyDiag = async () => {
     const summary = [
       `Bureau v${state.version} (${state.platform})`,
       `Theme: ${state.config.theme ?? 'standard'} | Locale: ${locale} | Startup: ${state.config.startupView ?? 'home'}`,
       `Roots: ${state.roots.length} | Files: ${state.counts.all} | Inbox: ${state.counts.inbox}`,
       `KB Entries: ${state.kb.total} | Projects: ${state.projects.length} | Admin Items: ${state.admin.itemCount} | Seals: ${state.admin.sealCount}`,
-      `AI Enabled: ${state.ai.ready ? 'yes' : 'no'} | Auto Backups: ${list.length}`,
+      `AI Enabled: ${state.ai.ready ? 'yes' : 'no'} | Auto Backups: ${list.length} (keep ${keepCount})`,
       `Data Dir: ${state.dataDir}`,
     ].join('\n');
     await attempt(() => api.copyText(summary), bi('已复制诊断信息（不含密码或敏感凭据）', 'Copied diagnostics summary (no secrets included)'));
@@ -445,6 +512,7 @@ function BackupTab({ state, onChanged }: { state: AppState; onChanged: () => voi
               const r = await attempt(() => api.importBackup());
               if (r) {
                 toast(bi(`已恢复备份（${fmtDate(r.createdAt, true)}）。如盘符变动，请点「重新定位」。`, `Restored (${fmtDate(r.createdAt, true)}). Use Relocate if drive letters changed.`), 'ok');
+                await load();
                 onChanged();
               }
             }}>{bi('从备份恢复…', 'Restore…')}</button>
@@ -453,19 +521,80 @@ function BackupTab({ state, onChanged }: { state: AppState; onChanged: () => voi
         <div className="set-row">
           <div className="set-row-info">
             <div className="set-row-title">{bi('每日自动备份', 'Daily Auto-Backup')}</div>
-            <div className="set-row-desc">{bi('自动保留最近 7 份快照。', 'Keeps last 7 snapshots automatically.')}</div>
+            <div className="set-row-desc">{bi(`自动保留最近 ${keepCount} 份快照。`, `Keeps last ${keepCount} snapshots automatically.`)}</div>
           </div>
           <div className="set-row-ctrl">
+            <select
+              className="input input-sm"
+              value={BACKUP_KEEP_OPTIONS.includes(keepCount as 7 | 14 | 30) ? keepCount : 7}
+              onChange={(e) => void setKeepCount(Number(e.target.value))}
+              aria-label={bi('自动备份保留份数', 'Auto-backup retention')}
+              data-testid="backup-keep-select"
+            >
+              {BACKUP_KEEP_OPTIONS.map((n) => (
+                <option key={n} value={n}>{bi(`保留 ${n} 份`, `Keep ${n}`)}</option>
+              ))}
+            </select>
             <button className="btn btn-sm" onClick={() => attempt(async () => { await api.backupNow(); await load(); }, bi('已备份', 'Backup created'))}>{bi('立即备份', 'Backup Now')}</button>
             <button className="btn btn-sm" onClick={() => api.openDataDir('backups')}>{bi('备份目录', 'Open Folder')}</button>
+          </div>
+        </div>
+        <div className="set-row">
+          <div className="set-row-info">
+            <div className="set-row-title">{bi('数据库健康体检', 'Database Health Check')}</div>
+            <div className="set-row-desc" data-testid="db-integrity-result">
+              {integrity ? (
+                integrity.ok ? (
+                  <span className="ok">
+                    {bi(
+                      `校验通过 · ${integrity.tables} 张表 · ${integrity.files} 个文件 · ${fmtSize(integrity.bytes)}`,
+                      `Healthy · ${integrity.tables} tables · ${integrity.files} files · ${fmtSize(integrity.bytes)}`,
+                    )}
+                  </span>
+                ) : (
+                  <span className="warn-text">
+                    {bi(`发现异常：${integrity.details}`, `Issues found: ${integrity.details}`)}
+                  </span>
+                )
+              ) : (
+                bi('运行 SQLite 完整性校验（PRAGMA integrity_check），只读不修改数据。', 'Runs read-only SQLite PRAGMA integrity_check without modifying data.')
+              )}
+            </div>
+          </div>
+          <div className="set-row-ctrl">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={checkingDb}
+              onClick={() => void runIntegrityCheck()}
+              data-testid="db-integrity-btn"
+            >
+              {checkingDb ? bi('体检中…', 'Checking…') : bi('数据库健康体检', 'Run Health Check')}
+            </button>
           </div>
         </div>
       </div>
 
       <table className="plan-table">
         <tbody>
-          {list.map((b) => <tr key={b.path}><td>{b.name}</td><td>{fmtSize(b.size)}</td></tr>)}
-          {!list.length && <tr><td className="muted pad">{bi('暂无自动备份（运行 1 分钟后自动生成）', 'No automatic backups yet (created after 1 min uptime)')}</td></tr>}
+          {list.map((b) => (
+            <tr key={b.path} data-testid="backup-row">
+              <td>{b.name}</td>
+              <td className="nowrap">{fmtSize(b.size)}</td>
+              <td className="nowrap">
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  disabled={restoringPath !== null}
+                  onClick={() => void restoreSnapshot(b)}
+                  data-testid="backup-restore-btn"
+                >
+                  {restoringPath === b.path ? bi('恢复中…', 'Restoring…') : bi('恢复', 'Restore')}
+                </button>
+              </td>
+            </tr>
+          ))}
+          {!list.length && <tr><td colSpan={3} className="muted pad">{bi('暂无自动备份（运行 1 分钟后自动生成）', 'No automatic backups yet (created after 1 min uptime)')}</td></tr>}
         </tbody>
       </table>
 
@@ -896,7 +1025,7 @@ function GeneralTab({
         <label className="set-row">
           <span className="set-row-info">
             <span className="set-row-title">{bi('投屏保护模式', 'Screen-Share Privacy Mode')} <span className="v5-kbd">Ctrl+Shift+P</span></span>
-            <span className="set-row-desc">{bi('锁定密码库并隐藏「个人」知识条目。', 'Lock Vault and hide personal knowledge entries.')}</span>
+            <span className="set-row-desc">{bi('锁定密码保险箱，并隐藏个人知识、员工花名册、考勤薪资、报销备用金。', 'Locks Password Vault and hides Personal KB, Employee Roster, Attendance & Payroll, and Expenses & Advances.')}</span>
           </span>
           <span className="set-row-ctrl">
             <input

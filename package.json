@@ -15,6 +15,7 @@
     "e2e:lattice": "npm run build && node e2e/lattice-desktop.mjs",
     "eval:lattice": "node scripts/lattice-eval.mjs",
     "e2e": "node scripts/build.mjs && node scripts/e2e.mjs",
+    "e2e:all": "node scripts/build.mjs && node e2e/smoke.mjs && node e2e/v05-batch1.mjs && node e2e/admin.mjs && node e2e/seal.mjs",
     "dist:win": "node scripts/build.mjs && electron-builder --win dir --x64 && node scripts/package-zip.mjs"
   },
   "devDependencies": {

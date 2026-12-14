@@ -8,7 +8,46 @@ const RANGE_OPTIONS: { id: WorkLogRange; zh: string; en: string }[] = [
   { id: 'today', zh: '今天', en: 'Today' },
   { id: 'week', zh: '本周', en: 'This Week' },
   { id: 'month', zh: '本月', en: 'This Month' },
+  { id: 'custom', zh: '自定义', en: 'Custom' },
 ];
+
+const DAY_MS = 86400000;
+
+function fmtYmd(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function parseYmdLocal(s: string): Date {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y || 2026, (m || 1) - 1, d || 1);
+}
+
+function defaultWeekPair(now = new Date()): [string, string] {
+  const diffToMon = (now.getDay() + 6) % 7;
+  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMon);
+  const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+  return [fmtYmd(mon), fmtYmd(sun)];
+}
+
+function computeSteppedDates(range: WorkLogRange, offset: number): { fromDate: string; toDate: string } | null {
+  if (range === 'custom' || offset === 0) return null;
+  const now = new Date();
+  if (range === 'today') {
+    const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    const s = fmtYmd(target);
+    return { fromDate: s, toDate: s };
+  }
+  if (range === 'month') {
+    const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    const last = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
+    return { fromDate: fmtYmd(first), toDate: fmtYmd(last) };
+  }
+  const diffToMon = (now.getDay() + 6) % 7;
+  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMon + offset * 7);
+  const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+  return { fromDate: fmtYmd(mon), toDate: fmtYmd(sun) };
+}
 
 const ACTION_TEXT: Record<WorkLogAction, [string, string]> = {
   created: ['新建', 'Created'],
@@ -29,6 +68,10 @@ export function WorkLogView({
 }) {
   const { bi } = useLocale();
   const [range, setRange] = useState<WorkLogRange>('week');
+  const [stepOffset, setStepOffset] = useState(0);
+  const [initFrom, initTo] = useMemo(() => defaultWeekPair(), []);
+  const [customFrom, setCustomFrom] = useState(initFrom);
+  const [customTo, setCustomTo] = useState(initTo);
   const [project, setProject] = useState<string>('');
   const [mode, setMode] = useState<'day' | 'project'>('day');
   const [filterText, setFilterText] = useState('');
@@ -37,17 +80,58 @@ export function WorkLogView({
   const [showPreview, setShowPreview] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const queryOpts = useMemo(() => {
+    if (range === 'custom') {
+      return {
+        range,
+        fromDate: customFrom || undefined,
+        toDate: customTo || undefined,
+        project: project || undefined,
+      };
+    }
+    const stepped = computeSteppedDates(range, stepOffset);
+    return {
+      range,
+      ...(stepped ?? {}),
+      project: project || undefined,
+    };
+  }, [range, stepOffset, customFrom, customTo, project]);
+
+  const stepPeriod = (delta: -1 | 1) => {
+    if (range === 'custom') {
+      const a = parseYmdLocal(customFrom || initFrom);
+      const b = parseYmdLocal(customTo || customFrom || initTo);
+      const start = a <= b ? a : b;
+      const end = a <= b ? b : a;
+      const spanDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY_MS) + 1);
+      const nextFrom = new Date(start.getFullYear(), start.getMonth(), start.getDate() + delta * spanDays);
+      const nextTo = new Date(end.getFullYear(), end.getMonth(), end.getDate() + delta * spanDays);
+      setCustomFrom(fmtYmd(nextFrom));
+      setCustomTo(fmtYmd(nextTo));
+      return;
+    }
+    setStepOffset((n) => n + delta);
+  };
+
+  const selectRange = (next: WorkLogRange) => {
+    if (next === 'custom' && range !== 'custom' && data) {
+      setCustomFrom(data.fromDate);
+      setCustomTo(data.toDate);
+    }
+    setRange(next);
+    setStepOffset(0);
+  };
+
   const load = useCallback(async () => {
     setBusy(true);
     try {
-      const opts = { range, project: project || undefined };
-      const [res, md] = await Promise.all([api.worklog(opts), api.worklogReport(opts)]);
+      const [res, md] = await Promise.all([api.worklog(queryOpts), api.worklogReport(queryOpts)]);
       setData(res);
       setReport(md);
     } finally {
       setBusy(false);
     }
-  }, [range, project, dataVersion]);
+  }, [queryOpts, dataVersion]);
 
   useEffect(() => {
     void load();
@@ -95,7 +179,7 @@ export function WorkLogView({
   }, [data, keyword]);
 
   const copyReport = async () => {
-    const md = report || (await api.worklogReport({ range, project: project || undefined }));
+    const md = report || (await api.worklogReport(queryOpts));
     const ok = await attempt(async () => {
       await api.copyText(md);
       return true;
@@ -109,7 +193,7 @@ export function WorkLogView({
   };
 
   const exportReport = async () => {
-    const res = await attempt(() => api.exportWorklogReport({ range, project: project || undefined }));
+    const res = await attempt(() => api.exportWorklogReport(queryOpts));
     if (res?.file) {
       toast(bi(`已导出周报：${res.file}`, `Exported report: ${res.file}`), 'ok');
     }
@@ -120,7 +204,9 @@ export function WorkLogView({
       ? bi('导出「本周做了什么」.md', 'Export Weekly Report .md')
       : range === 'today'
         ? bi('导出「今日工作日志」.md', 'Export Today Log .md')
-        : bi('导出「本月工作日志」.md', 'Export Monthly Log .md');
+        : range === 'custom'
+          ? bi('导出「自定义工作日志」.md', 'Export Custom Log .md')
+          : bi('导出「本月工作日志」.md', 'Export Monthly Log .md');
 
   return (
     <div className="page v5-worklog" data-testid="worklog-page">
@@ -162,13 +248,66 @@ export function WorkLogView({
             <button
               key={opt.id}
               className={range === opt.id ? 'on' : ''}
-              onClick={() => setRange(opt.id)}
+              onClick={() => selectRange(opt.id)}
               data-testid={`worklog-range-${opt.id}`}
             >
               {bi(opt.zh, opt.en)}
             </button>
           ))}
         </div>
+
+        <div className="row gap center">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => stepPeriod(-1)}
+            title={bi('上一周期', 'Previous period')}
+            data-testid="worklog-prev"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => stepPeriod(1)}
+            title={bi('下一周期', 'Next period')}
+            data-testid="worklog-next"
+          >
+            ›
+          </button>
+          {range !== 'custom' && stepOffset !== 0 && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => setStepOffset(0)}
+              data-testid="worklog-reset-period"
+            >
+              {bi('回到本期', 'Current')}
+            </button>
+          )}
+        </div>
+
+        {range === 'custom' && (
+          <div className="row gap center" data-testid="worklog-custom-dates">
+            <input
+              type="date"
+              className="input input-sm"
+              aria-label={bi('开始日期', 'From Date')}
+              value={customFrom}
+              onChange={(e) => setCustomFrom(e.target.value)}
+              data-testid="worklog-from"
+            />
+            <span className="muted small">~</span>
+            <input
+              type="date"
+              className="input input-sm"
+              aria-label={bi('结束日期', 'To Date')}
+              value={customTo}
+              onChange={(e) => setCustomTo(e.target.value)}
+              data-testid="worklog-to"
+            />
+          </div>
+        )}
 
         <div className="seg seg-text" role="group" aria-label={bi('聚合方式', 'Group By')}>
           <button

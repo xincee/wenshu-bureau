@@ -34,7 +34,17 @@ export async function checkComparisons({ page, call, drop, runDir, check, shot, 
   const openBoard = async () => {
     await page.reload();
     await page.getByTestId('nav-project').filter({ hasText: project.name }).click();
-    await page.getByTestId('clue-ai-run').waitFor();
+    await page.getByTestId('board-canvas').waitFor({ timeout: 15000 });
+    await page.waitForFunction(
+      () => !!document.querySelector('[data-testid="clue-ai-run"], [data-testid="empty-tools"]'),
+      null,
+      { timeout: 15000 },
+    );
+    const expand = page.getByTestId('empty-tools');
+    if (await expand.isVisible().catch(() => false)) {
+      await expand.click();
+    }
+    await page.getByTestId('clue-ai-run').waitFor({ timeout: 15000 });
   };
   await openBoard();
   await drop([id(a), id(b), id(long)]);

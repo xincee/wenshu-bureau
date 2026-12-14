@@ -1,13 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {it,expect} from 'vitest';
 import ExcelJS from 'exceljs';
 import {newMonth,carryFixedPay,calendar,attendanceRows,blankPunch,validateMonth} from '../src/core/attendance';
-import {blankPayroll,payroll} from '../src/core/payroll';
+import {blankPayroll,exportPayrollCsv,formatEmployeePayslip,payroll,type PayrollExportRow} from '../src/core/payroll';
 import {applyAttendance,previewAttendance,suggestColumns} from '../src/core/attendance-import';
-import {readTables} from '../src/core/office-sheets';
-import {attendanceMonth} from '../src/core/attendance-store';
+import {listOfficeSheets,officeSheets,readTables} from '../src/core/office-sheets';
+import {applyCarryFixedPay,attendanceMonth,loadAttendanceMonth} from '../src/core/attendance-store';
 import {Store} from '../src/core/store';
-import {WASM} from './helpers';
-import {createProject,deleteProject} from '../src/core/projects';
+import {tmpDir,WASM} from './helpers';
+import {addFilesToProject,createProject,deleteProject} from '../src/core/projects';
 import {projectShare} from '../src/core/project-share';
 
 it('按基准周连续轮换，包括反向、跨年、闰月与节假日例外',()=>{
@@ -196,4 +198,165 @@ it('可选沿用上月固定薪资与五险一金基数，清空当月奖金、�
     company:['800','350','40','20','30','500'],
   });
   expect(carryFixedPay(undefined)).toBeUndefined();
+});
+
+it('attendance-store 支持 carryFixedPay 选项与 applyCarryFixedPay 往返保存，且默认仍不自动带入工资',async()=>{
+  const db=await Store.open(null,WASM);
+  const mar=attendanceMonth(db,null,'2026-03');
+  const marPay:Payroll={
+    ...blankPayroll(),
+    salary:'10000',
+    basis:'自定义计薪天数',
+    custom:'21.75',
+    bonus:'500',
+    tax:'180',
+    other:'20',
+    personal:['450','130','35','0','0','600'],
+    company:['900','360','45','25','35','600'],
+    lines:[{kind:'提成',label:'三月订单',base:'20000',rate:'3'}],
+  };
+  mar.data.people.push({code:'HR-01',pay:marPay,days:{'2026-03-02':{...blankPunch(),start:'09:00',end:'18:00'}}});
+  attendanceMonth(db,null,'2026-03',mar);
+
+  // 默认 carryFixedPay=false 保持隐私行为不变
+  const aprDefault=attendanceMonth(db,null,'2026-04');
+  expect(aprDefault.data.people).toEqual([{code:'HR-01',days:{}}]);
+
+  // loadAttendanceMonth / attendanceMonth 传入 { carryFixedPay: true } 沿用固定薪资与五险一金基数
+  const aprCarried=loadAttendanceMonth(db,null,'2026-04',{carryFixedPay:true});
+  expect(aprCarried.data.people[0].pay).toEqual({
+    salary:'10000',
+    basis:'自定义计薪天数',
+    custom:'21.75',
+    bonus:'',
+    tax:'',
+    other:'',
+    personal:['450','130','35','0','0','600'],
+    company:['900','360','45','25','35','600'],
+  });
+
+  // 已保存当月含新计件明细时，applyCarryFixedPay 仅覆盖固定薪资与社保基数并保留当月浮动明细
+  const aprSaved=attendanceMonth(db,null,'2026-04',{
+    revision:0,
+    data:{
+      ...aprDefault.data,
+      people:[{code:'HR-01',days:{},pay:{...blankPayroll(),salary:'0',bonus:'300',lines:[{kind:'计件',label:'四月装配',base:'50',rate:'4'}]}}],
+    },
+  });
+  expect(aprSaved.revision).toBe(1);
+  const applied=applyCarryFixedPay(db,null,'2026-04');
+  expect(applied.previousMonth).toBe('2026-03');
+  expect(applied.hasPrevious).toBe(true);
+  expect(applied.carried).toBe(1);
+  expect(applied.data.people[0].pay?.salary).toBe('10000');
+  expect(applied.data.people[0].pay?.bonus).toBe('300');
+  expect(applied.data.people[0].pay?.lines).toEqual([{kind:'计件',label:'四月装配',base:'50',rate:'4'}]);
+  expect(applied.data.people[0].pay?.personal).toEqual(['450','130','35','0','0','600']);
+
+  // 保存往返可读回
+  const savedAfterCarry=attendanceMonth(db,null,'2026-04',{revision:aprSaved.revision,data:applied.data});
+  expect(attendanceMonth(db,null,'2026-04').data.people[0].pay?.salary).toBe('10000');
+  expect(savedAfterCarry.revision).toBe(2);
+  db.close();
+});
+
+it('exportPayrollCsv 导出 UTF-8 BOM 月度薪资汇总，formatEmployeePayslip 生成中英文单人工资条',()=>{
+  const month=newMonth('2026-03');
+  const pay1:Payroll={
+    ...blankPayroll(),
+    salary:'6200',
+    bonus:'300',
+    tax:'80',
+    other:'20',
+    personal:['200','80','20','0','0','300'],
+    company:['500','220','30','15','25','300'],
+    lines:[
+      {kind:'计件',label:'包装',base:'100',rate:'1.5'},
+      {kind:'提成',label:'大客户单',base:'10000',rate:'2.5'},
+    ],
+  };
+  const p1={code:'EMP-001',pay:pay1,days:{'2026-03-02':{...blankPunch(),mark:'无薪缺勤' as const}}};
+  const p2={code:'EMP-002',days:{}};
+  month.people.push(p1,p2);
+  const today='2026-03-10';
+  const rows:PayrollExportRow[]=[
+    {code:'EMP-001',name:'林青',department:'外贸部',pay:pay1,result:payroll(pay1,attendanceRows(month,p1,today),today)},
+    {code:'EMP-002',name:'周明',department:'行政部',pay:undefined,result:payroll(blankPayroll(),attendanceRows(month,p2,today),today)},
+  ];
+
+  const csv=exportPayrollCsv('2026-03',rows);
+  expect(csv.startsWith('\uFEFF')).toBe(true);
+  expect(csv).toContain('月份,员工代号,姓名,部门,核算状态,固定月工资');
+  expect(csv).toContain('2026-03,EMP-001,林青,外贸部,已核算,6200.00,当月自然天数,31,200.00,1,200.00,150.00,0.00,250.00,300.00,6700.00,600.00,80.00,20.00,6000.00,1090.00,7790.00,5');
+  expect(csv).toContain('2026-03,EMP-002,周明,行政部,请填写固定月工资');
+  expect(csv).toContain('2026-03,合计,已核算 1/2 人');
+
+  const zhSlip=formatEmployeePayslip('2026-03',rows[0]);
+  expect(zhSlip).toContain('# 工资条 · 2026-03 · EMP-001（林青）');
+  expect(zhSlip).toContain('部门：外贸部');
+  expect(zhSlip).toContain('应发合计：¥6700.00');
+  expect(zhSlip).toContain('养老保险 ¥200.00');
+  expect(zhSlip).toContain('预计实发：¥6000.00');
+  expect(zhSlip).toContain('单位用工成本：¥7790.00');
+
+  const enSlip=formatEmployeePayslip('2026-03',rows[0],{locale:'en'});
+  expect(enSlip).toContain('# Payslip · 2026-03 · EMP-001 (林青)');
+  expect(enSlip).toContain('Estimated Net Pay: ¥6000.00');
+
+  const errSlip=formatEmployeePayslip('2026-03',rows[1]);
+  expect(errSlip).toContain('工资未完成核算');
+});
+
+it('listOfficeSheets(store, null) 返回最近 80 个已索引表格并支持工作台直接读取 officeSheets',async()=>{
+  const dir=tmpDir('bureau-sheets-');
+  const db=await Store.open(path.join(dir,'suku.db'),WASM);
+  const onlineRoot=db.addRoot(dir,'readonly','off');
+  const offlineDir=tmpDir('bureau-sheets-off-');
+  const offlineRoot=db.addRoot(offlineDir,'readonly','off');
+  db.run('UPDATE roots SET online = 0 WHERE id = ?',[offlineRoot.id]);
+
+  const csvPath=path.join(dir,'march-att.csv');
+  fs.writeFileSync(csvPath,'工号,日期,签到,签退\nEMP-001,2026-03-02,09:00,18:00\n','utf8');
+  const pdfPath=path.join(dir,'contract.pdf');
+  fs.writeFileSync(pdfPath,'pdf-bytes');
+
+  // 插入 85 个已索引 CSV 文件测试按 mtime 倒序最多返回 80 条
+  for(let i=1;i<=85;i++){
+    const p=i===85?csvPath:path.join(dir,`sheet-${i}.csv`);
+    db.run(
+      "INSERT INTO files (root_id, path, rel_path, name, ext, kind, size, mtime, status, added_at) VALUES (?,?,?,?,?,?,?,?, 'filed', ?)",
+      [onlineRoot.id,p,path.basename(p),path.basename(p),'csv','doc',48,1000+i,1000+i],
+    );
+  }
+  const latestCsvId=db.lastId();
+  // 插入 PDF（应被过滤）与离线盘 xlsx（应被过滤）
+  db.run(
+    "INSERT INTO files (root_id, path, rel_path, name, ext, kind, size, mtime, status, added_at) VALUES (?,?,?,?,?,?,?,?, 'filed', ?)",
+    [onlineRoot.id,pdfPath,'contract.pdf','contract.pdf','pdf','doc',9,99999,99999],
+  );
+  db.run(
+    "INSERT INTO files (root_id, path, rel_path, name, ext, kind, size, mtime, status, added_at) VALUES (?,?,?,?,?,?,?,?, 'filed', ?)",
+    [offlineRoot.id,path.join(offlineDir,'offline.xlsx'),'offline.xlsx','offline.xlsx','xlsx','doc',9,99999,99999],
+  );
+
+  const wbSheets=listOfficeSheets(db,null);
+  expect(wbSheets).toHaveLength(80);
+  expect(wbSheets[0].fileId).toBe(latestCsvId);
+  expect(wbSheets[0].fileName).toBe('march-att.csv');
+  expect(wbSheets.every(f=>['xlsx','xlsm','csv','tsv'].includes(f.ext))).toBe(true);
+  expect(wbSheets.some(f=>f.fileName==='offline.xlsx'||f.fileName==='contract.pdf')).toBe(false);
+
+  // 工作台 scope (project=null) 可直接读取已索引表格
+  const tables=await officeSheets(db,null,latestCsvId);
+  expect(tables).toHaveLength(1);
+  expect(tables[0].rows[1].values[0]).toBe('EMP-001');
+
+  // 项目看板模式仍只返回且只允许读取看板内的表格
+  const proj=createProject(db,'看板表格测试');
+  expect(listOfficeSheets(db,proj.id)).toEqual([]);
+  await expect(officeSheets(db,proj.id,latestCsvId)).rejects.toThrow(/当前看板/);
+  addFilesToProject(db,proj.id,[latestCsvId]);
+  expect(listOfficeSheets(db,proj.id).map(f=>f.fileId)).toEqual([latestCsvId]);
+  expect((await officeSheets(db,proj.id,latestCsvId))[0].rows).toHaveLength(2);
+  db.close();
 });

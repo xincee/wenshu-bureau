@@ -91,6 +91,8 @@ export interface KbFilter {
   q?: string;
   type?: string;
   owner?: KbOwner;
+  /** Exclude entries with owner === 'personal' (e.g. screen-share privacy mode). */
+  excludePersonal?: boolean;
   /** stale = 可能过期, missing = 出处缺失, attention = either. */
   state?: 'stale' | 'missing' | 'attention';
   tags?: string[];
@@ -115,6 +117,27 @@ type Row = Record<string, SqlValue>;
 
 export function isKbOwner(v: unknown): v is KbOwner {
   return v === 'company' || v === 'personal' || v === 'unset';
+}
+
+/**
+ * Parse a comma-separated tag input string while preserving hierarchical `>` tags (e.g. `中东 > 沙特`).
+ * Splits on ASCII/Chinese commas and enumeration commas only (never whitespace), normalizing spaces around `>`.
+ */
+export function parseTagInput(raw: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of String(raw ?? '').split(/[,，、]+/)) {
+    const norm = part
+      .split(/\s*[>＞]\s*/)
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .join(' > ');
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------------------------------------ types
@@ -262,6 +285,9 @@ export function listEntries(store: Store, filter: KbFilter = {}): KbEntry[] {
   if (filter.owner) {
     where.push('owner = ?');
     params.push(filter.owner);
+  }
+  if (filter.excludePersonal) {
+    where.push("owner <> 'personal'");
   }
   if (filter.ids) {
     if (!filter.ids.length) return [];

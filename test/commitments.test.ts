@@ -391,4 +391,40 @@ describe('commitments core module', () => {
 
     s.close();
   });
+
+  it('computes multi-currency due30ByCurrency, overdueByCurrency, and monthlyBurnByCurrency', async () => {
+    const { s } = await makeStoreWithFiles();
+    saveCommitment(s, {
+      category: 'lease',
+      title: '国内办公室租金',
+      cycle: 'monthly',
+      amountCents: 1000000,
+      currency: 'CNY',
+      nextDueDate: '2026-06-10', // due in 9d
+    });
+    saveCommitment(s, {
+      category: 'subscription',
+      title: 'AWS Cloud',
+      cycle: 'monthly',
+      amountCents: 20000,
+      currency: 'USD',
+      nextDueDate: '2026-06-20', // due in 19d
+    });
+    saveCommitment(s, {
+      category: 'subscription',
+      title: 'EU ERP License',
+      cycle: 'yearly',
+      amountCents: 120000,
+      currency: 'EUR',
+      nextDueDate: '2026-05-20', // overdue by 12d
+    });
+
+    const sum = commitmentsSummary(s, '2026-06-01');
+    expect(sum.monthlyBurnByCurrency).toEqual({ CNY: 1000000, USD: 20000, EUR: 10000 });
+    expect(sum.due30Count).toBe(2);
+    expect(sum.due30ByCurrency).toEqual({ CNY: 1000000, USD: 20000 });
+    expect(sum.overdueCount).toBe(1);
+    expect(sum.overdueByCurrency).toEqual({ EUR: 120000 });
+    s.close();
+  });
 });

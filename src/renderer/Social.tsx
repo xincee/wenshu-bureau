@@ -6,7 +6,7 @@ import {
 } from './api';
 import { Thumb } from './Grid';
 import { useLocale } from './i18n';
-import { attempt, confirmDialog, Icon, Modal } from './ui';
+import { attempt, confirmDialog, Icon, Modal, toast } from './ui';
 
 const COLUMNS: PublishStatus[] = ['待剪', '待发', '已发'];
 const COL_LABEL: Record<PublishStatus, [string, string]> = { 待剪: ['待剪', 'To Edit'], 待发: ['待发', 'Queued'], 已发: ['已发', 'Published'] };
@@ -14,6 +14,34 @@ const WEEK_ZH = ['一', '二', '三', '四', '五', '六', '日'];
 const WEEK_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const RISKY_SOCIAL = new Set(['limited', 'banned', 'handover']);
 const RISKY_PHONE = new Set(['suspended', 'canceled']);
+
+function isHttpUrl(url?: string | null): boolean {
+  return /^https?:\/\//i.test((url ?? '').trim());
+}
+
+function openExternalUrl(url: string) {
+  const trimmed = url.trim();
+  if (!isHttpUrl(trimmed)) return;
+  const openUrl = (api as { openUrl?: (u: string) => Promise<void> }).openUrl;
+  if (typeof openUrl === 'function') {
+    void attempt(() => openUrl(trimmed));
+  } else {
+    window.open(trimmed, '_blank', 'noopener,noreferrer');
+  }
+}
+
+async function copyCaptionText(caption: string, okMsg: string) {
+  const ok = await attempt(async () => {
+    await api.copyText(caption);
+    return true;
+  });
+  if (ok) {
+    toast(okMsg, 'ok');
+  } else if (navigator.clipboard) {
+    await navigator.clipboard.writeText(caption);
+    toast(okMsg, 'ok');
+  }
+}
 
 function accountRiskText(accStatus?: string | null, phoneStatus?: string | null): string | null {
   const parts: string[] = [];
@@ -158,6 +186,26 @@ export function SocialView({ state, dataVersion, onSelect, onChanged }: { state:
                         <div className="small muted">{p.date ? `${col === '已发' ? bi('发布于', 'Published') : bi('计划', 'Scheduled')} ${p.date}` : bi('未排期', 'Unscheduled')}{p.link ? bi(' · 有链接', ' · Has URL') : ''}</div>
                         <div className="pub-actions" onClick={(e) => e.stopPropagation()}>
                           {COLUMNS.filter((c) => c !== col).map((c) => <button key={c} className="btn btn-xs" onClick={() => move(p.id, c)}>→ {bi(COL_LABEL[c][0], COL_LABEL[c][1])}</button>)}
+                          {p.caption && (
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={() => void copyCaptionText(p.caption, bi('已复制文案', 'Caption copied'))}
+                              data-testid="pub-copy-caption"
+                            >
+                              {bi('复制文案', 'Copy Caption')}
+                            </button>
+                          )}
+                          {isHttpUrl(p.link) && (
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={() => openExternalUrl(p.link)}
+                              data-testid="pub-open-link"
+                            >
+                              {bi('打开链接', 'Open URL')}
+                            </button>
+                          )}
                           {p.fileId && <button className="btn btn-xs" onClick={() => onSelect(p.fileId!)}>{bi('文件', 'File')}</button>}
                         </div>
                       </div>
@@ -388,7 +436,19 @@ export function PublishModal({ state, initial, onClose, onSaved }: { state: AppS
         </label>
         <label className="form-row grow"><span>{r.status === '已发' ? '发布日期' : '计划日期'}</span><input className="input" type="date" value={r.date ?? ''} onChange={(e) => setR({ ...r, date: e.target.value })} data-testid="publish-date" /></label>
       </div>
-      <label className="form-row"><span>文案 / Caption（可选）</span>
+      <label className="form-row">
+        <span className="row between center">
+          <span>文案 / Caption（可选）</span>
+          {r.caption && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => void copyCaptionText(r.caption ?? '', bi('已复制文案', 'Caption copied'))}
+            >
+              {bi('复制文案', 'Copy')}
+            </button>
+          )}
+        </span>
         <textarea className="input" rows={2} value={r.caption ?? ''} onChange={(e) => setR({ ...r, caption: e.target.value })} placeholder="各平台通用文案草稿、Hashtag、挂车/锚点说明…" data-testid="publish-caption" />
       </label>
       {!r.id && allAccs.length > 1 && (
@@ -409,7 +469,17 @@ export function PublishModal({ state, initial, onClose, onSaved }: { state: AppS
           </div>
         </div>
       )}
-      <label className="form-row"><span>链接</span><input className="input" value={r.link ?? ''} onChange={(e) => setR({ ...r, link: e.target.value })} placeholder="https://www.tiktok.com/@…" /></label>
+      <label className="form-row">
+        <span className="row between center">
+          <span>链接</span>
+          {isHttpUrl(r.link) && (
+            <button type="button" className="link" onClick={() => openExternalUrl(r.link ?? '')}>
+              {bi('打开链接', 'Open URL')}
+            </button>
+          )}
+        </span>
+        <input className="input" value={r.link ?? ''} onChange={(e) => setR({ ...r, link: e.target.value })} placeholder="https://www.tiktok.com/@…" />
+      </label>
       <label className="form-row"><span>备注</span><input className="input" value={r.note ?? ''} onChange={(e) => setR({ ...r, note: e.target.value })} placeholder="投放预算、配合达人…" /></label>
     </Modal>
   );

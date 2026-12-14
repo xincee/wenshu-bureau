@@ -326,9 +326,18 @@ describe('HR roster & lifecycle hub', () => {
     expect(csv).toContain('工号,姓名,部门,岗位,状态');
     expect(csv).toContain('EMP-301,林青,外贸部,经理,在职');
 
-    // Theme safety: HrRoster.tsx must contain zero hardcoded color literals
-    const tsx = fs.readFileSync(path.resolve('src/renderer/HrRoster.tsx'), 'utf8');
-    expect(tsx.match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/g) ?? []).toEqual([]);
+    // Theme safety: HrRoster.tsx, Attendance.tsx, PayrollPanel.tsx must contain zero hardcoded color literals
+    for (const rel of ['src/renderer/HrRoster.tsx', 'src/renderer/Attendance.tsx', 'src/renderer/PayrollPanel.tsx']) {
+      const tsx = fs.readFileSync(path.resolve(rel), 'utf8');
+      expect(tsx.match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/g) ?? [], rel).toEqual([]);
+    }
+
+    // Checklist delete & offboarding jump wiring present in HrRoster.tsx
+    const hrTsx = fs.readFileSync(path.resolve('src/renderer/HrRoster.tsx'), 'utf8');
+    expect(hrTsx).toContain('api.hrDeleteChecklist');
+    expect(hrTsx).toContain("onOpenTab('items')");
+    expect(hrTsx).toContain("onOpenTab('phones')");
+    expect(hrTsx).toContain("onOpenTab('expenses')");
 
     s.close();
   });

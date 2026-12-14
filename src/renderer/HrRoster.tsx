@@ -49,10 +49,12 @@ export function HrRosterView({
   dataVersion,
   onSelectFile,
   onChanged,
+  onOpenTab,
 }: {
   dataVersion: number;
   onSelectFile: (id: number) => void;
   onChanged: () => void;
+  onOpenTab?: (tab: string) => void;
 }) {
   const { bi } = useLocale();
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
@@ -609,6 +611,28 @@ export function HrRosterView({
                               {bi('截止', 'Due')} {item.dueDate}
                             </span>
                           )}
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            title={bi('删除该清单事项', 'Delete checklist item')}
+                            data-testid="hr-checklist-delete"
+                            onClick={async () => {
+                              const ok = await confirmDialog(
+                                bi('删除清单事项', 'Delete Checklist Item'),
+                                bi(`确认删除「${item.title}」？`, `Delete "${item.title}"?`),
+                                bi('删除', 'Delete'),
+                                true,
+                              );
+                              if (!ok) return;
+                              await attempt(
+                                () => api.hrDeleteChecklist(item.id),
+                                bi('已删除清单事项', 'Checklist item deleted'),
+                              );
+                              await refreshAll();
+                            }}
+                          >
+                            <Icon name="x" size={12} /> {bi('删除', 'Delete')}
+                          </button>
                         </div>
                       </div>
                     );
@@ -694,7 +718,19 @@ export function HrRosterView({
 
               <div className="v5-handover-grid">
                 <div className="v5-result-panel">
-                  <b>{bi(`一、未归还借用物料（${pack.handover.openLoans.length} 笔）`, `1. Unreturned Loans (${pack.handover.openLoans.length})`)}</b>
+                  <div className="row between center gap wrap">
+                    <b>{bi(`一、未归还借用物料（${pack.handover.openLoans.length} 笔）`, `1. Unreturned Loans (${pack.handover.openLoans.length})`)}</b>
+                    {onOpenTab && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        data-testid="hr-jump-items"
+                        onClick={() => onOpenTab('items')}
+                      >
+                        {bi('去物料台账处理', 'Open Items')}
+                      </button>
+                    )}
+                  </div>
                   {!pack.handover.openLoans.length ? (
                     <p className="muted small">{bi('无未归还物料。', 'None.')}</p>
                   ) : (
@@ -710,7 +746,19 @@ export function HrRosterView({
                 </div>
 
                 <div className="v5-result-panel">
-                  <b>{bi(`二、未核销备用金 / 借款（${pack.openAdvances.length} 笔）`, `2. Open Advances (${pack.openAdvances.length})`)}</b>
+                  <div className="row between center gap wrap">
+                    <b>{bi(`二、未核销备用金 / 借款（${pack.openAdvances.length} 笔）`, `2. Open Advances (${pack.openAdvances.length})`)}</b>
+                    {onOpenTab && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        data-testid="hr-jump-expenses"
+                        onClick={() => onOpenTab('expenses')}
+                      >
+                        {bi('去费用与借款处理', 'Open Expenses')}
+                      </button>
+                    )}
+                  </div>
                   {!pack.openAdvances.length ? (
                     <p className="muted small">{bi('无未核销借款或备用金。', 'None.')}</p>
                   ) : (
@@ -727,7 +775,19 @@ export function HrRosterView({
                 </div>
 
                 <div className="v5-result-panel">
-                  <b>{bi(`三、工作手机卡与社媒账号（${pack.handover.phones.length} 卡 / ${pack.handover.operatedAccounts.length} 运营号）`, `3. Work SIMs & Social (${pack.handover.phones.length} SIMs)`)}</b>
+                  <div className="row between center gap wrap">
+                    <b>{bi(`三、工作手机卡与社媒账号（${pack.handover.phones.length} 卡 / ${pack.handover.operatedAccounts.length} 运营号）`, `3. Work SIMs & Social (${pack.handover.phones.length} SIMs)`)}</b>
+                    {onOpenTab && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        data-testid="hr-jump-phones"
+                        onClick={() => onOpenTab('phones')}
+                      >
+                        {bi('去手机卡与社媒处理', 'Open SIMs & Social')}
+                      </button>
+                    )}
+                  </div>
                   {!pack.handover.phones.length && !pack.handover.operatedAccounts.length ? (
                     <p className="muted small">{bi('名下无工作手机卡或社媒账号。', 'None.')}</p>
                   ) : (
@@ -754,7 +814,19 @@ export function HrRosterView({
                 </div>
 
                 <div className="v5-result-panel">
-                  <b>{bi(`四、默认保管资产 / 印章（${pack.handover.custodianItems.length} 项）`, `4. Custodian Assets (${pack.handover.custodianItems.length})`)}</b>
+                  <div className="row between center gap wrap">
+                    <b>{bi(`四、默认保管资产 / 印章（${pack.handover.custodianItems.length} 项）`, `4. Custodian Assets (${pack.handover.custodianItems.length})`)}</b>
+                    {onOpenTab && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        data-testid="hr-jump-custodian-items"
+                        onClick={() => onOpenTab('items')}
+                      >
+                        {bi('去资产台账处理', 'Open Items')}
+                      </button>
+                    )}
+                  </div>
                   {!pack.handover.custodianItems.length ? (
                     <p className="muted small">{bi('无默认保管资产或印章。', 'None.')}</p>
                   ) : (

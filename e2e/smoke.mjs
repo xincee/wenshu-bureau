@@ -75,9 +75,17 @@ const shooter = themeShooter({ check, app });
 const shot = async (name) => {
   await page.waitForTimeout(350);
   if (process.env.SUKU_E2E_NO_SHOTS) return;
-  await page.screenshot({ path: path.join(shots, `${name}.png`) });
+  const out = path.join(shots, `${name}.png`);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => undefined);
+  await page.waitForTimeout(150);
+  try {
+    await page.screenshot({ path: out, animations: 'disabled', timeout: 60000 });
+  } catch {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: out, animations: 'disabled', timeout: 60000 });
+  }
   console.log('shot', name);
-  await shooter.shoot(page, name, path.join(shots, `${name}.png`));
+  await shooter.shoot(page, name, out);
 };
 const waitText = (t, timeout = 30000) => page.getByText(t, { exact: false }).first().waitFor({ timeout });
 
@@ -155,7 +163,7 @@ try {
   await page.locator('.card').first().click();
   await page.locator('.card').nth(1).click({ modifiers: ['Control'] });
   await page.getByTestId('batch-tag').click();
-  await page.locator('.modal input').fill('沙特 重点客户');
+  await page.locator('.modal input').fill('沙特, 重点客户');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(500);
   const tagged = await page.evaluate(() => window.suku.call('query', { tags: ['沙特'] }));
@@ -203,7 +211,7 @@ try {
   await page.getByTestId('settings').click();
   await waitText('关联的文件夹');
   await shot('11-设置-文件夹');
-  await page.locator('.settings-nav button', { hasText: '自定义字段' }).click();
+  await page.getByTestId('settings-tab-fields').click();
   await page.getByRole('button', { name: '新建字段' }).click();
   await page.locator('.modal input').first().fill('货柜号');
   await page.locator('.modal textarea').fill('([A-Z]{4}\\d{7})');
@@ -211,13 +219,13 @@ try {
   await page.waitForTimeout(400);
   await shot('12-设置-自定义字段');
   check('新建自定义字段', (await page.evaluate(() => window.suku.call('getState'))).fields.some((f) => f.name === '货柜号'));
-  await page.locator('.settings-nav button', { hasText: '命名规则与目录模板' }).click();
+  await page.getByTestId('settings-tab-naming').click();
   await page.waitForTimeout(600);
   await shot('13-设置-命名规则');
-  await page.locator('.settings-nav button', { hasText: '分类规则' }).click();
+  await page.getByTestId('settings-tab-categories').click();
   await page.waitForTimeout(300);
   await shot('14-设置-分类规则');
-  await page.locator('.settings-nav button', { hasText: '数据与备份' }).click();
+  await page.getByTestId('settings-tab-backup').click();
   // A slow run (theme screenshots, pixel comparison) can reach this point after the app's own first automatic backup (60 s after start).
   const backupsBefore = (await page.evaluate(() => window.suku.call('listAutoBackups'))).length;
   await page.getByRole('button', { name: '立即备份' }).click();

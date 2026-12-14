@@ -91,7 +91,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
           decision: [
             { dimension: 'tradeoffs', basis: 'stated', text: '资料明确列出这个报价口径。', quotes: [quote] },
             { dimension: 'risks', basis: 'inferred', text: '条款差异可能影响比较结果。', quotes: [quote] },
-            { dimension: 'options', basis: 'missing', text: '补充维持现状的成本和其他方案。' },
+            ...(index === 2 || index === 3 ? [] : [{ dimension: 'options', basis: 'missing', text: '补充维持现状的成本和其他方案。' }]),
           ],
           measurements: label ? [{ metric: label, value, unit, quote }] : [],
         };
@@ -157,7 +157,20 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
     check('文枢：窗口标志为纯墨绿色', mark.color === 'rgb(48, 75, 65)' && mark.image === 'none');
     const wall = page.getByTestId('board-canvas');
     const ready = page.getByTestId('clue-ai-run');
-    await page.waitForFunction(() => document.querySelector('[data-testid="clue-ai-run"]:enabled'));
+    const waitClueAiReady = async () => {
+      await wall.waitFor({ timeout: 15000 });
+      await page.waitForFunction(
+        () => !!document.querySelector('[data-testid="clue-ai-run"]:enabled, [data-testid="empty-tools"]'),
+        null,
+        { timeout: 15000 },
+      );
+      const expand = page.getByTestId('empty-tools');
+      if (await expand.isVisible().catch(() => false)) {
+        await expand.click();
+      }
+      await page.waitForFunction(() => document.querySelector('[data-testid="clue-ai-run"]:enabled'), null, { timeout: 15000 });
+    };
+    await waitClueAiReady();
     const started = Date.now();
     const drop = (ids) => wall.evaluate((el, ids) => {
       const dataTransfer = new DataTransfer();
@@ -167,14 +180,19 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
     }, ids);
     await drop(files.map((f) => f.id));
     await wall.getByTestId('clue-note-group').first().waitFor({ timeout: 90000 });
-    await until(async () => (await call('getBoard', boardProject.id)).items.filter((i) => i.meta?.clueExtract).length === 10);
+    await until(async () => {
+      const b = await call('getBoard', boardProject.id);
+      const job = await call('clueJob', boardProject.id);
+      return b.items.filter((i) => i.meta?.clueExtract).length === 10 && job.status === 'done' && !job.batch;
+    }, 60000);
     const board = await call('getBoard', boardProject.id);
     assert.deepEqual(errors, []);
     check('AI 线索墙：拖入 10 份资料，完成识别分类及增量关联', analyses === 10 && links > 0 && maxCandidates <= 8, `${Date.now() - started}ms`);
     check('AI 线索墙：证物都有原文，普通线可确认，冲突线待确认',
       board.items.filter((i) => i.type === 'file').every((i) => i.meta?.clueExtract?.clues.length) &&
       board.edges.some((e) => e.meta?.status === 'confirmed') &&
-      board.edges.some((e) => e.meta?.relationType === '矛盾冲突' && e.meta.status === 'suggested' && e.meta.quotes.length === 2));
+      board.edges.some((e) => e.meta?.relationType === '矛盾冲突' && e.meta.status === 'suggested' && e.meta.quotes.length === 2),
+      JSON.stringify(board.edges.map((e) => ({ rel: e.meta?.relationType, status: e.meta?.status, quotes: e.meta?.quotes?.length }))));
     const firstOffer = board.items.find((i) => i.fileName === '01-报价单.txt');
     const secondOffer = board.items.find((i) => i.fileName === '05-补充报价.txt');
     const offers = new Set([firstOffer.id, secondOffer.id]);
@@ -285,7 +303,7 @@ export async function runClueAi({ electron, require, appDir, runDir, shotsDir, c
     await call('aiSaveConfig', { enabled: true, model: 'clue-legacy-fixture', baseUrl: `http://127.0.0.1:${server.address().port}/v1` });
     await page.reload();
     await page.getByTestId('nav-project').filter({ hasText: single.name }).click();
-    await page.waitForFunction(() => document.querySelector('[data-testid="clue-ai-run"]:enabled'));
+    await waitClueAiReady();
     await drop([files.find((f) => f.name.startsWith('01')).id]);
     await modal.getByText('原文要点', { exact: true }).waitFor({ timeout: 15000 });
     check('AI 线索墙：拖一份文件自动展示原文要点与有出处的分析',

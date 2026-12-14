@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import type { SqlValue } from 'sql.js';
 import { addDays, isYmd, ymd } from './calendar';
+import { formCatalog, newForm, type Company, type FormDraft } from './company-form';
 import type { ReminderSource } from './reminders';
 import type { Store } from './store';
 
@@ -284,6 +286,11 @@ export interface ExpenseSummary {
   approvedUnpaidCount: number;
   openAdvanceCount: number;
   openAdvanceBalanceCents: number;
+  byCurrency: Record<string, number>;
+  monthTotalByCurrency: Record<string, number>;
+  monthPaidByCurrency: Record<string, number>;
+  yearPaidByCurrency: Record<string, number>;
+  openAdvanceBalanceByCurrency: Record<string, number>;
   byCategory: ExpenseCategoryBreakdown[];
   byDepartment: ExpenseDepartmentBreakdown[];
 }
@@ -618,6 +625,42 @@ export function saveAdvance(store: Store, input: AdvanceInput): AdminAdvance {
   return mapAdvance(store.get<Row>('SELECT * FROM admin_advances WHERE id = ?', [id])!);
 }
 
+export function settleAdvanceDirect(store: Store, id: number, amountCents: number, note?: string): AdminAdvance {
+  ensureExpensesSchema(store);
+  const existing = store.get<Row>('SELECT * FROM admin_advances WHERE id = ?', [id]);
+  if (!existing) throw new Error('备用金记录不存在');
+  const currentStatus = normalizeAdvanceStatus(existing.status);
+  if (currentStatus === 'draft') throw new Error('草稿状态的备用金尚未发放，无法直接结清');
+
+  const totalCents = Math.max(0, Math.round(Number(existing.amount_cents ?? 0)));
+  const currentSettled = Math.max(0, Math.round(Number(existing.settled_cents ?? 0)));
+  const remaining = Math.max(0, totalCents - currentSettled);
+  if (remaining <= 0) throw new Error('该备用金已全部结清');
+
+  const payCents = normalizeCents(amountCents, '退回/结清金额', false);
+  const currency = normalizeCurrency(existing.currency);
+  const sym = currency === 'CNY' || currency === 'RMB' ? '¥' : `${currency} `;
+  if (payCents > remaining) {
+    throw new Error(`结清金额（${sym}${formatYuan(payCents)}）超过未冲余额（${sym}${formatYuan(remaining)}）`);
+  }
+
+  const nextSettled = currentSettled + payCents;
+  const nextStatus = computeAdvanceStatus(totalCents, nextSettled);
+  const existingNote = String(existing.note ?? '').trim();
+  const cleanNote = clean(note, 200);
+  const entryNote = cleanNote ? `[现金结清 ${ymd()}] ${cleanNote}` : '';
+  const mergedNote = entryNote
+    ? (existingNote ? `${existingNote} | ${entryNote}` : entryNote).slice(0, 500)
+    : existingNote;
+  const now = Date.now();
+
+  store.run(
+    'UPDATE admin_advances SET settled_cents = ?, status = ?, note = ?, updated_at = ? WHERE id = ?',
+    [nextSettled, nextStatus, mergedNote, now, id],
+  );
+  return mapAdvance(store.get<Row>('SELECT * FROM admin_advances WHERE id = ?', [id])!);
+}
+
 export function deleteAdvance(store: Store, id: number): void {
   ensureExpensesSchema(store);
   const paidRef = store.get<{ code: string }>(
@@ -942,6 +985,54 @@ export function deleteExpense(store: Store, id: number): void {
   store.touch();
 }
 
+export function buildExpenseFormDraft(store: Store, id: number, company: Company = { name: '', logo: '' }): FormDraft {
+  ensureExpensesSchema(store);
+  const exp = getExpense(store, id);
+  if (!exp) throw new Error('报销单不存在');
+
+  const targetTitle = exp.category === 'travel' ? '差旅费报销单' : '费用报销单';
+  const spec = formCatalog.find((s) => s.title === targetTitle) ?? formCatalog[formCatalog.length - 1];
+  const form = newForm(spec, company, randomUUID());
+
+  const dates = exp.items.map((it) => it.itemDate).filter((d) => isYmd(d)).sort();
+  const period = dates.length >= 2 && dates[0] !== dates[dates.length - 1]
+    ? `${dates[0]} ~ ${dates[dates.length - 1]}`
+    : (dates[0] ?? exp.claimDate ?? '');
+  const receiptCount = exp.items.filter((it) => it.invoiceNo || it.invoiceId || it.fileId).length || exp.items.length;
+  const reason = [exp.code, exp.title, exp.note].filter(Boolean).join(' · ');
+
+  const fieldValues: Record<string, string> = {
+    '申请人': exp.applicant,
+    '部门': exp.department,
+    '申请日期': exp.claimDate || ymd(),
+    '出差地点': '',
+    '出差期间': period,
+    '出差事由': reason,
+    '报销事由': reason,
+    '票据张数': String(receiptCount),
+    '所属项目': EXPENSE_CATEGORY_LABEL[exp.category] ?? '',
+  };
+  form.values = spec.fields.map((label) => fieldValues[label] ?? '');
+
+  if (exp.items.length) {
+    form.rows = exp.items.map((it) => {
+      const desc = [it.description, it.invoiceNo ? `发票:${it.invoiceNo}` : '', it.note].filter(Boolean).join(' / ');
+      return [
+        it.feeType || EXPENSE_CATEGORY_LABEL[exp.category] || '费用',
+        it.itemDate || exp.claimDate || '',
+        desc,
+        formatYuan(it.amountCents),
+      ];
+    });
+  }
+  return form;
+}
+
+export function setExpenseFormKey(store: Store, id: number, formKey: string): void {
+  ensureExpensesSchema(store);
+  store.run('UPDATE admin_expenses SET form_key = ?, updated_at = ? WHERE id = ?', [clean(formKey, 120), Date.now(), id]);
+}
+
 // ------------------------------------------------------------------ Summary, Reminders & CSV
 
 export function expenseSummary(store: Store, month?: string): ExpenseSummary {
@@ -957,6 +1048,15 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
   let pendingApprovalCount = 0;
   let approvedUnpaidCount = 0;
 
+  const monthTotalByCurrency: Record<string, number> = {};
+  const monthPaidByCurrency: Record<string, number> = {};
+  const yearPaidByCurrency: Record<string, number> = {};
+  const openAdvanceBalanceByCurrency: Record<string, number> = {};
+  const addCur = (bag: Record<string, number>, cur: string, val: number) => {
+    if (val <= 0) return;
+    bag[cur] = (bag[cur] ?? 0) + val;
+  };
+
   const catMap = new Map<ExpenseCategory, { count: number; totalCents: number }>();
   const deptMap = new Map<string, { count: number; totalCents: number }>();
 
@@ -964,6 +1064,7 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
     const status = normalizeExpenseStatus(r.status);
     const total = Math.max(0, Math.round(Number(r.total_cents ?? 0)));
     const netPay = Math.round(Number(r.net_pay_cents ?? 0));
+    const currency = normalizeCurrency(r.currency);
     const claimDate = String(r.claim_date ?? '');
     const paidDate = String(r.paid_date ?? '');
     const effectivePaidDate = paidDate || claimDate;
@@ -972,13 +1073,20 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
     if (status === 'approved') approvedUnpaidCount++;
 
     if (status === 'paid') {
-      if (effectivePaidDate.startsWith(targetYear)) yearPaidCents += total;
-      if (effectivePaidDate.startsWith(targetMonth)) monthPaidCents += total;
+      if (effectivePaidDate.startsWith(targetYear)) {
+        yearPaidCents += total;
+        addCur(yearPaidByCurrency, currency, total);
+      }
+      if (effectivePaidDate.startsWith(targetMonth)) {
+        monthPaidCents += total;
+        addCur(monthPaidByCurrency, currency, total);
+      }
     }
 
     if (status !== 'rejected' && claimDate.startsWith(targetMonth)) {
       monthTotalCents += total;
       monthNetPayCents += netPay;
+      addCur(monthTotalByCurrency, currency, total);
 
       const cat = normalizeExpenseCategory(r.category);
       const cEntry = catMap.get(cat) ?? { count: 0, totalCents: 0 };
@@ -996,10 +1104,12 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
 
   let openAdvanceCount = 0;
   let openAdvanceBalanceCents = 0;
-  for (const a of store.all<Row>("SELECT amount_cents, settled_cents FROM admin_advances WHERE status IN ('open', 'partial')")) {
+  for (const a of store.all<Row>("SELECT amount_cents, settled_cents, currency FROM admin_advances WHERE status IN ('open', 'partial')")) {
     const remain = Math.max(0, Math.round(Number(a.amount_cents ?? 0)) - Math.round(Number(a.settled_cents ?? 0)));
+    const currency = normalizeCurrency(a.currency);
     openAdvanceCount++;
     openAdvanceBalanceCents += remain;
+    addCur(openAdvanceBalanceByCurrency, currency, remain);
   }
 
   const byCategory: ExpenseCategoryBreakdown[] = [...catMap.entries()]
@@ -1020,6 +1130,11 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
     approvedUnpaidCount,
     openAdvanceCount,
     openAdvanceBalanceCents,
+    byCurrency: { ...monthTotalByCurrency },
+    monthTotalByCurrency,
+    monthPaidByCurrency,
+    yearPaidByCurrency,
+    openAdvanceBalanceByCurrency,
     byCategory,
     byDepartment,
   };

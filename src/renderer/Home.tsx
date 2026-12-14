@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { DailySummary } from '../core/daily';
 import type { AdminTab } from './Admin';
-import { api, daysText, fmtDate, fmtSize, type AppState, type Dashboard, type UnfinishedKind } from './api';
+import { api, daysText, fmtDate, fmtSize, routeForReminder, type AppState, type Dashboard, type UnfinishedKind } from './api';
 import { displayUnfinished, useLocale } from './i18n';
 import { Thumb } from './Grid';
 import { attempt, Icon } from './ui';
@@ -23,8 +23,8 @@ export type HomeGo =
   | { kind: 'worklog' }
   | { kind: 'onboarding' }
   | { kind: 'projects' }
-  | { kind: 'project'; id: number }
-  | { kind: 'admin'; tab?: AdminTab }
+  | { kind: 'project'; id: number; item?: string }
+  | { kind: 'admin'; tab?: AdminTab; recordId?: string }
   | { kind: 'settings'; tab?: 'folders' | 'general' | 'backup' }
   | { kind: 'knowledge'; tab?: 'entries' | 'ask' | 'drafts'; state?: 'stale' };
 
@@ -66,8 +66,14 @@ function dailyBackupEn(d: DailySummary): string {
   return 'Backed up today';
 }
 
-export function HomeView({ state, dataVersion, go, onSelect, onOrganizeQueue, onTriage, onNewProject }: {
-  state: AppState; dataVersion: number; go: (n: HomeGo) => void; onSelect: (id: number) => void; onOrganizeQueue: () => void; onTriage: () => void; onNewProject?: () => void;
+const PUBLISH_STATUS_EN: Record<string, string> = {
+  待剪: 'Editing',
+  待发: 'Queued',
+  已发: 'Published',
+};
+
+export function HomeView({ state, dataVersion, privacyMode = false, go, onSelect, onOrganizeQueue, onTriage, onNewProject }: {
+  state: AppState; dataVersion: number; privacyMode?: boolean; go: (n: HomeGo) => void; onSelect: (id: number) => void; onOrganizeQueue: () => void; onTriage: () => void; onNewProject?: () => void;
 }) {
   const { locale, isEn, bi } = useLocale();
   const [d, setD] = useState<Dashboard | null>(null);
@@ -90,6 +96,33 @@ export function HomeView({ state, dataVersion, go, onSelect, onOrganizeQueue, on
   const adminLowStock = d.admin?.lowStockCount ?? 0;
   const adminExpiringSoon = d.admin?.expiringSoonCount ?? 0;
   const adminAlertCount = adminOpenLoans + adminLowStock + adminExpiringSoon;
+  const ops = d.ops;
+  const dashAdminTab: AdminTab =
+    (ops?.agendaOverdue ?? 0) > 0 || (ops?.agendaTotal ?? 0) > 0
+      ? 'agenda'
+      : !privacyMode && (ops?.hrAlerts ?? 0) > 0
+        ? 'hr'
+        : (ops?.commitOverdue ?? 0) > 0
+          ? 'commitments'
+          : !privacyMode && ((ops?.expPending ?? 0) + (ops?.advOpen ?? 0)) > 0
+            ? 'expenses'
+            : (ops?.procInFlight ?? 0) > 0
+              ? 'procurement'
+              : adminLowStock > 0 || adminOpenLoans > 0
+                ? 'items'
+                : 'phones';
+  const ocrErrors = d.content.errors ?? d.content.roots.reduce((a, b) => a + b.errors, 0);
+  const openReminder = (r: Dashboard['reminders'][number]) => {
+    if (r.fileId) {
+      onSelect(r.fileId);
+      return;
+    }
+    const route = routeForReminder(r.key, r);
+    if (!route) return;
+    if (route.kind === 'admin') go({ kind: 'admin', tab: route.tab, recordId: route.recordId });
+    else if (route.kind === 'social') go({ kind: 'social' });
+    else if (route.kind === 'project') go({ kind: 'project', id: route.projectId, item: route.itemId });
+  };
   return (
     <div className="page home" data-testid="home">
       <div className="home-head">
@@ -199,7 +232,7 @@ export function HomeView({ state, dataVersion, go, onSelect, onOrganizeQueue, on
           <div className="dash-num">{d.publish.待剪 + d.publish.待发}</div>
           <div className="dash-meta">{bi(`待剪 ${d.publish.待剪} · 待发 ${d.publish.待发}`, `Edit ${d.publish.待剪} · Queue ${d.publish.待发}`)}</div>
         </div>
-        <div className="dash-card stat" onClick={() => go({ kind: 'admin', tab: 'phones' })} data-testid="dash-admin">
+        <div className="dash-card stat" onClick={() => go({ kind: 'admin', tab: dashAdminTab })} data-testid="dash-admin">
           <div className="dash-label">
             <Icon name="box" size={15} /> {bi('行政与公章', 'Admin & Seals')}
             <span className="dash-pill">{bi(`用印 ${d.admin?.sealUsageCount ?? 0}`, `${d.admin?.sealUsageCount ?? 0} seals`)}</span>
@@ -221,17 +254,73 @@ export function HomeView({ state, dataVersion, go, onSelect, onOrganizeQueue, on
           <div className="dash-title"><Icon name="bell" size={15} /> {bi('即将到期', 'Expiring Soon')}{d.reminderTotal > d.reminders.length ? ` (${d.reminderTotal})` : ''} <button className="link" onClick={() => go({ kind: 'reminders' })}>{bi('全部提醒', 'View All')}</button></div>
           {d.reminders.length === 0 ? <div className="muted small pad-s">{bi('60 天内无到期项', 'Nothing due within 60 days')}</div> : (
             <div className="rem-mini" data-testid="dash-upcoming">
-              {d.reminders.map((r) => (
-                <div key={r.key} className={`rem-row st-${r.status}`} onClick={() => r.fileId && onSelect(r.fileId)} data-testid="dash-upcoming-row">
-                  <span className="rem-days">{daysText(r.daysLeft)}</span>
-                  <span className="rem-title">{r.title}</span>
-                  {r.status === 'snoozed' && r.snoozeUntil && <span className="rem-snoozed">{bi(`已推迟到 ${r.snoozeUntil.slice(5)}`, `Snoozed to ${r.snoozeUntil.slice(5)}`)}</span>}
-                  <span className="muted small">{r.dueDate}</span>
-                </div>
-              ))}
+              {d.reminders.map((r) => {
+                const route = r.fileId ? null : routeForReminder(r.key, r);
+                const clickable = Boolean(r.fileId || route);
+                return (
+                  <div
+                    key={r.key}
+                    className={`rem-row st-${r.status}`}
+                    style={clickable ? { cursor: 'pointer' } : undefined}
+                    onClick={() => openReminder(r)}
+                    data-testid="dash-upcoming-row"
+                  >
+                    <span className="rem-days">{daysText(r.daysLeft)}</span>
+                    <span className="rem-title">{r.title}</span>
+                    {route && <span className="pill small">{bi(route.labelZh, route.labelEn)}</span>}
+                    {r.status === 'snoozed' && r.snoozeUntil && <span className="rem-snoozed">{bi(`已推迟到 ${r.snoozeUntil.slice(5)}`, `Snoozed to ${r.snoozeUntil.slice(5)}`)}</span>}
+                    <span className="muted small">{r.dueDate}</span>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
+
+        {ops && (
+          <div className="dash-card wide" data-testid="dash-ops">
+            <div className="dash-title">
+              <Icon name="clipboard" size={15} /> {bi('业务与行政待办概览', 'Operations & Admin Queue')}
+              <button className="link" onClick={() => go({ kind: 'admin', tab: 'agenda' })}>{bi('进入工作台', 'Open Workspace')}</button>
+            </div>
+            <div className="row gap wrap" style={{ marginTop: 4 }}>
+              <button type="button" className={`btn btn-sm ${ops.agendaTotal > 0 ? 'warn-text' : ''}`} onClick={() => go({ kind: 'admin', tab: 'agenda' })} data-testid="dash-ops-agenda">
+                {bi(
+                  `办公待办 ${ops.agendaTotal}${ops.agendaOverdue ? `（逾期回款 ${ops.agendaOverdue}）` : ''}`,
+                  `Work Queue ${ops.agendaTotal}${ops.agendaOverdue ? ` (${ops.agendaOverdue} overdue)` : ''}`,
+                )}
+              </button>
+              {!privacyMode && (
+                <button type="button" className={`btn btn-sm ${ops.hrAlerts > 0 ? 'warn-text' : ''}`} onClick={() => go({ kind: 'admin', tab: 'hr' })} data-testid="dash-ops-hr">
+                  {bi(
+                    `人事预警 ${ops.hrAlerts}${ops.hrUnsigned ? `（未签合同 ${ops.hrUnsigned}）` : ''}`,
+                    `HR Alerts ${ops.hrAlerts}${ops.hrUnsigned ? ` (${ops.hrUnsigned} unsigned)` : ''}`,
+                  )}
+                </button>
+              )}
+              <button type="button" className={`btn btn-sm ${ops.commitOverdue > 0 ? 'warn-text' : ''}`} onClick={() => go({ kind: 'admin', tab: 'commitments' })} data-testid="dash-ops-commit">
+                {bi(
+                  `周期台账：逾期 ${ops.commitOverdue} · 30日内 ${ops.commitDue30}`,
+                  `Commitments: ${ops.commitOverdue} overdue · ${ops.commitDue30} due 30d`,
+                )}
+              </button>
+              {!privacyMode && (
+                <button type="button" className={`btn btn-sm ${ops.expPending > 0 ? 'warn-text' : ''}`} onClick={() => go({ kind: 'admin', tab: 'expenses' })} data-testid="dash-ops-exp">
+                  {bi(
+                    `报销待审 ${ops.expPending} · 未冲备用金 ${ops.advOpen}`,
+                    `Claims ${ops.expPending} pending · ${ops.advOpen} open advances`,
+                  )}
+                </button>
+              )}
+              <button type="button" className={`btn btn-sm ${ops.procOrdered > 0 ? 'warn-text' : ''}`} onClick={() => go({ kind: 'admin', tab: 'procurement' })} data-testid="dash-ops-proc">
+                {bi(
+                  `请购进行中 ${ops.procInFlight}${ops.procOrdered ? `（待到货 ${ops.procOrdered}）` : ''}`,
+                  `Procurement ${ops.procInFlight} active${ops.procOrdered ? ` (${ops.procOrdered} ordered)` : ''}`,
+                )}
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="dash-card wide">
           <div className="dash-title"><Icon name="board" size={15} /> {bi('项目', 'Projects')} {onNewProject && <button className="link" onClick={onNewProject}>{bi('+ 新建项目', '+ New Project')}</button>}</div>
@@ -291,6 +380,17 @@ export function HomeView({ state, dataVersion, go, onSelect, onOrganizeQueue, on
               <div>{bi(<>已识别 <b>{d.content.indexed}</b> 个</>, <>Indexed <b>{d.content.indexed}</b> file(s)</>)}{d.content.total > d.content.done ? bi(` · 排队 ${d.content.total - d.content.done}`, ` · ${d.content.total - d.content.done} queued`) : ''}</div>
               <div className="bar"><div style={{ width: `${d.content.total ? Math.round((d.content.done / d.content.total) * 100) : 100}%` }} /></div>
               {d.content.current && <div className="muted small">{bi(`处理中：${d.content.current}`, `Scanning: ${d.content.current}`)}</div>}
+              {ocrErrors > 0 && (
+                <div className="row center gap small" style={{ marginTop: 6 }}>
+                  <span className="warn-text" title={d.content.lastError ?? ''}>{bi(`失败 ${ocrErrors} 个`, `${ocrErrors} failed`)}</span>
+                  <button
+                    className="link"
+                    onClick={() => void attempt(() => api.retryFailedContent(), bi('已重新排队失败项', 'Re-queued failed files')).then(() => api.dashboard().then(setD))}
+                  >
+                    {bi('重试失败项', 'Retry Failed')}
+                  </button>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -324,7 +424,7 @@ export function HomeView({ state, dataVersion, go, onSelect, onOrganizeQueue, on
             <div className="dash-title"><Icon name="share" size={15} /> {bi('本周发布计划', 'Weekly Schedule')} <button className="link" onClick={() => go({ kind: 'social' })}>{bi('看板', 'Board')}</button></div>
             {d.publish.thisWeek.map((p) => (
               <div key={p.id} className="rem-row" onClick={() => p.fileId && onSelect(p.fileId)}>
-                <span className="rem-days">{p.date}</span><span className="pill">{p.platform}</span><span className="rem-title">{p.fileName}</span><span className="muted small">{p.status}</span>
+                <span className="rem-days">{p.date}</span><span className="pill">{p.platform}</span><span className="rem-title">{p.fileName}</span><span className="muted small">{isEn ? (PUBLISH_STATUS_EN[p.status] ?? p.status) : p.status}</span>
               </div>
             ))}
             {d.publish.stale.length > 0 && <div className="muted small" style={{ marginTop: 6 }}>{bi('超 14 天未发：', 'No posts >14d: ')}{d.publish.stale.map((s) => `${s.platform} (${s.last})`).join(', ')}</div>}

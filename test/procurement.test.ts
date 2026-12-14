@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { listAdminItems, listAdminLogs, saveAdminItem } from '../src/core/admin';
 import {
+  buildProcurementFormDraft,
   collectProcurementReminders,
   deleteRequisition,
   deleteRequisitionQuote,
@@ -15,6 +16,7 @@ import {
   saveRequisition,
   saveRequisitionQuote,
   selectRequisitionQuote,
+  setRequisitionFormKey,
   setRequisitionStatus,
   unlinkProcurementFiles,
 } from '../src/core/procurement';
@@ -340,6 +342,104 @@ describe('procurement requisitions, quote comparison & auto-restock', () => {
     const after = getRequisition(s, req.id)!;
     expect(after.chosenQuoteId).toBeNull();
     expect(after.totalCents).toBe(4 * 8500);
+
+    s.close();
+  });
+
+  it('supports incremental partial receipt, short-close, multi-currency summary, and form draft prefill', async () => {
+    const { s } = await makeStoreWithFiles();
+    const existing = saveAdminItem(s, {
+      code: 'MAT-BOX',
+      name: '外贸纸箱',
+      category: '办公耗材',
+      mode: 'consumable',
+      unit: '个',
+      totalQty: 10,
+      availableQty: 10,
+    });
+
+    const req = saveRequisition(s, {
+      title: '包材与扫码枪分批采购',
+      requester: '王行政',
+      department: '行政部',
+      neededDate: '2026-12-25',
+      currency: 'USD',
+      items: [
+        { adminItemId: existing.id, name: '外贸纸箱', spec: '50x40', unit: '个', qty: 100, estUnitCents: 500 },
+        { name: '无线扫码枪', spec: '2.4G', category: '办公设备', unit: '把', qty: 4, estUnitCents: 3000 },
+      ],
+    });
+    const q = saveRequisitionQuote(s, { reqId: req.id, vendor: 'GlobalPack Inc', totalCents: 62000, leadDays: 5 });
+    selectRequisitionQuote(s, req.id, q.id);
+    setRequisitionStatus(s, req.id, 'ordered', { orderedDate: '2026-12-10', expectedDelivery: '2026-12-20' });
+
+    // Form draft prefill
+    const draft = buildProcurementFormDraft(s, req.id);
+    expect(draft.title).toBe('采购请购单');
+    expect(draft.values[draft.fields.indexOf('申请人')]).toBe('王行政');
+    expect(draft.values[draft.fields.indexOf('供应商')]).toBe('GlobalPack Inc');
+    expect(draft.rows).toHaveLength(2);
+    expect(draft.rows[0][0]).toBe('外贸纸箱');
+    expect(draft.rows[0][2]).toBe('100');
+    expect(draft.rows[0][3]).toBe('5.00');
+    expect(draft.rows[0][4]).toBe('500.00');
+
+    setRequisitionFormKey(s, req.id, 'req-form-001');
+    expect(getRequisition(s, req.id)?.formKey).toBe('req-form-001');
+
+    // Add a CNY requisition to test multi-currency summary
+    const reqCny = saveRequisition(s, {
+      title: '国内文具采购',
+      currency: 'CNY',
+      items: [{ name: '文件夹', qty: 20, estUnitCents: 1000 }],
+    });
+    setRequisitionStatus(s, reqCny.id, 'ordered', { orderedDate: '2026-12-12' });
+
+    const sumMulti = procurementSummary(s, '2026-12-15');
+    expect(sumMulti.byCurrency).toEqual({ USD: 62000, CNY: 20000 });
+    expect(sumMulti.totalByCurrency).toEqual({ USD: 62000, CNY: 20000 });
+
+    // Batch 1 partial receipt: 40 boxes + 2 scanners
+    const itBox = req.items[0];
+    const itScan = req.items[1];
+    expect(() =>
+      receiveRequisition(s, req.id, { receiver: '李仓管', itemQtys: { [itBox.id]: 0, [itScan.id]: 0 } }),
+    ).toThrow(/不能全为 0/);
+    expect(() =>
+      receiveRequisition(s, req.id, { receiver: '李仓管', itemQtys: { [itBox.id]: 120, [itScan.id]: 1 } }),
+    ).toThrow(/超过待收余额/);
+
+    const batch1 = receiveRequisition(s, req.id, {
+      receiver: '李仓管',
+      receivedDate: '2026-12-16',
+      itemQtys: { [itBox.id]: 40, [itScan.id]: 2 },
+      note: '第一批到货',
+    });
+    expect(batch1.requisition.status).toBe('ordered');
+    expect(batch1.requisition.items[0].receivedQty).toBe(40);
+    expect(batch1.requisition.items[1].receivedQty).toBe(2);
+    expect(batch1.restockedItems).toHaveLength(1);
+    expect(batch1.createdItems).toHaveLength(1);
+    const scannerItemId = batch1.createdItems[0].id;
+    expect(listAdminItems(s).find((x) => x.id === existing.id)?.totalQty).toBe(50);
+    expect(listAdminItems(s).find((x) => x.id === scannerItemId)?.totalQty).toBe(2);
+
+    // Batch 2 partial receipt with short-close: 50 more boxes (90/100) + remaining 2 scanners (4/4)
+    const batch2 = receiveRequisition(s, req.id, {
+      receiver: '李仓管',
+      receivedDate: '2026-12-18',
+      itemQtys: { [itBox.id]: 50, [itScan.id]: 2 },
+      closeShort: true,
+      note: '剩余10个纸箱取消补发',
+    });
+    expect(batch2.requisition.status).toBe('received');
+    expect(batch2.requisition.items[0].receivedQty).toBe(90);
+    expect(batch2.requisition.items[1].receivedQty).toBe(4);
+    // Scanner was linked on batch 1, so batch 2 restocks it instead of creating a duplicate
+    expect(batch2.restockedItems).toHaveLength(2);
+    expect(batch2.createdItems).toHaveLength(0);
+    expect(listAdminItems(s).find((x) => x.id === existing.id)?.totalQty).toBe(100);
+    expect(listAdminItems(s).find((x) => x.id === scannerItemId)?.totalQty).toBe(4);
 
     s.close();
   });

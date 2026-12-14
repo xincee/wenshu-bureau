@@ -8,8 +8,17 @@ export function blankPayroll():Payroll{
 }
 const amount=(s:string)=>typeof s==='string' && /^(?:\d{1,12}(?:\.\d{1,2})?)?$/.test(s);
 function cents(s:string){
+  if(!s)return 0n;
   const [whole,fraction='']=s.split('.');
   return BigInt(whole+fraction.padEnd(2,'0'));
+}
+function signedCents(s:string|undefined):bigint{
+  if(!s)return 0n;
+  const neg=s.startsWith('-');
+  const abs=neg?s.slice(1):s;
+  const [whole,fraction='']=abs.split('.');
+  const v=BigInt((whole||'0')+fraction.padEnd(2,'0').slice(0,2));
+  return neg?-v:v;
 }
 export function money(n:bigint){
   const abs=n<0n?-n:n;
@@ -68,4 +77,273 @@ export function payroll(p:Payroll,days:PayDay[],today:string){
   return {piece:money(amounts.计件),performance:money(amounts.绩效),commission:money(amounts.提成),divisor,unpaid,daily:money(prorate(1)),deduction:money(deduction),personal:money(personal),company:money(company),
     gross:money(gross),net:money(net),cost:money(gross+company),negative:net<0n,
     pending:days.filter(d=>d.pending||d.status==='请假'||(d.status==='无薪缺勤'&&(!d.expected||d.date>today))).length};
+}
+
+export type PayrollResult = ReturnType<typeof payroll>;
+
+export interface PayrollExportRow {
+  code: string;
+  name?: string;
+  department?: string;
+  pay?: Payroll;
+  result: PayrollResult;
+}
+
+function csvCell(v: unknown): string {
+  const s = String(v ?? '');
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function fmtAmount(s: string | undefined): string {
+  if (!s) return '0.00';
+  return money(signedCents(s));
+}
+
+export function exportPayrollCsv(month: string, rows: PayrollExportRow[]): string {
+  const headers = [
+    '月份',
+    '员工代号',
+    '姓名',
+    '部门',
+    '核算状态',
+    '固定月工资',
+    '计薪方式',
+    '计薪天数',
+    '折算日薪',
+    '无薪缺勤天数',
+    '缺勤扣款',
+    '计件',
+    '绩效',
+    '提成',
+    '奖金与补贴',
+    '应发合计',
+    '个人五险一金',
+    '已核定个税',
+    '其他扣款',
+    '预计实发',
+    '单位五险一金',
+    '单位用工成本',
+    '待核实天数',
+  ];
+  const lines = [headers.map(csvCell).join(',')];
+
+  let sumSalary = 0n;
+  let sumDeduction = 0n;
+  let sumPiece = 0n;
+  let sumPerformance = 0n;
+  let sumCommission = 0n;
+  let sumBonus = 0n;
+  let sumGross = 0n;
+  let sumPersonal = 0n;
+  let sumTax = 0n;
+  let sumOther = 0n;
+  let sumNet = 0n;
+  let sumCompany = 0n;
+  let sumCost = 0n;
+  let readyCount = 0;
+
+  for (const row of rows) {
+    const p = row.pay;
+    const r = row.result;
+    if ('error' in r) {
+      lines.push([
+        month,
+        row.code,
+        row.name ?? '',
+        row.department ?? '',
+        r.error,
+        p?.salary ? fmtAmount(p.salary) : '',
+        p?.basis ?? '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        p?.bonus ? fmtAmount(p.bonus) : '',
+        '',
+        '',
+        p?.tax ? fmtAmount(p.tax) : '',
+        p?.other ? fmtAmount(p.other) : '',
+        '',
+        '',
+        '',
+        '',
+      ].map(csvCell).join(','));
+      continue;
+    }
+
+    readyCount += 1;
+    const salaryCents = signedCents(p?.salary);
+    const bonusCents = signedCents(p?.bonus);
+    const taxCents = signedCents(p?.tax);
+    const otherCents = signedCents(p?.other);
+
+    sumSalary += salaryCents;
+    sumDeduction += signedCents(r.deduction);
+    sumPiece += signedCents(r.piece);
+    sumPerformance += signedCents(r.performance);
+    sumCommission += signedCents(r.commission);
+    sumBonus += bonusCents;
+    sumGross += signedCents(r.gross);
+    sumPersonal += signedCents(r.personal);
+    sumTax += taxCents;
+    sumOther += otherCents;
+    sumNet += signedCents(r.net);
+    sumCompany += signedCents(r.company);
+    sumCost += signedCents(r.cost);
+
+    lines.push([
+      month,
+      row.code,
+      row.name ?? '',
+      row.department ?? '',
+      '已核算',
+      money(salaryCents),
+      p?.basis ?? '',
+      r.divisor,
+      r.daily,
+      r.unpaid.length,
+      r.deduction,
+      r.piece,
+      r.performance,
+      r.commission,
+      money(bonusCents),
+      r.gross,
+      r.personal,
+      money(taxCents),
+      money(otherCents),
+      r.net,
+      r.company,
+      r.cost,
+      r.pending,
+    ].map(csvCell).join(','));
+  }
+
+  lines.push([
+    month,
+    '合计',
+    `已核算 ${readyCount}/${rows.length} 人`,
+    '',
+    '',
+    money(sumSalary),
+    '',
+    '',
+    '',
+    '',
+    money(sumDeduction),
+    money(sumPiece),
+    money(sumPerformance),
+    money(sumCommission),
+    money(sumBonus),
+    money(sumGross),
+    money(sumPersonal),
+    money(sumTax),
+    money(sumOther),
+    money(sumNet),
+    money(sumCompany),
+    money(sumCost),
+    '',
+  ].map(csvCell).join(','));
+
+  return `\uFEFF${lines.join('\r\n')}`;
+}
+
+export function formatEmployeePayslip(
+  month: string,
+  row: PayrollExportRow,
+  opts: { locale?: 'zh' | 'en' } = {},
+): string {
+  const en = opts.locale === 'en';
+  const titleName = row.name ? (en ? `${row.code} (${row.name})` : `${row.code}（${row.name}）`) : row.code;
+  const r = row.result;
+  const p = row.pay;
+
+  const lines: string[] = [
+    en ? `# Payslip · ${month} · ${titleName}` : `# 工资条 · ${month} · ${titleName}`,
+  ];
+  if (row.department) {
+    lines.push(en ? `- Department: ${row.department}` : `- 部门：${row.department}`);
+  }
+  if ('error' in r) {
+    lines.push('');
+    lines.push(en ? `Payroll not ready: ${r.error}` : `工资未完成核算：${r.error}`);
+    return lines.join('\n');
+  }
+
+  lines.push('');
+  lines.push(en ? '## Earnings & Attendance' : '## 一、固定薪资与出勤');
+  lines.push(
+    en
+      ? `- Base Salary: ¥${fmtAmount(p?.salary)} (Divisor ${r.divisor}d · Daily ¥${r.daily})`
+      : `- 固定月工资：¥${fmtAmount(p?.salary)}（${p?.basis ?? ''} ${r.divisor} 天 · 折算日薪 ¥${r.daily}）`,
+  );
+  lines.push(
+    en
+      ? `- Unpaid Absence Deduction: -¥${r.deduction} (${r.unpaid.length}d${r.unpaid.length ? `: ${r.unpaid.map((d) => d.date).join(', ')}` : ''})`
+      : `- 无薪缺勤扣款：-¥${r.deduction}（${r.unpaid.length} 天${r.unpaid.length ? `：${r.unpaid.map((d) => d.date).join('、')}` : ''}）`,
+  );
+  lines.push(
+    en
+      ? `- Variable Pay: Piece ¥${r.piece} · Performance ¥${r.performance} · Commission ¥${r.commission} · Bonus ¥${fmtAmount(p?.bonus)}`
+      : `- 浮动收入：计件 ¥${r.piece} · 绩效 ¥${r.performance} · 提成 ¥${r.commission} · 奖金与补贴 ¥${fmtAmount(p?.bonus)}`,
+  );
+  if (p?.lines?.length) {
+    for (const line of p.lines) {
+      const amt = lineAmount(line);
+      if (amt === undefined) continue;
+      lines.push(
+        en
+          ? `  - [${line.kind}] ${line.label || '-'} (${line.base} × ${line.rate}${line.kind === '计件' ? '' : '%'}): ¥${money(amt)}`
+          : `  - 【${line.kind}】${line.label || '未命名'}（${line.base} × ${line.rate}${line.kind === '计件' ? '' : '%'}）：¥${money(amt)}`,
+      );
+    }
+  }
+  lines.push(en ? `- **Gross Pay: ¥${r.gross}**` : `- **应发合计：¥${r.gross}**`);
+
+  lines.push('');
+  lines.push(en ? '## Deductions & Net Pay' : '## 二、代扣代缴与实发');
+  lines.push(en ? `- Social Security & Housing Fund (Employee): -¥${r.personal}` : `- 个人五险一金合计：-¥${r.personal}`);
+  if (p?.personal) {
+    const ssDetails = insurance
+      .map((label, i) => (p.personal[i] && signedCents(p.personal[i]) > 0n ? `${label} ¥${fmtAmount(p.personal[i])}` : ''))
+      .filter(Boolean);
+    if (ssDetails.length) {
+      lines.push(`  - ${ssDetails.join(en ? ' · ' : '、')}`);
+    }
+  }
+  lines.push(en ? `- Individual Income Tax: -¥${fmtAmount(p?.tax)}` : `- 已核定个税：-¥${fmtAmount(p?.tax)}`);
+  lines.push(en ? `- Other Deductions: -¥${fmtAmount(p?.other)}` : `- 其他个人扣款：-¥${fmtAmount(p?.other)}`);
+  lines.push(en ? `- **Estimated Net Pay: ¥${r.net}**` : `- **预计实发：¥${r.net}**`);
+
+  lines.push('');
+  lines.push(en ? '## Employer Cost Reference' : '## 三、单位承担参考');
+  lines.push(
+    en
+      ? `- Employer Social Security: ¥${r.company} · Total Employer Cost: ¥${r.cost}`
+      : `- 单位五险一金：¥${r.company} · 单位用工成本：¥${r.cost}`,
+  );
+  if (r.pending > 0) {
+    lines.push(
+      en
+        ? `- Note: ${r.pending} day(s) pending attendance verification (not deducted).`
+        : `- 提示：有 ${r.pending} 天待核实或假别未定，暂未扣款。`,
+    );
+  }
+  if (r.negative) {
+    lines.push(
+      en
+        ? '- Warning: Deductions exceed gross pay — please review.'
+        : '- 警示：扣款超过应发金额，请复核。',
+    );
+  }
+  lines.push('');
+  lines.push(
+    en
+      ? '_Generated locally by Wenshu for review only._'
+      : '_本工资条由文枢本地试算生成，仅供核对，请勿对外转发。_',
+  );
+  return lines.join('\n');
 }

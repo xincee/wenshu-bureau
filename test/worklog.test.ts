@@ -92,6 +92,29 @@ describe('worklog', () => {
     expect(alphaOnly.projects).toHaveLength(1);
     expect(alphaOnly.projects[0].project).toBe('项目Alpha');
 
+    // Custom date range (spanning October + early November) and auto-swap when fromDate > toDate.
+    const customLog = buildWorkLog(store, { range: 'custom', fromDate: '2026-10-01', toDate: '2026-11-05', now });
+    expect(customLog.range).toBe('custom');
+    expect(customLog.fromDate).toBe('2026-10-01');
+    expect(customLog.toDate).toBe('2026-11-05');
+    expect(customLog.totalFiles).toBe(3);
+    expect(customLog.days.map((d) => d.date)).toEqual(['2026-11-03', '2026-10-20', '2026-10-10']);
+
+    const swapped = buildWorkLog(store, { range: 'custom', fromDate: '2026-11-05', toDate: '2026-10-01', now });
+    expect(swapped.fromDate).toBe('2026-10-01');
+    expect(swapped.toDate).toBe('2026-11-05');
+    expect(swapped.totalFiles).toBe(3);
+
+    const customMd = buildWeeklyReportMarkdown(customLog);
+    expect(customMd).toContain('# 工作日志（2026-10-01 ~ 2026-11-05）');
+
+    // Stepped period: explicit fromDate/toDate overrides default week bounds.
+    const prevWeekLog = buildWorkLog(store, { range: 'week', fromDate: '2026-11-02', toDate: '2026-11-08', now });
+    expect(prevWeekLog.fromDate).toBe('2026-11-02');
+    expect(prevWeekLog.toDate).toBe('2026-11-08');
+    expect(prevWeekLog.totalFiles).toBe(1);
+    expect(prevWeekLog.days[0].date).toBe('2026-11-03');
+
     store.close();
   });
 

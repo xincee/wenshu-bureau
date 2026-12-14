@@ -1,8 +1,11 @@
 import { execFileSync } from 'node:child_process';
 
-export const SHELL_MENU_KEY = 'HKCU\\Software\\Classes\\*\\shell\\SukuInbox';
+export const LEGACY_SHELL_MENU_KEY = 'HKCU\\Software\\Classes\\*\\shell\\SukuInbox';
+export const LEGACY_SHELL_MENU_CMD_KEY = `${LEGACY_SHELL_MENU_KEY}\\command`;
+export const SHELL_MENU_KEY = 'HKCU\\Software\\Classes\\*\\shell\\WenshuInbox';
 export const SHELL_MENU_CMD_KEY = `${SHELL_MENU_KEY}\\command`;
-export const SHELL_MENU_LABEL = '收进素库';
+export const ALL_SHELL_MENU_KEYS = [SHELL_MENU_KEY, LEGACY_SHELL_MENU_KEY] as const;
+export const SHELL_MENU_LABEL = '收进文枢';
 
 export interface ShellMenuStatus {
   supported: boolean;
@@ -77,12 +80,16 @@ export function buildRegAddArgs(exePath: string, appPath?: string): string[][] {
   ];
 }
 
-export function buildRegDeleteArgs(): string[] {
-  return ['delete', SHELL_MENU_KEY, '/f'];
+export function buildRegDeleteArgs(key: string = SHELL_MENU_KEY): string[] {
+  return ['delete', key, '/f'];
 }
 
-export function buildRegQueryArgs(): string[] {
-  return ['query', SHELL_MENU_CMD_KEY, '/ve'];
+export function buildRegDeleteAllArgs(): string[][] {
+  return ALL_SHELL_MENU_KEYS.map((k) => buildRegDeleteArgs(k));
+}
+
+export function buildRegQueryArgs(cmdKey: string = SHELL_MENU_CMD_KEY): string[] {
+  return ['query', cmdKey, '/ve'];
 }
 
 /** Parse `reg.exe query` stdout for the `(Default)` REG_SZ command string. */
@@ -113,15 +120,23 @@ export function defaultRegRunner(args: string[]): RegExecResult {
   }
 }
 
+function querySingleKey(runner: RegRunner, cmdKey: string): { enabled: boolean; command: string } {
+  const res = runner(buildRegQueryArgs(cmdKey));
+  if (!res.ok) return { enabled: false, command: '' };
+  const parsed = parseRegQueryOutput(res.stdout);
+  const enabled = parsed.exists && parsed.command.includes('--inbox');
+  return { enabled, command: parsed.command };
+}
+
 export function queryShellMenu(opts: ShellMenuOptions = {}): ShellMenuStatus {
   const platform = opts.platform ?? process.platform;
   if (platform !== 'win32') return { supported: false, enabled: false, command: '' };
   const runner = opts.runner ?? defaultRegRunner;
-  const res = runner(buildRegQueryArgs());
-  if (!res.ok) return { supported: true, enabled: false, command: '' };
-  const parsed = parseRegQueryOutput(res.stdout);
-  const enabled = parsed.exists && parsed.command.includes('--inbox');
-  return { supported: true, enabled, command: parsed.command };
+  for (const cmdKey of [SHELL_MENU_CMD_KEY, LEGACY_SHELL_MENU_CMD_KEY]) {
+    const q = querySingleKey(runner, cmdKey);
+    if (q.enabled) return { supported: true, enabled: true, command: q.command };
+  }
+  return { supported: true, enabled: false, command: '' };
 }
 
 export function enableShellMenu(opts: ShellMenuOptions = {}): ShellMenuStatus {
@@ -143,6 +158,10 @@ export function enableShellMenu(opts: ShellMenuOptions = {}): ShellMenuStatus {
       };
     }
   }
+  // Best-effort cleanup of the legacy SukuInbox key so Explorer never shows duplicate items.
+  if (querySingleKey(runner, LEGACY_SHELL_MENU_CMD_KEY).enabled) {
+    runner(buildRegDeleteArgs(LEGACY_SHELL_MENU_KEY));
+  }
   return {
     supported: true,
     enabled: true,
@@ -156,23 +175,24 @@ export function disableShellMenu(opts: ShellMenuOptions = {}): ShellMenuStatus {
     return { supported: false, enabled: false, command: '', error: '仅支持 Windows 资源管理器右键菜单' };
   }
   const runner = opts.runner ?? defaultRegRunner;
-  const cur = queryShellMenu(opts);
-  if (!cur.enabled && !cur.command) {
-    return { supported: true, enabled: false, command: '' };
+  let lastErr = '';
+  for (const [key, cmdKey] of [
+    [SHELL_MENU_KEY, SHELL_MENU_CMD_KEY],
+    [LEGACY_SHELL_MENU_KEY, LEGACY_SHELL_MENU_CMD_KEY],
+  ] as const) {
+    const cur = querySingleKey(runner, cmdKey);
+    if (!cur.enabled && !cur.command) continue;
+    const res = runner(buildRegDeleteArgs(key));
+    if (!res.ok && res.stderr.trim()) lastErr = res.stderr.trim();
   }
-  const res = runner(buildRegDeleteArgs());
-  if (!res.ok) {
-    // Re-check whether key is actually gone (reg delete returns 1 when key does not exist).
-    const after = queryShellMenu(opts);
-    if (!after.enabled) return { supported: true, enabled: false, command: '' };
-    return {
-      supported: true,
-      enabled: after.enabled,
-      command: after.command,
-      error: res.stderr.trim() || '移除注册表项失败',
-    };
-  }
-  return { supported: true, enabled: false, command: '' };
+  const after = queryShellMenu(opts);
+  if (!after.enabled) return { supported: true, enabled: false, command: '' };
+  return {
+    supported: true,
+    enabled: after.enabled,
+    command: after.command,
+    error: lastErr || '移除注册表项失败',
+  };
 }
 
 export function setShellMenuEnabled(enabled: boolean, opts: ShellMenuOptions = {}): ShellMenuStatus {

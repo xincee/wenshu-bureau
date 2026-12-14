@@ -9,7 +9,11 @@ import { collectHrReminders } from './hr';
 import { collectCommitmentReminders } from './commitments';
 import { collectExpenseReminders } from './expenses';
 import { collectProcurementReminders } from './procurement';
+import { officeAgenda, routeForReminder, reminderSourceLabel, type ReminderRoute, type ReminderAdminTab } from './office-agenda';
+import { tradeList } from './trade';
+import { invoiceList } from './invoices';
 export { addDays, daysBetween, isYmd, ymd } from './calendar';
+export { routeForReminder, reminderSourceLabel, type ReminderRoute, type ReminderAdminTab };
 
 /**
  * Expiry reminders.
@@ -32,6 +36,10 @@ export interface ReminderSource {
   /** Days before the date to remind, largest first (e.g. [30, 7, 1]). */
   remindDays: number[];
   note: string;
+  /** Optional project id for clue-wall / decision reminders. */
+  projectId?: number | null;
+  /** Optional canvas item id for decision-premise reminders. */
+  itemId?: string | null;
 }
 
 export interface ReminderStateRec {
@@ -112,7 +120,12 @@ export function pendingNotifications(items: ReminderItem[], states: Map<string, 
   });
 }
 
-export function reminderText(i: Pick<ReminderItem, 'daysLeft' | 'dueDate'>): string {
+export function reminderText(i: Pick<ReminderItem, 'daysLeft' | 'dueDate'>, isEn = false): string {
+  if (isEn) {
+    if (i.daysLeft < 0) return `Overdue by ${-i.daysLeft}d (${i.dueDate})`;
+    if (i.daysLeft === 0) return `Due today (${i.dueDate})`;
+    return `Due in ${i.daysLeft}d (${i.dueDate})`;
+  }
   if (i.daysLeft < 0) return `已过期 ${-i.daysLeft} 天（${i.dueDate}）`;
   if (i.daysLeft === 0) return `今天到期（${i.dueDate}）`;
   return `还有 ${i.daysLeft} 天到期（${i.dueDate}）`;
@@ -130,7 +143,7 @@ export function collectSources(store: Store, today = ymd()): ReminderSource[] {
   )) {
     if (!row.title || !row.due) continue;
     out.push({ key: `clue:${row.project_id}:${row.id}:${row.due}`, fileId: null, fileName: '', fieldId: null, fieldName: '冲突待查',
-      reminderId: null, title: row.title, dueDate: row.due, remindDays: [1, 0], note: row.name });
+      reminderId: null, title: row.title, dueDate: row.due, remindDays: [1, 0], note: row.name, projectId: Number(row.project_id) });
   }
   for (const row of store.all<{ id: number; name: string; decision_json: string }>(
     "SELECT id, name, decision_json FROM projects WHERE status = 'active' AND decision_json <> ''",
@@ -140,11 +153,11 @@ export function collectSources(store: Store, today = ymd()): ReminderSource[] {
     if (!decision?.verdict) continue;
     for (const task of decision.verdict.followUps) out.push({
       key: `decision-task:${row.id}:${task.id}:${task.dueDate}`, fileId: null, fileName: '', fieldId: null, fieldName: '决策执行',
-      reminderId: null, title: task.title, dueDate: task.dueDate, remindDays: [7, 1], note: `${row.name} · ${task.assignee}`,
+      reminderId: null, title: task.title, dueDate: task.dueDate, remindDays: [7, 1], note: `${row.name} · ${task.assignee}`, projectId: Number(row.id),
     });
     if (decision.reviewDate && !decision.retrospective) out.push({
       key: `decision-review:${row.id}:${decision.reviewDate}`, fileId: null, fileName: '', fieldId: null, fieldName: '决策复盘',
-      reminderId: null, title: `复盘 · ${row.name}`, dueDate: decision.reviewDate, remindDays: [7, 1], note: decision.question,
+      reminderId: null, title: `复盘 · ${row.name}`, dueDate: decision.reviewDate, remindDays: [7, 1], note: decision.question, projectId: Number(row.id),
     });
   }
   const premiseProjects = store.all<{ id: number; name: string }>(
@@ -164,7 +177,7 @@ export function collectSources(store: Store, today = ymd()): ReminderSource[] {
       out.push({
         key: `decision-premise:${project.id}:${alert.itemId}:${state}`, fileId: file?.id ?? null, fileName: file?.name ?? '',
         fieldId: null, fieldName: '决策前提', reminderId: null, title: `前提变了：${item?.text || file?.name || project.name}`.slice(0, 200),
-        dueDate: due, remindDays: [0], note: `${project.name} · ${why}`,
+        dueDate: due, remindDays: [0], note: `${project.name} · ${why}`, projectId: Number(project.id), itemId: alert.itemId,
       });
     }
   }
@@ -327,6 +340,68 @@ export function collectSources(store: Store, today = ymd()): ReminderSource[] {
     ...collectExpenseReminders(store, today),
     ...collectProcurementReminders(store, today),
   );
+  // Low-stock admin_items (status = 'normal', min_stock > 0, available_qty <= min_stock).
+  for (const r of store.all<Row>(
+    "SELECT id, code, name, category, unit, available_qty, min_stock, custodian, location, updated_at, file_id, file_name FROM admin_items WHERE status = 'normal' AND min_stock > 0 AND available_qty <= min_stock",
+  )) {
+    const updatedAt = Number(r.updated_at ?? 0);
+    const due = updatedAt > 0 ? ymd(updatedAt) : today;
+    const name = String(r.name ?? '');
+    const code = String(r.code ?? '').trim();
+    const unit = String(r.unit ?? '件') || '件';
+    const avail = Number(r.available_qty ?? 0);
+    const min = Number(r.min_stock ?? 0);
+    const cat = String(r.category ?? '').trim();
+    const custodian = String(r.custodian ?? '').trim();
+    const location = String(r.location ?? '').trim();
+    const note = [cat, custodian ? `保管人 ${custodian}` : '', location].filter(Boolean).join(' · ');
+    out.push({
+      key: `admin-lowstock:${r.id}:${due}`,
+      fileId: r.file_id === null || r.file_id === undefined ? null : Number(r.file_id),
+      fileName: String(r.file_name ?? ''),
+      fieldId: null,
+      fieldName: '低库存预警',
+      reminderId: null,
+      title: `低库存预警：${name}${code ? `（${code}）` : ''}（余 ${avail}${unit} / 预警线 ${min}${unit}）`,
+      dueDate: due,
+      remindDays: [0],
+      note,
+    });
+  }
+  // Office agenda alerts: trade overdue receivables, upcoming shipments, pending payment approvals, unverified invoices.
+  try {
+    const agendaTasks = officeAgenda(tradeList(store), invoiceList(store), today);
+    for (const t of agendaTasks) {
+      const due = isYmd(t.date) ? t.date : today;
+      let key: string;
+      let remindDays = [0];
+      if (t.source === 'sales') {
+        const sub = t.id.startsWith('ship:') ? 'ship' : 'collect';
+        key = `trade-sale:${t.recordId}:${sub}:${due}`;
+        if (sub === 'ship') remindDays = [7, 1, 0];
+      } else if (t.source === 'purchases') {
+        const reqId = t.id.startsWith('approve:') ? t.id.slice('approve:'.length) : t.id;
+        key = `trade-purchase:${t.recordId}:${reqId}:${due}`;
+      } else {
+        key = `invoice:${t.recordId}:${due}`;
+      }
+      const head = [t.party || t.company, t.reference].filter(Boolean).join(' · ') || t.recordId;
+      out.push({
+        key,
+        fileId: null,
+        fileName: '',
+        fieldId: null,
+        fieldName: t.group,
+        reminderId: null,
+        title: `${t.group}：${head}`,
+        dueDate: due,
+        remindDays,
+        note: [t.company, t.detail].filter(Boolean).join(' · '),
+      });
+    }
+  } catch {
+    /* keep reminder collection resilient if trade/invoice kv records are absent or corrupt */
+  }
   return out;
 }
 

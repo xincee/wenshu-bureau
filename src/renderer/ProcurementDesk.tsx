@@ -5,7 +5,9 @@ import {
   today,
   type AdminItem,
   type AdminItemMode,
+  type HrEmployee,
 } from './api';
+import type { ArchiveEntry } from '../core/company-form';
 import type {
   AdminRequisition,
   ProcurementSummary,
@@ -35,6 +37,7 @@ type ProcurementApi = typeof api & {
   reqReceive: (reqId: number, opts: ReceiveRequisitionOpts) => Promise<ReceiveRequisitionResult>;
   reqSummary: () => Promise<ProcurementSummary>;
   reqSaveCsv: (filter?: RequisitionFilter) => Promise<{ file: string; rows: number } | null>;
+  reqCreateForm: (id: number) => Promise<ArchiveEntry>;
 };
 
 const procApi = api as ProcurementApi;
@@ -51,6 +54,9 @@ const EMPTY_SUMMARY: ProcurementSummary = {
   monthTotalCents: 0,
   totalCents: 0,
   currency: 'CNY',
+  byCurrency: {},
+  monthTotalByCurrency: {},
+  totalByCurrency: {},
   totalCount: 0,
 };
 
@@ -66,6 +72,18 @@ function currencySym(currency: string): string {
 function fmtMoney(cents: number, currency = 'CNY'): string {
   const n = Number.isFinite(cents) ? cents : 0;
   return `${currencySym(currency)}${(n / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtCurrencyKpi(byCur: Record<string, number> | undefined, fallbackCents: number, fallbackCur = 'CNY'): { main: string; hint: string } {
+  const entries = Object.entries(byCur ?? {})
+    .filter(([, v]) => v > 0)
+    .sort(([a], [b]) => (a === 'CNY' ? -1 : b === 'CNY' ? 1 : a.localeCompare(b)));
+  if (entries.length === 0) return { main: fmtMoney(fallbackCents, fallbackCur), hint: '' };
+  if (entries.length === 1) return { main: fmtMoney(entries[0][1], entries[0][0]), hint: '' };
+  return {
+    main: fmtMoney(entries[0][1], entries[0][0]),
+    hint: entries.map(([c, v]) => fmtMoney(v, c)).join(' + '),
+  };
 }
 
 function parseYuanToCents(raw: string): number {
@@ -225,18 +243,21 @@ export function ProcurementDesk({
   prefillItem,
   onClearPrefill,
   onSelectFile,
+  onOpenForms,
   onChanged,
 }: {
   dataVersion: number;
   prefillItem?: AdminItem | null;
   onClearPrefill?: () => void;
   onSelectFile: (id: number) => void;
+  onOpenForms?: (formKey?: string) => void;
   onChanged: () => void;
 }) {
   const { bi, isEn } = useLocale();
   const [reqs, setReqs] = useState<AdminRequisition[]>([]);
   const [summary, setSummary] = useState<ProcurementSummary>(EMPTY_SUMMARY);
   const [adminItems, setAdminItems] = useState<AdminItem[]>([]);
+  const [hrEmployees, setHrEmployees] = useState<HrEmployee[]>([]);
 
   // Filters
   const [q, setQ] = useState('');
@@ -271,14 +292,16 @@ export function ProcurementDesk({
   );
 
   const loadAll = useCallback(async () => {
-    const [list, sum, items] = await Promise.all([
+    const [list, sum, items, hrs] = await Promise.all([
       procApi.reqList({ q, status: statusFilter, urgency: urgencyFilter }),
       procApi.reqSummary(),
       api.adminListItems({}),
+      api.hrList().catch(() => [] as HrEmployee[]),
     ]);
     setReqs(list);
     setSummary(sum);
     setAdminItems(items);
+    setHrEmployees(hrs);
   }, [q, statusFilter, urgencyFilter]);
 
   useEffect(() => {
@@ -406,6 +429,20 @@ export function ProcurementDesk({
       note: quote.note,
     });
 
+  const handleCreateReqForm = async (req: AdminRequisition) => {
+    const res = await attempt(
+      () => procApi.reqCreateForm(req.id),
+      bi(`已生成采购请购单草稿：${req.code}`, `Created requisition form for ${req.code}`),
+    );
+    if (res) {
+      await refreshAfterMutation();
+      onOpenForms?.(res.key);
+    }
+  };
+
+  const monthSpendKpi = fmtCurrencyKpi(summary.monthTotalByCurrency ?? summary.byCurrency, summary.monthTotalCents, summary.currency);
+  const totalSpendKpi = fmtCurrencyKpi(summary.totalByCurrency, summary.totalCents, summary.currency);
+
   return (
     <div className="v5-admin-section v5-proc-desk" data-testid="procurement-desk">
       {/* KPI Bar */}
@@ -420,12 +457,17 @@ export function ProcurementDesk({
         <div className={`v5-stat-card ${summary.orderedCount > 0 ? 'has-warn' : ''}`}>
           <span className="muted small">{bi('在途待验收', 'In Transit / Receiving')}</span>
           <b className="is-received" data-testid="proc-kpi-ordered">{bi(`${summary.orderedCount} 单`, `${summary.orderedCount}`)}</b>
-          <span className="muted small">{bi('到货后一键自动入库', '1-click auto-restock on receipt')}</span>
+          <span className="muted small">{bi('支持分批到货与自动入库', 'Supports partial receipt & auto-restock')}</span>
         </div>
         <div className="v5-stat-card">
           <span className="muted small">{bi('本月采购总额', 'Monthly Spend')}</span>
-          <b className="is-modified mono" data-testid="proc-kpi-month">{fmtMoney(summary.monthTotalCents, summary.currency)}</b>
-          <span className="muted small">{bi(`累计采购 ${fmtMoney(summary.totalCents, summary.currency)}`, `Cumulative ${fmtMoney(summary.totalCents, summary.currency)}`)}</span>
+          <b className="is-modified mono" data-testid="proc-kpi-month">{monthSpendKpi.main}</b>
+          {monthSpendKpi.hint && (
+            <span className="muted small mono" data-testid="proc-kpi-month-ccy">{monthSpendKpi.hint}</span>
+          )}
+          <span className="muted small mono">
+            {bi(`累计采购 ${totalSpendKpi.hint || totalSpendKpi.main}`, `Cumulative ${totalSpendKpi.hint || totalSpendKpi.main}`)}
+          </span>
         </div>
         <div className="v5-stat-card">
           <span className="muted small">{bi('已完成入库', 'Received & Stocked')}</span>
@@ -585,6 +627,15 @@ export function ProcurementDesk({
                         {bi('恢复草稿', 'Reopen')}
                       </button>
                     )}
+                    {onOpenForms && (
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => void handleCreateReqForm(req)}
+                        data-testid="proc-create-form"
+                      >
+                        <Icon name="word" size={13} /> {bi('生成请购单', 'Create Form')}
+                      </button>
+                    )}
                     {!isLocked && (
                       <button className="btn btn-sm" onClick={() => setEditReq(draftFromExisting(req))} data-testid="proc-edit-btn">
                         {bi('编辑', 'Edit')}
@@ -707,8 +758,8 @@ export function ProcurementDesk({
                             <td><span className="pill">{it.category}</span></td>
                             <td className="mono">
                               {it.qty} {it.unit}
-                              {req.status === 'received' && (
-                                <span className="muted small"> ({bi(`实收 ${it.receivedQty}`, `rcvd ${it.receivedQty}`)})</span>
+                              {(req.status === 'received' || it.receivedQty > 0) && (
+                                <span className="muted small"> ({bi(`实收 ${it.receivedQty}/${it.qty}`, `rcvd ${it.receivedQty}/${it.qty}`)})</span>
                               )}
                             </td>
                             <td className="mono small">
@@ -863,6 +914,7 @@ export function ProcurementDesk({
         <RequisitionModal
           initial={editReq}
           adminItems={adminItems}
+          hrEmployees={hrEmployees}
           onClose={() => setEditReq(null)}
           onSaved={refreshAfterMutation}
         />
@@ -877,6 +929,7 @@ export function ProcurementDesk({
       {approveTarget && (
         <ApproveModal
           req={approveTarget}
+          hrEmployees={hrEmployees}
           onClose={() => setApproveTarget(null)}
           onSaved={refreshAfterMutation}
         />
@@ -891,6 +944,7 @@ export function ProcurementDesk({
       {receiveTarget && (
         <ReceiveModal
           req={receiveTarget}
+          hrEmployees={hrEmployees}
           onClose={() => setReceiveTarget(null)}
           onSaved={refreshAfterMutation}
         />
@@ -902,11 +956,13 @@ export function ProcurementDesk({
 function RequisitionModal({
   initial,
   adminItems,
+  hrEmployees,
   onClose,
   onSaved,
 }: {
   initial: ReqDraft;
   adminItems: AdminItem[];
+  hrEmployees: HrEmployee[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -1069,11 +1125,27 @@ function RequisitionModal({
           <span>{bi('申请人', 'Requester')}</span>
           <input
             className="input"
+            list="proc-hr-employees"
             value={draft.requester}
-            onChange={(e) => setDraft({ ...draft, requester: e.target.value })}
-            placeholder={bi('姓名', 'Name')}
+            onChange={(e) => {
+              const val = e.target.value;
+              const match = hrEmployees.find((emp) => emp.name === val.trim());
+              setDraft({
+                ...draft,
+                requester: val,
+                department: match?.department || draft.department,
+              });
+            }}
+            placeholder={bi('姓名（支持花名册联想）', 'Name (HR autocomplete)')}
             data-testid="proc-requester-input"
           />
+          <datalist id="proc-hr-employees">
+            {hrEmployees.map((emp) => (
+              <option key={emp.id} value={emp.name}>
+                {[emp.empCode, emp.department].filter(Boolean).join(' · ')}
+              </option>
+            ))}
+          </datalist>
         </label>
         <label className="form-row grow">
           <span>{bi('申请部门', 'Department')}</span>
@@ -1367,10 +1439,12 @@ function QuoteModal({
 
 function ApproveModal({
   req,
+  hrEmployees,
   onClose,
   onSaved,
 }: {
   req: AdminRequisition;
+  hrEmployees: HrEmployee[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -1421,12 +1495,20 @@ function ApproveModal({
         <span>{bi('审批人 *', 'Approver *')}</span>
         <input
           className="input"
+          list="proc-approve-hr-employees"
           value={approver}
           onChange={(e) => setApprover(e.target.value)}
           placeholder={bi('输入批准人姓名', 'Approver name')}
           autoFocus
           data-testid="proc-approver-input"
         />
+        <datalist id="proc-approve-hr-employees">
+          {hrEmployees.map((emp) => (
+            <option key={emp.id} value={emp.name}>
+              {[emp.empCode, emp.department].filter(Boolean).join(' · ')}
+            </option>
+          ))}
+        </datalist>
       </label>
     </Modal>
   );
@@ -1510,10 +1592,12 @@ function OrderModal({
 
 function ReceiveModal({
   req,
+  hrEmployees,
   onClose,
   onSaved,
 }: {
   req: AdminRequisition;
+  hrEmployees: HrEmployee[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -1523,6 +1607,14 @@ function ReceiveModal({
   const [fileId, setFileId] = useState<number | null>(req.fileId);
   const [fileName, setFileName] = useState(req.fileName);
   const [note, setNote] = useState('');
+  const [closeShort, setCloseShort] = useState(false);
+  const [itemQtys, setItemQtys] = useState<Record<number, string>>(() => {
+    const map: Record<number, string> = {};
+    for (const it of req.items) {
+      map[it.id] = String(Math.max(0, it.qty - it.receivedQty));
+    }
+    return map;
+  });
   const [itemModes, setItemModes] = useState<Record<number, AdminItemMode>>(() => {
     const map: Record<number, AdminItemMode> = {};
     for (const it of req.items) {
@@ -1535,7 +1627,29 @@ function ReceiveModal({
 
   const chosen = (req.chosenQuoteId ? req.quotes.find((q) => q.id === req.chosenQuoteId) : undefined) ?? req.quotes.find((q) => q.selected);
 
+  const hasShortRemainder = useMemo(() => {
+    return req.items.some((it) => {
+      const rem = Math.max(0, it.qty - it.receivedQty);
+      const cur = Math.max(0, Math.floor(Number(itemQtys[it.id] ?? rem) || 0));
+      return cur < rem;
+    });
+  }, [req.items, itemQtys]);
+
   const submit = async () => {
+    const numericQtys: Record<number, number> = {};
+    for (const it of req.items) {
+      const rem = Math.max(0, it.qty - it.receivedQty);
+      const raw = itemQtys[it.id] ?? String(rem);
+      const parsed = Math.floor(Number(raw));
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > rem) {
+        toast(
+          bi(`「${it.name}」本次验收数量应在 0~${rem} 之间`, `Quantity for "${it.name}" must be between 0 and ${rem}`),
+          'error',
+        );
+        return;
+      }
+      numericQtys[it.id] = parsed;
+    }
     const res = await attempt(
       () =>
         procApi.reqReceive(req.id, {
@@ -1544,14 +1658,22 @@ function ReceiveModal({
           fileId,
           note: note.trim(),
           itemModes,
+          itemQtys: numericQtys,
+          closeShort: hasShortRemainder ? closeShort : false,
         }),
     );
     if (res) {
+      const isDone = res.requisition.status === 'received';
       toast(
-        bi(
-          `验收完成：补货 ${res.restockedItems.length} 项，新建入库 ${res.createdItems.length} 项`,
-          `Received: restocked ${res.restockedItems.length}, created ${res.createdItems.length} supply item(s)`,
-        ),
+        isDone
+          ? bi(
+              `验收完成：补货 ${res.restockedItems.length} 项，新建入库 ${res.createdItems.length} 项`,
+              `Received: restocked ${res.restockedItems.length}, created ${res.createdItems.length} supply item(s)`,
+            )
+          : bi(
+              `部分到货已入库（补货 ${res.restockedItems.length}，新建 ${res.createdItems.length}），剩余待继续验收`,
+              `Partial receipt stocked (${res.restockedItems.length} restocked, ${res.createdItems.length} created); remaining stays in transit`,
+            ),
         'ok',
       );
       await onSaved();
@@ -1563,7 +1685,7 @@ function ReceiveModal({
     <Modal
       title={<><Icon name="box" /> {bi('确认到货并自动入库', 'Confirm Receipt & Auto-Restock')} · {req.code}</>}
       onClose={onClose}
-      width={620}
+      width={660}
       footer={
         <>
           <button className="btn" onClick={onClose}>{bi('取消', 'Cancel')}</button>
@@ -1575,8 +1697,8 @@ function ReceiveModal({
     >
       <div className="notice" style={{ marginBottom: 10 }}>
         {bi(
-          `验收确认后将原子写入「物料登记与领用」台账${chosen ? `，并同步写入供应商「${chosen.vendor}」` : ''}。`,
-          `Confirming receipt atomically updates the Supplies ledger${chosen ? ` with vendor "${chosen.vendor}"` : ''}.`,
+          `验收确认后将按本次实收数量原子写入「物料登记与领用」台账${chosen ? `，并同步写入供应商「${chosen.vendor}」` : ''}。支持分批收货。`,
+          `Confirming receipt atomically stocks the entered quantities into Supplies${chosen ? ` with vendor "${chosen.vendor}"` : ''}. Supports partial batches.`,
         )}
       </div>
 
@@ -1585,12 +1707,20 @@ function ReceiveModal({
           <span>{bi('验收人 *', 'Receiver *')}</span>
           <input
             className="input"
+            list="proc-receive-hr-employees"
             value={receiver}
             onChange={(e) => setReceiver(e.target.value)}
             placeholder={bi('填写收货验收人', 'Name of receiver')}
             autoFocus
             data-testid="proc-receiver-input"
           />
+          <datalist id="proc-receive-hr-employees">
+            {hrEmployees.map((emp) => (
+              <option key={emp.id} value={emp.name}>
+                {[emp.empCode, emp.department].filter(Boolean).join(' · ')}
+              </option>
+            ))}
+          </datalist>
         </label>
         <label className="form-row grow">
           <span>{bi('到货验收日期', 'Received Date')}</span>
@@ -1607,32 +1737,65 @@ function ReceiveModal({
       {req.items.length > 0 && (
         <div className="v5-social-nested" style={{ marginTop: 8, marginBottom: 8 }}>
           <div className="v5-social-nested-head">
-            <span className="small muted">{bi('将自动入库的明细', 'Items to Auto-Stock')}</span>
+            <span className="small muted">{bi('本次到货实收明细（可修改为部分收货数量）', 'Items to Receive (Editable for Partial Delivery)')}</span>
           </div>
-          {req.items.map((it) => (
-            <div key={it.id} className="row between center gap wrap" style={{ padding: '4px 0' }}>
-              <div className="row gap center wrap">
-                <b>{it.name}</b>
-                {it.spec && <span className="muted small">{it.spec}</span>}
-                <span className="pill mono">+{it.qty} {it.unit}</span>
-              </div>
-              {it.adminItemId ? (
-                <span className="v5-status-pill st-active">{bi('自动补货至现有台账', 'Restock Existing Item')}</span>
-              ) : (
-                <div className="row gap center">
-                  <span className="v5-status-pill mode-reusable">{bi('新建台账', 'Create New')}</span>
-                  <select
-                    className="input input-sm"
-                    value={itemModes[it.id] ?? 'consumable'}
-                    onChange={(e) => setItemModes({ ...itemModes, [it.id]: e.target.value as AdminItemMode })}
-                  >
-                    <option value="consumable">{bi('消耗品', 'Consumable')}</option>
-                    <option value="reusable">{bi('可借还资产', 'Reusable')}</option>
-                  </select>
+          {req.items.map((it) => {
+            const rem = Math.max(0, it.qty - it.receivedQty);
+            return (
+              <div key={it.id} className="row between center gap wrap" style={{ padding: '4px 0' }}>
+                <div className="row gap center wrap">
+                  <b>{it.name}</b>
+                  {it.spec && <span className="muted small">{it.spec}</span>}
+                  <span className="muted small mono">
+                    {bi(`已收 ${it.receivedQty}/${it.qty} ${it.unit}`, `rcvd ${it.receivedQty}/${it.qty} ${it.unit}`)}
+                  </span>
                 </div>
-              )}
-            </div>
-          ))}
+                <div className="row gap center wrap">
+                  <label className="row gap center small">
+                    <span className="muted">{bi('本次实收', 'Receive')}</span>
+                    <input
+                      className="input input-sm mono"
+                      style={{ width: 72 }}
+                      type="number"
+                      min={0}
+                      max={rem}
+                      disabled={rem === 0}
+                      value={itemQtys[it.id] ?? String(rem)}
+                      onChange={(e) => setItemQtys({ ...itemQtys, [it.id]: e.target.value })}
+                      data-testid={`proc-receive-qty-${it.id}`}
+                    />
+                    <span className="muted">/ {rem} {it.unit}</span>
+                  </label>
+                  {it.adminItemId ? (
+                    <span className="v5-status-pill st-active">{bi('补货至现有台账', 'Restock Existing')}</span>
+                  ) : (
+                    <div className="row gap center">
+                      <span className="v5-status-pill mode-reusable">{bi('新建台账', 'Create New')}</span>
+                      <select
+                        className="input input-sm"
+                        value={itemModes[it.id] ?? 'consumable'}
+                        onChange={(e) => setItemModes({ ...itemModes, [it.id]: e.target.value as AdminItemMode })}
+                      >
+                        <option value="consumable">{bi('消耗品', 'Consumable')}</option>
+                        <option value="reusable">{bi('可借还资产', 'Reusable')}</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {hasShortRemainder && (
+            <label className="checkbox small" style={{ marginTop: 8 }}>
+              <input
+                type="checkbox"
+                checked={closeShort}
+                onChange={(e) => setCloseShort(e.target.checked)}
+                data-testid="proc-receive-close-short"
+              />
+              {bi('短收结案（剩余未到货不再补收，直接将请购单标为「已验收入库」）', 'Short-close (mark requisition as fully received without waiting for remainder)')}
+            </label>
+          )}
         </div>
       )}
 

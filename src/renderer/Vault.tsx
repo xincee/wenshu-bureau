@@ -94,20 +94,43 @@ function VaultLocked({ st, onOpened }: { st: VaultStatus; onOpened: () => void }
   );
 }
 
+function openHttpUrl(url: string) {
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return;
+  const openUrl = (api as { openUrl?: (u: string) => Promise<void> }).openUrl;
+  if (typeof openUrl === 'function') {
+    void attempt(() => openUrl(trimmed));
+  } else {
+    window.open(trimmed, '_blank', 'noopener,noreferrer');
+  }
+}
+
 function VaultOpen({ st, onLocked, onSelectFile, selectedFile }: { st: VaultStatus; onLocked: () => void; onSelectFile: (id: number) => void; selectedFile: FileRow | null }) {
   const { bi } = useLocale();
   const [q, setQ] = useState('');
+  const [allEntries, setAllEntries] = useState<VaultEntrySummary[]>([]);
   const [list, setList] = useState<VaultEntrySummary[]>([]);
   const [cur, setCur] = useState<string | null>(null);
   const [editing, setEditing] = useState<Partial<Detail> | null>(null);
   const [changing, setChanging] = useState(false);
-  const reload = async () => {
-    const r = await attempt(() => api.vaultList(q));
-    if (r) setList(r);
-    else onLocked();
+  const seqRef = useRef(0);
+  const reload = async (query = q) => {
+    const seq = ++seqRef.current;
+    const all = await attempt(() => api.vaultList(''));
+    if (seq !== seqRef.current) return;
+    if (!all) return onLocked();
+    setAllEntries(all);
+    if (!query.trim()) {
+      setList(all);
+    } else {
+      const filtered = await attempt(() => api.vaultList(query));
+      if (seq !== seqRef.current) return;
+      if (filtered) setList(filtered);
+      else onLocked();
+    }
   };
   useEffect(() => {
-    void reload();
+    void reload(q);
   }, [q]);
   const lock = async () => {
     await api.vaultLock();
@@ -140,9 +163,9 @@ function VaultOpen({ st, onLocked, onSelectFile, selectedFile }: { st: VaultStat
         </div>
         <div className="vault-detail">
           {editing ? (
-            <EntryEditor initial={editing} all={list} onCancel={() => setEditing(null)} onSaved={async (uuid) => { setEditing(null); setCur(uuid); await reload(); }} />
+            <EntryEditor initial={editing} all={allEntries} onCancel={() => setEditing(null)} onSaved={async (uuid) => { setEditing(null); setCur(uuid); await reload(); }} />
           ) : cur ? (
-            <EntryView uuid={cur} all={list} onEdit={(d) => setEditing(d)} onDeleted={async () => { setCur(null); await reload(); }} onSelectFile={onSelectFile} onLocked={onLocked} />
+            <EntryView uuid={cur} all={allEntries} onEdit={(d) => setEditing(d)} onDeleted={async () => { setCur(null); await reload(); }} onSelectFile={onSelectFile} onSelectEntry={(u) => { setCur(u); setEditing(null); }} onLocked={onLocked} />
           ) : (
             <div className="empty-state"><p>选择左边的条目查看；账号可以关联素材文件（如营业执照、授权书），在文件详情里也能看到。</p></div>
           )}
@@ -153,7 +176,7 @@ function VaultOpen({ st, onLocked, onSelectFile, selectedFile }: { st: VaultStat
   );
 }
 
-function EntryView({ uuid, all, onEdit, onDeleted, onSelectFile, onLocked }: { uuid: string; all: VaultEntrySummary[]; onEdit: (d: Detail) => void; onDeleted: () => void; onSelectFile: (id: number) => void; onLocked: () => void }) {
+function EntryView({ uuid, all, onEdit, onDeleted, onSelectFile, onSelectEntry, onLocked }: { uuid: string; all: VaultEntrySummary[]; onEdit: (d: Detail) => void; onDeleted: () => void; onSelectFile: (id: number) => void; onSelectEntry: (uuid: string) => void; onLocked: () => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
@@ -202,10 +225,27 @@ function EntryView({ uuid, all, onEdit, onDeleted, onSelectFile, onLocked }: { u
             </>
           )}
         </dd>
-        <dt>网址</dt><dd>{d.url || <span className="muted">—</span>} {d.url && <button className="link" onClick={() => copy('URL')}>复制</button>}</dd>
+        <dt>网址</dt>
+        <dd>
+          {d.url || <span className="muted">—</span>}
+          {d.url && <button type="button" className="link" onClick={() => copy('URL')}>复制</button>}
+          {/^https?:\/\//i.test((d.url ?? '').trim()) && (
+            <button type="button" className="link" onClick={() => openHttpUrl(d.url)} data-testid="vault-open-url">打开网址</button>
+          )}
+        </dd>
         <dt>备注</dt><dd className="pre">{d.notes || <span className="muted">—</span>}</dd>
         <dt>关联文件</dt><dd>{d.files.length ? d.files.map((f) => <button key={f.id} className="chip" onClick={() => onSelectFile(f.id)}><Icon name="file" size={11} /> {f.name}</button>) : <span className="muted">—</span>}</dd>
-        <dt>关联账号</dt><dd>{d.linkedEntries.length ? d.linkedEntries.map((u) => <span key={u} className="chip">{all.find((x) => x.uuid === u)?.title ?? '（已删除）'}</span>) : <span className="muted">—</span>}</dd>
+        <dt>关联账号</dt>
+        <dd>
+          {d.linkedEntries.length ? d.linkedEntries.map((u) => {
+            const target = all.find((x) => x.uuid === u);
+            return target ? (
+              <button key={u} type="button" className="chip" onClick={() => onSelectEntry(u)} data-testid="vault-linked-entry">{target.title}</button>
+            ) : (
+              <span key={u} className="chip">（已删除）</span>
+            );
+          }) : <span className="muted">—</span>}
+        </dd>
         <dt>修改时间</dt><dd className="muted">{fmtDate(d.modified, true)}</dd>
       </dl>
     </div>

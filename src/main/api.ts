@@ -1,5 +1,7 @@
-import {attendanceMonth} from '../core/attendance-store';
-import {officeSheets,readTables} from '../core/office-sheets';
+import { attendanceMonth, applyCarryFixedPay, type AttendanceLoadOptions } from '../core/attendance-store';
+import { attendanceRows, validateMonth, type Month, type SavedMonth } from '../core/attendance';
+import { blankPayroll, exportPayrollCsv, payroll, type PayrollExportRow } from '../core/payroll';
+import { officeSheets, listOfficeSheets, readTables } from '../core/office-sheets';
 import { renderDiagram } from './share-diagram';
 import { projectShare, selectedParts, shareDocx, type ShareChoice } from '../core/project-share';
 import { readSnapshot as readReviewSnapshot } from '../core/lattice';
@@ -37,7 +39,7 @@ import {contractDraft} from '../core/contract-draft';
 import {listContracts,saveContract} from '../core/contract-archive';
 import {callOfficeSkill} from '../core/office-tool-call';
 import {localSkill,decisionReport,type OfficeSkill,type SkillInput,type SkillOutput} from '../core/office-skills';
-import {agendaBrief, officeAgenda} from '../core/office-agenda';
+import {agendaBrief, officeAgenda, type OpsSummary} from '../core/office-agenda';
 import {extractSaleText} from '../core/trade-ai';
 import {exportTrade} from '../core/trade-export';
 import { archiveForm, signPayment, listFormEntries, readForm, validCompany } from '../core/form-archive';
@@ -58,7 +60,7 @@ import { fullHash, imageSize, partialHash } from '../core/scanner';
 import { buildPlan, markPlanSkips, runPlan, undoBatch } from '../core/service';
 import { defaultConfig, type AppConfig, type FileRow, type QueryFilter, type Store } from '../core/store';
 import type { ThemeId } from '../core/theme';
-import { autoBackup, backupDbBytes, listBackups, makeBackup, readBackup, stamp } from '../core/backup';
+import { autoBackup, backupDbBytes, checkDbIntegrity, listBackups, makeBackup, readBackup, stamp } from '../core/backup';
 import { buildDailySummary, type DailySummary } from '../core/daily';
 import { applyOnboarding, getQuickFolders, ONBOARDING_TEMPLATES, previewOnboarding, type OnboardingResult, type OnboardingSummary } from '../core/onboarding';
 import { buildWeeklyReportMarkdown, buildWorkLog, type WorkLogOptions } from '../core/worklog';
@@ -164,6 +166,7 @@ export class Api {
   private docLoopRunning = false;
   private contentPaused = false;
   private lastContent: { id: number; name: string; at: number } | null = null;
+  private contentErrors = new Map<number, string>();
   vault = new Vault();
   private clipTimer: NodeJS.Timeout | null = null;
   private clipSecret: string | null = null;
@@ -262,9 +265,68 @@ export class Api {
   maybeAutoBackup(force = false): string | null {
     this.store.save();
     const cfg = this.store.getConfig();
-    const file = autoBackup(this.paths.backups, () => this.store.export(), app.getVersion(), { lastAt: force ? 0 : cfg.lastAutoBackupAt, force });
+    const file = autoBackup(this.paths.backups, () => this.store.export(), app.getVersion(), {
+      lastAt: force ? 0 : cfg.lastAutoBackupAt,
+      maxCopies: cfg.autoBackupKeep ?? 7,
+      force,
+    });
     if (file) this.store.setConfig({ lastAutoBackupAt: Date.now() });
     return file;
+  }
+
+  private opsSummary(): OpsSummary {
+    const out: OpsSummary = {
+      hrAlerts: 0,
+      hrUnsigned: 0,
+      hrExpiring: 0,
+      hrSocialPending: 0,
+      commitOverdue: 0,
+      commitDue30: 0,
+      expPending: 0,
+      expApprovedUnpaid: 0,
+      advOpen: 0,
+      procInFlight: 0,
+      procOrdered: 0,
+      agendaTotal: 0,
+      agendaOverdue: 0,
+      agendaShipments: 0,
+      agendaApprovals: 0,
+      agendaInvoices: 0,
+    };
+    try {
+      const h = hr.hrSummary(this.store);
+      out.hrUnsigned = h.unsignedContractCount;
+      out.hrExpiring = h.expiringContractCount;
+      out.hrSocialPending = h.socialPendingCount;
+      out.hrAlerts = h.unsignedContractCount + h.expiringContractCount + h.socialPendingCount;
+    } catch { /* ignore */ }
+    try {
+      const cm = commitments.commitmentsSummary(this.store);
+      out.commitOverdue = cm.overdueCount;
+      out.commitDue30 = cm.due30Count;
+    } catch { /* ignore */ }
+    try {
+      const ex = expenses.expenseSummary(this.store);
+      out.expPending = ex.pendingApprovalCount;
+      out.expApprovedUnpaid = ex.approvedUnpaidCount;
+      out.advOpen = ex.openAdvanceCount;
+    } catch { /* ignore */ }
+    try {
+      const pr = procurement.procurementSummary(this.store);
+      out.procInFlight = pr.quotingCount + pr.approvedCount + pr.orderedCount;
+      out.procOrdered = pr.orderedCount;
+    } catch { /* ignore */ }
+    try {
+      const ag = officeAgenda(trades.tradeList(this.store), invoices.invoiceList(this.store));
+      out.agendaTotal = ag.length;
+      for (const t of ag) {
+        if (t.group === '回款逾期') out.agendaOverdue++;
+        else if (t.group === '发货跟进') out.agendaShipments++;
+        else if (t.group === '付款签批') out.agendaApprovals++;
+        else if (t.group === '发票核对') out.agendaInvoices++;
+      }
+    } catch { /* ignore */ }
+    return out;
   }
 
   // ------------------------------------------------------------------ state
@@ -295,6 +357,7 @@ export class Api {
       kb: kb.kbCounts(this.store),
       kbTypes: kb.kbTypes(this.store),
       admin: admin.adminSummary(this.store),
+      ops: this.opsSummary(),
       ai: { enabled: this.aiConfig().enabled, ready: aiReady(this.aiConfig()) },
     };
   }
@@ -607,6 +670,25 @@ export class Api {
   openDataDir(sub?: string) {
     void shell.openPath(sub ? path.join(this.paths.userData, sub) : this.paths.userData);
   }
+  async openPath(filePath: string) {
+    const raw = String(filePath ?? '').trim();
+    if (!raw || !fs.existsSync(raw)) throw new Error('文件不存在或已被移动');
+    const err = await shell.openPath(raw);
+    if (err) throw new Error(err);
+  }
+  showPathInFolder(filePath: string) {
+    const raw = String(filePath ?? '').trim();
+    if (!raw || !fs.existsSync(raw)) throw new Error('文件不存在或已被移动');
+    shell.showItemInFolder(raw);
+  }
+  revealPath(filePath: string) {
+    this.showPathInFolder(filePath);
+  }
+  async openUrl(url: string) {
+    const u = String(url ?? '').trim();
+    if (!/^https?:\/\//i.test(u)) throw new Error('仅支持打开 http:// 或 https:// 网址');
+    await shell.openExternal(u);
+  }
 
   // ------------------------------------------------------------------ backup
   listAutoBackups() {
@@ -619,7 +701,7 @@ export class Api {
     let file = target;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-      const r = await dialog.showSaveDialog(win, { title: '导出素库备份', defaultPath: `素库备份-${stamp()}.sukubak`, filters: [{ name: '素库备份', extensions: ['sukubak'] }] });
+      const r = await dialog.showSaveDialog(win, { title: '导出文枢备份', defaultPath: `文枢备份-${stamp()}.sukubak`, filters: [{ name: '文枢备份', extensions: ['sukubak'] }] });
       if (r.canceled || !r.filePath) return null;
       file = r.filePath;
     }
@@ -627,11 +709,25 @@ export class Api {
     fs.writeFileSync(file, makeBackup(this.store.export(), app.getVersion()));
     return file;
   }
+  async restoreBackupFile(filePath: string) {
+    const raw = String(filePath ?? '').trim();
+    if (!raw) throw new Error('备份文件路径不能为空');
+    const abs = path.resolve(raw);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error('找不到指定的备份文件');
+    const inBackups = isInside(this.paths.backups, abs);
+    if (!inBackups && !abs.toLowerCase().endsWith('.sukubak')) {
+      throw new Error('请选择有效的文枢备份文件（.sukubak）');
+    }
+    return this.importBackup(abs);
+  }
+  dbIntegrityCheck() {
+    return checkDbIntegrity(this.store);
+  }
   async importBackup(source?: string) {
     let file = source;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-      const r = await dialog.showOpenDialog(win, { title: '从备份恢复', properties: ['openFile'], filters: [{ name: '素库备份', extensions: ['sukubak'] }] });
+      const r = await dialog.showOpenDialog(win, { title: '从备份恢复', properties: ['openFile'], filters: [{ name: '文枢备份', extensions: ['sukubak'] }] });
       if (r.canceled || !r.filePaths[0]) return null;
       file = r.filePaths[0];
     }
@@ -644,12 +740,17 @@ export class Api {
     if (this.content) {
       // File ids in the restored data may differ: the text index is rebuilt from scratch.
       this.content.clear();
+      this.contentErrors.clear();
       this.store.run('UPDATE files SET text_status = NULL');
       this.attachContent(this.content);
     }
     this.vault.lock();
     await this.startAll();
     this.kickContent();
+    const cfg = this.store.getConfig();
+    this.hooks.themeChanged?.(cfg.theme ?? 'standard');
+    this.hooks.configChanged?.(cfg);
+    this.hooks.trayRefresh?.();
     return { file, createdAt: data.createdAt };
   }
 
@@ -685,6 +786,7 @@ export class Api {
       projects: projects.listProjects(this.store, { archived: false }).slice(0, 6),
       kb: kb.kbCounts(this.store),
       admin: admin.adminSummary(this.store),
+      ops: this.opsSummary(),
     };
   }
 
@@ -784,10 +886,19 @@ export class Api {
     const today = reminders.ymd();
     const daily = attention.length > 0 && this.store.getKv('reminders_notified_day') !== today;
     const show = daily ? attention : fresh;
-    if (show.length && notify && this.store.getConfig().notifyReminders !== false) {
+    const cfg = this.store.getConfig();
+    if (show.length && notify && cfg.notifyReminders !== false) {
       const first = show[0];
-      const body = show.length === 1 ? `${first.title}\n${reminders.reminderText(first)}` : `${first.title}，${reminders.reminderText(first)}\n共 ${show.length} 项到期提醒，打开素库查看`;
-      this.hooks.notify?.('文枢 · 到期提醒', body);
+      const isEn = cfg.locale === 'en';
+      const title = isEn ? 'Bureau · Reminders' : '文枢 · 到期提醒';
+      const body = isEn
+        ? (show.length === 1
+          ? `${first.title}\n${reminders.reminderText(first, true)}`
+          : `${first.title}, ${reminders.reminderText(first, true)}\n${show.length} reminders due — open Bureau to review`)
+        : (show.length === 1
+          ? `${first.title}\n${reminders.reminderText(first)}`
+          : `${first.title}，${reminders.reminderText(first)}\n共 ${show.length} 项到期提醒，打开文枢查看`);
+      this.hooks.notify?.(title, body);
     }
     if (daily) this.store.setKv('reminders_notified_day', today);
     if (fresh.length) reminders.markNotified(this.store, fresh);
@@ -900,7 +1011,21 @@ export class Api {
     });
     const total = per.reduce((a, b) => a + b.total, 0);
     const done = per.reduce((a, b) => a + b.done, 0);
-    return { roots: per, total, done, paused: this.contentPaused, current: this.lastContent && Date.now() - this.lastContent.at < 120000 ? this.lastContent.name : null, indexed: this.content?.count() ?? 0 };
+    const errors = per.reduce((a, b) => a + b.errors, 0);
+    let lastError: string | null = null;
+    if (errors > 0 && this.contentErrors.size > 0) {
+      for (const msg of this.contentErrors.values()) lastError = msg;
+    }
+    return {
+      roots: per,
+      total,
+      done,
+      errors,
+      lastError,
+      paused: this.contentPaused,
+      current: this.lastContent && Date.now() - this.lastContent.at < 120000 ? this.lastContent.name : null,
+      indexed: this.content?.count() ?? 0,
+    };
   }
 
   pauseContent(paused: boolean) {
@@ -931,14 +1056,18 @@ export class Api {
             const text = await extractDocText(String(r.path), String(r.ext));
             if (text) {
               this.content.set(Number(r.id), text, 'text');
+              this.contentErrors.delete(Number(r.id));
               this.store.run('UPDATE files SET text_status = ?, text_at = ? WHERE id = ?', ['ok', Date.now(), r.id]);
               this.onContentIndexed(Number(r.id), text, 'text');
             } else {
               status = 'empty';
+              this.contentErrors.delete(Number(r.id));
               this.store.run('UPDATE files SET text_status = ?, text_at = ? WHERE id = ?', [status, Date.now(), r.id]);
             }
           } catch (e: any) {
             status = e?.message === 'too-large' ? 'skipped' : 'error';
+            if (status === 'error') this.contentErrors.set(Number(r.id), String(e?.message ?? e).slice(0, 160));
+            else this.contentErrors.delete(Number(r.id));
             this.store.run('UPDATE files SET text_status = ?, text_at = ? WHERE id = ?', [status, Date.now(), r.id]);
           }
           this.lastContent = { id: Number(r.id), name: String(r.name), at: Date.now() };
@@ -1011,7 +1140,7 @@ export class Api {
   }
 
   /** Result from the OCR window. */
-  saveContentResult(id: number, res: { text?: string; method?: string; status: string; pages?: string[]; totalPages?: number }) {
+  saveContentResult(id: number, res: { text?: string; method?: string; status: string; pages?: string[]; totalPages?: number; error?: string }) {
     this.contentRunning.delete(id);
     const priority = this.clueOcrInFlight.get(id);
     this.clueOcrInFlight.delete(id);
@@ -1041,6 +1170,8 @@ export class Api {
     }
     if (res.status === 'ok' && text.trim()) this.content?.set(id, text, method, starts, res.totalPages);
     const status = res.status === 'ok' && !text.trim() ? 'empty' : res.status;
+    if (status === 'error') this.contentErrors.set(id, String(res.error ?? '提取或 OCR 失败').slice(0, 160));
+    else this.contentErrors.delete(id);
     this.store.run('UPDATE files SET text_status = ?, text_at = ? WHERE id = ?', [status, Date.now(), id]);
     if (res.status === 'ok' && text.trim()) this.onContentIndexed(id, text, method);
     const f = this.store.get<{ name: string }>('SELECT name FROM files WHERE id = ?', [id]);
@@ -1053,7 +1184,7 @@ export class Api {
   getFileText(id: number) {
     const t = this.content?.get(id);
     const f = this.store.get<{ text_status: string | null }>('SELECT text_status FROM files WHERE id = ?', [id]);
-    return { status: f?.text_status ?? null, text: t?.text ?? '', method: t?.method ?? '' };
+    return { status: f?.text_status ?? null, text: t?.text ?? '', method: t?.method ?? '', error: this.contentErrors.get(id) ?? '' };
   }
 
   boardFileTextState(projectId:number, fileId:number) {
@@ -1081,8 +1212,23 @@ export class Api {
   /** Re-run extraction for one file (e.g. after OCR failed). */
   redoContent(id: number) {
     this.content?.remove([id]);
+    this.contentErrors.delete(id);
     this.store.run('UPDATE files SET text_status = NULL WHERE id = ?', [id]);
     this.kickContent();
+  }
+
+  /** Re-queue all files whose text extraction / OCR failed (`text_status = 'error'`). */
+  retryFailedContent(rootId?: number): number {
+    const where = rootId ? "text_status = 'error' AND root_id = ?" : "text_status = 'error'";
+    const params = rootId ? [rootId] : [];
+    const ids = this.store.all<{ id: number }>(`SELECT id FROM files WHERE ${where}`, params).map((r) => Number(r.id));
+    if (!ids.length) return 0;
+    for (const id of ids) this.contentErrors.delete(id);
+    this.store.run(`UPDATE files SET text_status = NULL WHERE ${where}`, params);
+    this.contentPaused = false;
+    this.kickContent();
+    this.emit({ type: 'content-progress', ...this.contentStatus() });
+    return ids.length;
   }
 
   /** First part of a text file for the quick preview (UTF-8 / GBK). */
@@ -1098,6 +1244,14 @@ export class Api {
     } finally {
       fs.closeSync(fd);
     }
+  }
+  /** On-demand text extraction for DOCX/PPTX QuickLook fallback. */
+  async previewDocText(id: number): Promise<{ text: string; truncated: boolean }> {
+    const f = this.store.getFile(id);
+    if (!f) throw new Error('文件不存在');
+    if (!fs.existsSync(f.path)) throw new Error('原文件不可访问');
+    const text = await extractDocText(f.path, f.ext);
+    return { text: text ?? '', truncated: false };
   }
   previewTable(id: number) {
     const f = this.store.getFile(id);
@@ -1632,13 +1786,13 @@ export class Api {
   }
 
   /** 问答 without AI: best-matching entries, then passages of file text. */
-  kbAsk(question: string) {
-    return ask(this.store, this.content, String(question ?? ''));
+  kbAsk(question: string, opts?: { excludePersonal?: boolean }) {
+    return ask(this.store, this.content, String(question ?? ''), opts);
   }
   /** 「AI 回答」: only from what kbAsk found; the model is not called when that is nothing. */
-  async kbAiAnswer(question: string) {
+  async kbAiAnswer(question: string, opts?: { excludePersonal?: boolean }) {
     const send = this.aiChat();
-    return runAnswer(ask(this.store, this.content, String(question ?? '')), this.aiConfig().budgetChars, send);
+    return runAnswer(ask(this.store, this.content, String(question ?? ''), opts), this.aiConfig().budgetChars, send);
   }
 
   private draftFiles(scope: DraftScope): { files: DraftFile[]; noText: number } {
@@ -1735,7 +1889,7 @@ export class Api {
     const raw = String(filePath ?? '').trim();
     if (!raw) throw new Error('文件路径不能为空');
     const abs = path.resolve(raw);
-    if (!fs.existsSync(abs)) throw new Error(`找不到要收进素库的文件：${abs}`);
+    if (!fs.existsSync(abs)) throw new Error(`找不到要收进文枢的文件：${abs}`);
     const st = fs.statSync(abs);
     if (!st.isFile()) throw new Error('请选择文件（如需关联整个文件夹请点「添加文件夹」）');
 
@@ -1749,7 +1903,7 @@ export class Api {
         : undefined);
     if (existing) {
       if (existing.status !== 'inbox') {
-        this.store.sendToInbox(existing.id, existing.inboxReason || '右键收进素库');
+        this.store.sendToInbox(existing.id, existing.inboxReason || '右键收进文枢');
         this.store.save();
         this.emit({ type: 'index-changed', added: 0 });
       }
@@ -1765,7 +1919,7 @@ export class Api {
       this.afterScan(res.newIds, res.updatedIds);
       const addedRow = this.store.getFileByPath(abs) ?? (res.newIds[0] ? this.store.getFile(res.newIds[0]) : undefined);
       if (addedRow && addedRow.status !== 'inbox') {
-        this.store.sendToInbox(addedRow.id, '右键收进素库');
+        this.store.sendToInbox(addedRow.id, '右键收进文枢');
       }
       this.store.save();
       this.emit({ ...res, type: 'index-changed' });
@@ -1796,7 +1950,7 @@ export class Api {
     const now = Date.now();
     this.store.run(
       `INSERT INTO files (root_id, path, rel_path, name, ext, kind, size, mtime, hash_partial, width, height, suggested_category, status, inbox_reason, original_name, added_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'inbox', '右键收进素库', ?, ?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'inbox', '右键收进文枢', ?, ?)`,
       [extRoot.id, abs, name, name, extOf(name), kind, size, mtime, hash, dims?.width ?? null, dims?.height ?? null, cls.category, name, now],
     );
     const id = this.store.lastId();
@@ -1804,7 +1958,7 @@ export class Api {
     if (sugg.length) this.store.setSuggestions(id, sugg);
     this.afterScan([id], []);
     if (this.store.getFile(id)?.status !== 'inbox') {
-      this.store.sendToInbox(id, '右键收进素库');
+      this.store.sendToInbox(id, '右键收进文枢');
     }
     this.store.save();
     this.emit({ type: 'index-changed', added: 1 });
@@ -2331,8 +2485,37 @@ export class Api {
     return {group,source,indexed};
   }
 
-  attendanceMonth(id:number|null,month:string,write?:import('../core/attendance').SavedMonth){
-    return attendanceMonth(this.store,id,month,write);
+  attendanceMonth(id: number | null, month: string, write?: SavedMonth, opts?: AttendanceLoadOptions) {
+    return attendanceMonth(this.store, id, month, write, opts);
+  }
+
+  attendanceCarryFixedPay(id: number | null, month: string) {
+    return applyCarryFixedPay(this.store, id, month);
+  }
+
+  async payrollSaveCsv(id: number | null, month: string, data?: Month): Promise<{ file: string; rows: number } | null> {
+    let m: Month;
+    if (data !== undefined) {
+      validateMonth(data);
+      m = data;
+    } else {
+      m = attendanceMonth(this.store, id, month).data;
+    }
+    const todayStr = reminders.ymd();
+    const empByCode = new Map<string, { name: string; department: string }>();
+    try {
+      for (const e of hr.listHrEmployees(this.store)) {
+        empByCode.set(e.empCode.toLowerCase(), { name: e.name, department: e.department });
+      }
+    } catch { /* ignore */ }
+    const rows: PayrollExportRow[] = m.people.map((p) => {
+      const emp = empByCode.get(p.code.toLowerCase());
+      const pay = p.pay ?? blankPayroll();
+      const result = payroll(pay, attendanceRows(m, p, todayStr), todayStr);
+      return { code: p.code, name: emp?.name, department: emp?.department, pay, result };
+    });
+    const csv = exportPayrollCsv(month, rows);
+    return saveCsvDialog('导出月度薪资表 CSV', `文枢-薪资表-${month}.csv`, csv, rows.length);
   }
 
   async chooseOfficeSheet(){
@@ -2346,7 +2529,13 @@ export class Api {
     return {name:path.basename(file),sheets};
   }
 
-  officeSheets(id:number,fileId:number){return officeSheets(this.store,id,fileId);}
+  listOfficeSheets(projectId: number | null) {
+    return listOfficeSheets(this.store, projectId);
+  }
+
+  officeSheets(id: number | null, fileId: number) {
+    return officeSheets(this.store, id, fileId);
+  }
 
   projectTemplates(id:number,change?:import('../core/document-templates').TemplateChange) {
     return projectTemplates(this.store,id,change);
@@ -2708,7 +2897,22 @@ export class Api {
       await invoices.archiveInvoice(this.store,this.paths.userData,trades.tradeFilePath(this.paths.userData,f),f.name,f.text,{company:order.company,party:order.party,direction:order.kind==='销售'?'开票':'收票'},id);
     }
   }
-  invoiceList() {return {entries:invoices.invoiceList(this.store),root:invoices.invoiceRoot(this.store,this.paths.userData)};}
+  invoiceList() {
+    return {
+      entries: invoices.invoiceList(this.store),
+      root: invoices.invoiceRoot(this.store, this.paths.userData),
+      claims: invoices.listInvoiceClaimMap(this.store),
+    };
+  }
+  invoiceDelete(id: string) {
+    invoices.deleteInvoice(this.store, id);
+    this.hooks.trayRefresh?.();
+  }
+  async invoiceSaveCsv(): Promise<{ file: string; rows: number } | null> {
+    const csv = invoices.exportInvoicesCsv(this.store);
+    const rows = invoices.invoiceList(this.store).length;
+    return saveCsvDialog('导出发票档案 CSV', `文枢-发票档案-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+  }
   async invoiceImport(file:string,company:string,direction:invoices.InvoiceDirection,ocr='') {
     const ext=path.extname(file).slice(1).toLowerCase();
     if(!invoices.invoiceExts.includes(ext) || (await fsp.stat(file)).size>40*1024*1024)throw Error('请使用 40 MB 以内的发票文件');
@@ -3249,6 +3453,11 @@ export class Api {
     expenses.deleteAdvance(this.store, id);
     this.hooks.trayRefresh?.();
   }
+  advSettle(id: number, amountCents: number, note?: string) {
+    const res = expenses.settleAdvanceDirect(this.store, id, amountCents, note);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
   expList(filter: expenses.ExpenseFilter = {}) {
     return expenses.listExpenses(this.store, filter);
   }
@@ -3276,6 +3485,13 @@ export class Api {
     const csv = expenses.exportExpensesCsv(this.store, filter);
     const rows = expenses.listExpenses(this.store, filter).length;
     return saveCsvDialog('导出费用报销台账 CSV', `文枢-费用报销台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+  }
+  async expCreateForm(id: number) {
+    const company = this.formCompanies()[0] ?? { name: '', logo: '' };
+    const draft = expenses.buildExpenseFormDraft(this.store, id, company);
+    const { entry } = await archiveForm(this.store, this.paths.userData, draft, '草稿');
+    expenses.setExpenseFormKey(this.store, id, entry.key);
+    return entry;
   }
 
   // ------------------------------------------------------------------ admin procurement & quote comparison
@@ -3320,6 +3536,13 @@ export class Api {
     const csv = procurement.exportRequisitionsCsv(this.store, filter);
     const rows = procurement.listRequisitions(this.store, filter).length;
     return saveCsvDialog('导出行政请购台账 CSV', `文枢-行政请购台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+  }
+  async reqCreateForm(id: number) {
+    const company = this.formCompanies()[0] ?? { name: '', logo: '' };
+    const draft = procurement.buildProcurementFormDraft(this.store, id, company);
+    const { entry } = await archiveForm(this.store, this.paths.userData, draft, '草稿');
+    procurement.setRequisitionFormKey(this.store, id, entry.key);
+    return entry;
   }
 }
 

@@ -6,7 +6,7 @@ import type {
 } from '../core/commitments';
 import { daysBetween, isYmd } from '../core/calendar';
 import { FilePickerField } from './AdminModals';
-import { api as baseApi, today } from './api';
+import { api as baseApi, today, type HrEmployee } from './api';
 import { useLocale } from './i18n';
 import { attempt, confirmDialog, Icon, Modal, toast } from './ui';
 
@@ -75,6 +75,18 @@ function fmtMoney(cents: number, currency = 'CNY'): string {
   return `${currency} ${num}`;
 }
 
+function fmtCurrencyKpi(byCur: Record<string, number> | undefined, fallbackCents: number): { main: string; hint: string } {
+  const entries = Object.entries(byCur ?? {})
+    .filter(([, v]) => v > 0)
+    .sort(([a], [b]) => (a === 'CNY' ? -1 : b === 'CNY' ? 1 : a.localeCompare(b)));
+  if (entries.length === 0) return { main: fmtMoney(fallbackCents, 'CNY'), hint: '' };
+  if (entries.length === 1) return { main: fmtMoney(entries[0][1], entries[0][0]), hint: '' };
+  return {
+    main: fmtMoney(entries[0][1], entries[0][0]),
+    hint: entries.map(([c, v]) => fmtMoney(v, c)).join(' + '),
+  };
+}
+
 function centsToYuanText(cents: number | undefined | null): string {
   if (cents === undefined || cents === null || !Number.isFinite(cents)) return '';
   if (cents === 0) return '0';
@@ -100,8 +112,10 @@ const EMPTY_SUMMARY: CommitmentsSummary = {
   monthlyBurnByCurrency: {},
   due30Count: 0,
   due30Cents: 0,
+  due30ByCurrency: {},
   overdueCount: 0,
   overdueCents: 0,
+  overdueByCurrency: {},
   activeCount: 0,
   pausedCount: 0,
   endedCount: 0,
@@ -187,10 +201,12 @@ function makeDraft(item?: Commitment, defaultCategory?: CommitmentCategory): Com
 
 function CommitmentEditorModal({
   initial,
+  hrEmployees,
   onClose,
   onSaved,
 }: {
   initial: CommitmentDraft;
+  hrEmployees: HrEmployee[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -386,10 +402,18 @@ function CommitmentEditorModal({
           <span>{bi('内部负责人', 'Internal Owner')}</span>
           <input
             className="input"
+            list="commit-hr-employees"
             value={d.owner}
             onChange={(e) => setD({ ...d, owner: e.target.value })}
-            placeholder={bi('跟进续费/年检的同事', 'Person responsible')}
+            placeholder={bi('跟进续费/年检的同事（支持花名册联想）', 'Person responsible (HR autocomplete)')}
           />
+          <datalist id="commit-hr-employees">
+            {hrEmployees.map((emp) => (
+              <option key={emp.id} value={emp.name}>
+                {[emp.empCode, emp.department].filter(Boolean).join(' · ')}
+              </option>
+            ))}
+          </datalist>
         </label>
       </div>
 
@@ -663,6 +687,7 @@ export function CommitmentsDesk({
   const { bi } = useLocale();
   const [items, setItems] = useState<Commitment[]>([]);
   const [allItems, setAllItems] = useState<Commitment[]>([]);
+  const [hrEmployees, setHrEmployees] = useState<HrEmployee[]>([]);
   const [logs, setLogs] = useState<CommitmentLog[]>([]);
   const [summary, setSummary] = useState<CommitmentsSummary>(EMPTY_SUMMARY);
 
@@ -683,16 +708,18 @@ export function CommitmentsDesk({
       category: category || undefined,
       status: status || undefined,
     };
-    const [filtered, full, sum, logList] = await Promise.all([
+    const [filtered, full, sum, logList, hrs] = await Promise.all([
       api.commitList(filter),
       api.commitList({}),
       api.commitSummary(todayStr),
       api.commitLogs(logCommitmentId > 0 ? logCommitmentId : undefined),
+      baseApi.hrList().catch(() => [] as HrEmployee[]),
     ]);
     setItems(filtered);
     setAllItems(full);
     setSummary(sum);
     setLogs(logList);
+    setHrEmployees(hrs);
   }, [q, category, status, logCommitmentId, todayStr]);
 
   useEffect(() => {
@@ -713,11 +740,18 @@ export function CommitmentsDesk({
     return map;
   }, [allItems]);
 
-  const multiCurrencyHint = useMemo(() => {
-    const entries = Object.entries(summary.monthlyBurnByCurrency).filter(([, v]) => v > 0);
-    if (entries.length <= 1) return '';
-    return entries.map(([cur, v]) => fmtMoney(v, cur)).join(' + ');
-  }, [summary.monthlyBurnByCurrency]);
+  const burnKpi = useMemo(
+    () => fmtCurrencyKpi(summary.monthlyBurnByCurrency, summary.monthlyFixedBurnCents),
+    [summary.monthlyBurnByCurrency, summary.monthlyFixedBurnCents],
+  );
+  const due30Kpi = useMemo(
+    () => fmtCurrencyKpi(summary.due30ByCurrency, summary.due30Cents),
+    [summary.due30ByCurrency, summary.due30Cents],
+  );
+  const overdueKpi = useMemo(
+    () => fmtCurrencyKpi(summary.overdueByCurrency, summary.overdueCents),
+    [summary.overdueByCurrency, summary.overdueCents],
+  );
 
   const handleDelete = async (it: Commitment) => {
     const ok = await confirmDialog(
@@ -817,15 +851,16 @@ export function CommitmentsDesk({
         <div className="v5-stat-card">
           <span className="muted small">{bi('月均固定支出估算', 'Est. Monthly Fixed Burn')}</span>
           <b className="mono" data-testid="commit-kpi-burn">
-            {fmtMoney(summary.monthlyFixedBurnCents, 'CNY')}
+            {burnKpi.main}
           </b>
-          {multiCurrencyHint && <span className="muted small mono">{multiCurrencyHint}</span>}
+          {burnKpi.hint && <span className="muted small mono" data-testid="commit-kpi-burn-ccy">{burnKpi.hint}</span>}
         </div>
         <div className={`v5-stat-card ${summary.due30Count > 0 ? 'has-warn' : ''}`}>
           <span className="muted small">{bi('30天内到期（笔数 / 金额）', 'Due Within 30 Days')}</span>
           <b className="mono" data-testid="commit-kpi-due30">
-            {bi(`${summary.due30Count} 笔 · ${fmtMoney(summary.due30Cents)}`, `${summary.due30Count} · ${fmtMoney(summary.due30Cents)}`)}
+            {bi(`${summary.due30Count} 笔 · ${due30Kpi.main}`, `${summary.due30Count} · ${due30Kpi.main}`)}
           </b>
+          {due30Kpi.hint && <span className="muted small mono" data-testid="commit-kpi-due30-ccy">{due30Kpi.hint}</span>}
         </div>
         <div className={`v5-stat-card ${summary.overdueCount > 0 ? 'has-warn' : ''}`}>
           <span className="muted small">{bi('已逾期项', 'Overdue Items')}</span>
@@ -833,7 +868,9 @@ export function CommitmentsDesk({
             {bi(`${summary.overdueCount} 项`, `${summary.overdueCount}`)}
           </b>
           {summary.overdueCents > 0 && (
-            <span className="muted small mono">{fmtMoney(summary.overdueCents)}</span>
+            <span className="muted small mono" data-testid="commit-kpi-overdue-ccy">
+              {overdueKpi.hint || overdueKpi.main}
+            </span>
           )}
         </div>
         <div className="v5-stat-card">
@@ -1143,6 +1180,7 @@ export function CommitmentsDesk({
       {editDraft && (
         <CommitmentEditorModal
           initial={editDraft}
+          hrEmployees={hrEmployees}
           onClose={() => setEditDraft(null)}
           onSaved={refreshAll}
         />

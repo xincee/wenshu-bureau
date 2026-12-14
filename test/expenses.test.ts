@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  buildExpenseFormDraft,
   collectExpenseReminders,
   deleteAdvance,
   deleteExpense,
@@ -15,9 +16,12 @@ import {
   saveAdvance,
   saveExpense,
   SCHEMA_EXPENSES,
+  setExpenseFormKey,
   setExpenseStatus,
+  settleAdvanceDirect,
   unlinkExpenseFiles,
 } from '../src/core/expenses';
+import { archiveInvoice, deleteInvoice, exportInvoicesCsv, listInvoiceClaimMap } from '../src/core/invoices';
 import { computeReminders } from '../src/core/reminders';
 import { Store } from '../src/core/store';
 import { tmpDir, WASM } from './helpers';
@@ -532,6 +536,133 @@ describe('Module 3: Expense Claims, Travel Advances & Invoice Deduplication', ()
     expect(csv).toContain('"华东客户拜访, 含高铁与酒店"');
     expect(csv).toContain('1200.00');
     expect(csv).toContain('FP-001');
+    store.close();
+  });
+
+  it('tracks multi-currency summaries, direct cash advance settlement, form draft prefill, and invoice claim/delete/CSV', async () => {
+    const dir = tmpDir('suku-exp-v2-');
+    const store = await Store.open(path.join(dir, 'suku.db'), WASM);
+    ensureExpensesSchema(store);
+
+    // Multi-currency advances & direct cash settlement
+    const advUsd = saveAdvance(store, {
+      applicant: '林青',
+      empCode: 'E001',
+      department: '海外部',
+      kind: 'travel',
+      purpose: '德国展会备用金',
+      amountCents: 100000,
+      currency: 'USD',
+      issuedDate: '2026-11-01',
+    });
+    const advCny = saveAdvance(store, {
+      applicant: '周明',
+      department: '行政部',
+      kind: 'petty_cash',
+      purpose: '日常零星备用金',
+      amountCents: 50000,
+      currency: 'CNY',
+      issuedDate: '2026-11-02',
+    });
+    const advDraft = saveAdvance(store, {
+      applicant: '王五',
+      amountCents: 10000,
+      status: 'draft',
+    });
+
+    expect(() => settleAdvanceDirect(store, advDraft.id, 5000)).toThrow(/草稿/);
+    expect(() => settleAdvanceDirect(store, advUsd.id, 150000)).toThrow(/超过未冲余额/);
+    expect(() => settleAdvanceDirect(store, advUsd.id, 0)).toThrow(/大于 0/);
+
+    const partial = settleAdvanceDirect(store, advUsd.id, 40000, '退回部分美元现金');
+    expect(partial.status).toBe('partial');
+    expect(partial.settledCents).toBe(40000);
+    expect(partial.remainingCents).toBe(60000);
+    expect(partial.note).toContain('退回部分美元现金');
+
+    const full = settleAdvanceDirect(store, advCny.id, 50000, '银行转账退回');
+    expect(full.status).toBe('settled');
+    expect(full.remainingCents).toBe(0);
+    expect(() => settleAdvanceDirect(store, advCny.id, 100)).toThrow(/已全部结清/);
+
+    // Multi-currency expenses
+    const expTravel = saveExpense(store, {
+      applicant: '林青',
+      empCode: 'E001',
+      department: '海外部',
+      category: 'travel',
+      title: '慕尼黑差旅报销',
+      currency: 'USD',
+      claimDate: '2026-11-10',
+      items: [
+        { itemDate: '2026-11-05', feeType: '机票', description: '往返机票', amountCents: 120000, invoiceNo: 'INV-USD-001' },
+        { itemDate: '2026-11-08', feeType: '酒店', description: '展会酒店', amountCents: 80000 },
+      ],
+    });
+    setExpenseStatus(store, expTravel.id, 'paid', { paidDate: '2026-11-12' });
+
+    const expOffice = saveExpense(store, {
+      applicant: '周明',
+      department: '行政部',
+      category: 'office',
+      title: '11月办公采买',
+      currency: 'CNY',
+      claimDate: '2026-11-11',
+      items: [
+        { itemDate: '2026-11-11', feeType: '耗材', description: '打印纸', amountCents: 35000, invoiceNo: 'FP-CNY-888' },
+      ],
+    });
+
+    const sum = expenseSummary(store, '2026-11');
+    expect(sum.byCurrency).toEqual({ USD: 200000, CNY: 35000 });
+    expect(sum.monthTotalByCurrency).toEqual({ USD: 200000, CNY: 35000 });
+    expect(sum.yearPaidByCurrency).toEqual({ USD: 200000 });
+    expect(sum.openAdvanceBalanceByCurrency).toEqual({ USD: 60000 });
+
+    // Form draft prefill
+    const travelForm = buildExpenseFormDraft(store, expTravel.id);
+    expect(travelForm.title).toBe('差旅费报销单');
+    expect(travelForm.values[travelForm.fields.indexOf('申请人')]).toBe('林青');
+    expect(travelForm.values[travelForm.fields.indexOf('部门')]).toBe('海外部');
+    expect(travelForm.values[travelForm.fields.indexOf('出差期间')]).toBe('2026-11-05 ~ 2026-11-08');
+    expect(travelForm.rows).toHaveLength(2);
+    expect(travelForm.rows[0][3]).toBe('1200.00');
+
+    const officeForm = buildExpenseFormDraft(store, expOffice.id);
+    expect(officeForm.title).toBe('费用报销单');
+    expect(officeForm.values[officeForm.fields.indexOf('票据张数')]).toBe('1');
+    expect(officeForm.rows[0][3]).toBe('350.00');
+
+    setExpenseFormKey(store, expOffice.id, 'form-key-abc');
+    expect(getExpense(store, expOffice.id)?.formKey).toBe('form-key-abc');
+
+    // Invoices: claim map, delete guard (claimed / linked order), standalone delete, and CSV export
+    const invPath1 = path.join(dir, 'inv1.txt');
+    const invPath2 = path.join(dir, 'inv2.txt');
+    const invPath3 = path.join(dir, 'inv3.txt');
+    fs.writeFileSync(invPath1, '发票号码: FP-CNY-888\n开票日期: 2026-11-11\n价税合计: 350.00');
+    fs.writeFileSync(invPath2, '发票号码: FP-ORD-999\n开票日期: 2026-11-12\n价税合计: 500.00');
+    fs.writeFileSync(invPath3, '发票号码: FP-DEL-777\n开票日期: 2026-11-13\n价税合计: 100.00');
+
+    const inv1 = await archiveInvoice(store, dir, invPath1, 'inv1.txt', fs.readFileSync(invPath1, 'utf8'), { company: '测试公司', party: '得力办公' });
+    const inv2 = await archiveInvoice(store, dir, invPath2, 'inv2.txt', fs.readFileSync(invPath2, 'utf8'), { company: '测试公司', party: '某供应商' }, 'ord-123');
+    const inv3 = await archiveInvoice(store, dir, invPath3, 'inv3.txt', fs.readFileSync(invPath3, 'utf8'), { company: '测试公司', party: '零散供应商' });
+
+    const claimMap = listInvoiceClaimMap(store);
+    expect(claimMap['FP-CNY-888']?.code).toBe(expOffice.code);
+    expect(claimMap['INV-USD-001']?.code).toBe(expTravel.code);
+
+    expect(() => deleteInvoice(store, inv1.id)).toThrow(/已被报销单/);
+    expect(() => deleteInvoice(store, inv2.id)).toThrow(/已关联/);
+
+    const invCsv = exportInvoicesCsv(store);
+    expect(invCsv.startsWith('\uFEFF开票日期,方向,本方公司')).toBe(true);
+    expect(invCsv).toContain(expOffice.code);
+    expect(invCsv).toContain('FP-CNY-888');
+
+    deleteInvoice(store, inv3.id);
+    expect(store.getKv('invoice:record:' + inv3.id)).toBeUndefined();
+
     store.close();
   });
 });

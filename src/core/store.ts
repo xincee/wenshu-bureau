@@ -27,6 +27,8 @@ export interface AppConfig {
   /** Minimum pause between moves in cloud-sync folders (ms). */
   cloudDelayMs: number;
   lastAutoBackupAt?: number;
+  /** Number of daily automatic backups to keep (default 7). */
+  autoBackupKeep?: number;
   /** v0.2: quick-triage letter keys → tag or field value. */
   triageKeys?: TriageKey[];
   /** v0.2: vault file location and idle lock (the master password is never stored). */
@@ -75,6 +77,7 @@ export function defaultConfig(): AppConfig {
     categoryRules: JSON.parse(JSON.stringify(DEFAULT_CATEGORY_RULES)),
     namingRules: JSON.parse(JSON.stringify(DEFAULT_NAMING_RULES)),
     cloudDelayMs: 300,
+    autoBackupKeep: 7,
     triageKeys: JSON.parse(JSON.stringify(DEFAULT_TRIAGE_KEYS)),
     vaultIdleMinutes: 5,
     vaultClipboardSeconds: 30,

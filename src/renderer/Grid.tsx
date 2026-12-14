@@ -32,6 +32,10 @@ export function Thumb({ f, hover = true }: { f: FileRow; hover?: boolean }) {
   const [frame, setFrame] = useState<number | null>(null);
   const [broken, setBroken] = useState(false);
   const v = `${f.mtime}-${f.thumb}`;
+  useEffect(() => {
+    setBroken(false);
+    setFrame(null);
+  }, [f.id, v]);
   if (f.thumb === 'ok' && !broken) {
     const scrub = hover && f.kind === 'video' && f.thumbFrames > 0;
     return (
@@ -67,8 +71,8 @@ export function Thumb({ f, hover = true }: { f: FileRow; hover?: boolean }) {
   return <Placeholder f={f} note={note} />;
 }
 
-export function Card({ f, selected, focused, onClick, onDoubleClick, inbox, onAccept, q = '', onMenu }: {
-  f: FileRow; selected: boolean; focused: boolean; inbox: boolean; q?: string;
+export function Card({ f, selected, focused, onClick, onDoubleClick, inbox, onAccept, q = '', onMenu, dragIds }: {
+  f: FileRow; selected: boolean; focused: boolean; inbox: boolean; q?: string; dragIds?: number[];
   onClick: (e: React.MouseEvent) => void; onDoubleClick: () => void; onAccept: () => void; onMenu?: (e: React.MouseEvent) => void;
 }) {
   return (
@@ -80,7 +84,7 @@ export function Card({ f, selected, focused, onClick, onDoubleClick, inbox, onAc
       draggable={f.rootOnline}
       onDragStart={(e) => {
         e.preventDefault();
-        window.suku.startDrag([f.id]);
+        window.suku.startDrag(dragIds && dragIds.length ? dragIds : [f.id]);
       }}
       title={f.path}
       data-id={f.id}
@@ -161,7 +165,7 @@ export function Grid({ rows, selected, focusId, onSelect, onOpen, inbox, onAccep
       const f = rows[i];
       items.push(
         <div key={f.id} className="cell" style={{ transform: `translate(${12 + c * (CARD_W + GAP)}px, ${12 + r * rowH}px)`, width: CARD_W, height: CARD_H, ['--thumb-h' as any]: `${thumbH}px` }}>
-          <Card f={f} selected={selected.has(f.id)} focused={focusId === f.id} inbox={inbox} onClick={(e) => onSelect(f.id, e)} onDoubleClick={() => onOpen(f.id)} onAccept={() => onAccept(f.id)} q={q} onMenu={onMenu ? (e) => onMenu(f.id, e) : undefined} />
+          <Card f={f} selected={selected.has(f.id)} focused={focusId === f.id} inbox={inbox} dragIds={selected.has(f.id) ? [...selected] : [f.id]} onClick={(e) => onSelect(f.id, e)} onDoubleClick={() => onOpen(f.id)} onAccept={() => onAccept(f.id)} q={q} onMenu={onMenu ? (e) => onMenu(f.id, e) : undefined} />
         </div>,
       );
     }

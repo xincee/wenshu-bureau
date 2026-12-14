@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ask, findQuote, locationText, MIN_COVERAGE, NOT_FOUND, queryPhrases, queryTerms, splitPassages, squash } from '../src/core/kbsearch';
-import { saveEntry } from '../src/core/knowledge';
+import { listEntries, saveEntry } from '../src/core/knowledge';
 import { changeFile, demo, demoLibrary, seedDemo } from './kbhelpers';
 
 describe('question → search terms', () => {
@@ -81,6 +81,26 @@ describe('问答 without AI', () => {
     await lib.rescan();
     expect(ask(lib.store, lib.content, '报价有效期改为几天').passages.some((p) => p.text.includes('改为 10 天'))).toBe(true);
     expect(ask(lib.store, lib.content, '').found).toBe(false);
+  });
+
+  it('excludes personal entries when excludePersonal is enabled (privacy mode)', async () => {
+    const lib = await demoLibrary();
+    saveEntry(lib.store, { question: '我的私人报销密码提示是什么？', answer: '记在个人备忘里', owner: 'personal' });
+    saveEntry(lib.store, { question: '公司报销流程是什么？', answer: '每周五提交财务审核', owner: 'company' });
+    saveEntry(lib.store, { question: '差旅报销标准未定稿', answer: '按实际票据核销', owner: 'unset' });
+
+    expect(listEntries(lib.store, { excludePersonal: true }).map((e) => e.owner).sort()).toEqual(['company', 'unset']);
+    expect(ask(lib.store, null, '私人报销密码提示').found).toBe(true);
+    const maskedOnlyPersonal = ask(lib.store, null, '私人报销密码提示', { excludePersonal: true });
+    expect(maskedOnlyPersonal.found).toBe(false);
+    expect(maskedOnlyPersonal.entries).toEqual([]);
+
+    const allHits = ask(lib.store, null, '报销');
+    expect(allHits.entries.some((h) => h.entry.owner === 'personal')).toBe(true);
+    const safeHits = ask(lib.store, null, '报销', { excludePersonal: true });
+    expect(safeHits.found).toBe(true);
+    expect(safeHits.entries.every((h) => h.entry.owner !== 'personal')).toBe(true);
+    expect(safeHits.entries.map((h) => h.entry.owner).sort()).toEqual(['company', 'unset']);
   });
 });
 

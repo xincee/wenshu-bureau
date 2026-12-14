@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import type { SqlValue } from 'sql.js';
 import { csvCell, restockAdminItem, saveAdminItem, type AdminItem, type AdminItemMode } from './admin';
+import { formCatalog, newForm, type Company, type FormDraft } from './company-form';
 import { isYmd, ymd, type ReminderSource } from './reminders';
 import type { Store } from './store';
 
@@ -209,6 +211,10 @@ export interface ReceiveRequisitionOpts {
   fileId?: number | null;
   note?: string;
   itemModes?: Record<number, AdminItemMode>;
+  /** Optional per-item delta received in THIS receipt batch (keyed by RequisitionItem.id). Defaults to full remaining qty. */
+  itemQtys?: Record<number, number>;
+  /** When true, marks status='received' even if receivedQty < qty (short-close). */
+  closeShort?: boolean;
 }
 
 export interface ReceiveRequisitionResult {
@@ -226,6 +232,9 @@ export interface ProcurementSummary {
   monthTotalCents: number;
   totalCents: number;
   currency: string;
+  byCurrency: Record<string, number>;
+  monthTotalByCurrency: Record<string, number>;
+  totalByCurrency: Record<string, number>;
   totalCount: number;
 }
 
@@ -792,9 +801,42 @@ export function receiveRequisition(store: Store, reqId: number, opts: ReceiveReq
 
   const restockedItems: AdminItem[] = [];
   const createdItems: AdminItem[] = [];
+  const hasPartialMap = opts.itemQtys !== undefined;
+
+  // Validate itemQtys up front before mutating
+  const deltas = new Map<number, number>();
+  let totalDelta = 0;
+  for (const it of req.items) {
+    const remaining = Math.max(0, it.qty - it.receivedQty);
+    let delta: number;
+    if (hasPartialMap && Object.prototype.hasOwnProperty.call(opts.itemQtys!, it.id)) {
+      const raw = Number(opts.itemQtys![it.id]);
+      if (!Number.isFinite(raw) || !Number.isInteger(raw) || raw < 0) {
+        throw new Error(`「${it.name}」的本次验收数量必须为非负整数`);
+      }
+      if (raw > remaining) {
+        throw new Error(`「${it.name}」本次验收数量（${raw}）超过待收余额（${remaining}）`);
+      }
+      delta = raw;
+    } else {
+      delta = remaining;
+    }
+    deltas.set(it.id, delta);
+    totalDelta += delta;
+  }
+
+  if (req.items.length > 0 && totalDelta === 0 && !opts.closeShort) {
+    throw new Error('本次验收数量不能全为 0（如需短收结案请确认短收关闭）');
+  }
 
   store.transaction(() => {
+    let allFullyReceived = true;
     for (const it of req.items) {
+      const delta = deltas.get(it.id) ?? 0;
+      const nextReceivedQty = it.receivedQty + delta;
+      if (nextReceivedQty < it.qty) allFullyReceived = false;
+      if (delta <= 0) continue;
+
       let unitCents = it.estUnitCents;
       if (unitCents <= 0 && req.items.length === 1 && chosenQuote && chosenQuote.totalCents > 0 && it.qty > 0) {
         unitCents = Math.round(chosenQuote.totalCents / it.qty);
@@ -807,13 +849,13 @@ export function receiveRequisition(store: Store, reqId: number, opts: ReceiveReq
         : undefined;
 
       if (existingAdminItem && it.adminItemId) {
-        const updated = restockAdminItem(txStore, it.adminItemId, it.qty, receiver, itemNote, {
+        const updated = restockAdminItem(txStore, it.adminItemId, delta, receiver, itemNote, {
           fileId: effectiveFileId,
           supplier: vendor || undefined,
           unitPrice: unitPrice || undefined,
         });
         restockedItems.push(updated);
-        store.db.run('UPDATE admin_req_items SET received_qty = ? WHERE id = ?', [it.qty, it.id]);
+        store.db.run('UPDATE admin_req_items SET received_qty = ? WHERE id = ?', [nextReceivedQty, it.id]);
       } else {
         const mode = opts.itemModes?.[it.id] ?? inferItemMode(it.category);
         const created = saveAdminItem(txStore, {
@@ -822,8 +864,8 @@ export function receiveRequisition(store: Store, reqId: number, opts: ReceiveReq
           mode,
           spec: it.spec,
           unit: it.unit || '件',
-          totalQty: it.qty,
-          availableQty: it.qty,
+          totalQty: delta,
+          availableQty: delta,
           minStock: 0,
           custodian: req.requester || receiver,
           status: 'normal',
@@ -833,21 +875,25 @@ export function receiveRequisition(store: Store, reqId: number, opts: ReceiveReq
           note: itemNote,
         });
         createdItems.push(created);
-        store.db.run('UPDATE admin_req_items SET admin_item_id = ?, received_qty = ? WHERE id = ?', [created.id, it.qty, it.id]);
+        store.db.run('UPDATE admin_req_items SET admin_item_id = ?, received_qty = ? WHERE id = ?', [created.id, nextReceivedQty, it.id]);
       }
     }
 
+    const nextStatus: RequisitionStatus = allFullyReceived || opts.closeShort ? 'received' : 'ordered';
+    const tag = nextStatus === 'received'
+      ? (opts.closeShort && !allFullyReceived ? '短收结案' : '验收')
+      : '部分到货';
     const mergedNote = receiveNote
       ? req.note
-        ? `${req.note} | 验收：${receiveNote}`.slice(0, 600)
+        ? `${req.note} | ${tag}：${receiveNote}`.slice(0, 600)
         : receiveNote
       : req.note;
 
     store.db.run(
       `UPDATE admin_requisitions
-       SET status = 'received', received_date = ?, receiver = ?, file_id = ?, file_name = ?, note = ?, updated_at = ?
+       SET status = ?, received_date = ?, receiver = ?, file_id = ?, file_name = ?, note = ?, updated_at = ?
        WHERE id = ?`,
-      [receivedDate, receiver, resolvedFile.fileId, resolvedFile.fileName, mergedNote, now, reqId],
+      [nextStatus, receivedDate, receiver, resolvedFile.fileId, resolvedFile.fileName, mergedNote, now, reqId],
     );
   });
   store.touch();
@@ -857,6 +903,47 @@ export function receiveRequisition(store: Store, reqId: number, opts: ReceiveReq
     restockedItems,
     createdItems,
   };
+}
+
+export function buildProcurementFormDraft(store: Store, id: number, company: Company = { name: '', logo: '' }): FormDraft {
+  ensureProcurementSchema(store);
+  const req = getRequisition(store, id);
+  if (!req) throw new Error('请购单不存在');
+
+  const spec = formCatalog.find((s) => s.title === '采购请购单') ?? formCatalog[0];
+  const form = newForm(spec, company, randomUUID());
+  const chosenQuote =
+    (req.chosenQuoteId ? req.quotes.find((q) => q.id === req.chosenQuoteId) : undefined) ??
+    req.quotes.find((q) => q.selected);
+
+  const purpose = [req.code, req.title, req.note].filter(Boolean).join(' · ');
+  const fieldValues: Record<string, string> = {
+    '申请人': req.requester,
+    '部门': req.department,
+    '申请日期': req.createdAt ? ymd(req.createdAt) : ymd(),
+    '需求日期': req.neededDate,
+    '用途': purpose,
+    '供应商': chosenQuote?.vendor ?? '',
+  };
+  form.values = spec.fields.map((label) => fieldValues[label] ?? '');
+
+  if (req.items.length) {
+    form.rows = req.items.map((it) => {
+      const specText = [it.spec, it.unit ? `(${it.unit})` : ''].filter(Boolean).join(' ');
+      const unitStr = it.estUnitCents > 0 ? (it.estUnitCents / 100).toFixed(2) : '';
+      const amtStr = it.estUnitCents > 0 ? ((it.qty * it.estUnitCents) / 100).toFixed(2) : '';
+      return [it.name, specText, String(it.qty), unitStr, amtStr];
+    });
+  } else {
+    const totalStr = req.totalCents > 0 ? (req.totalCents / 100).toFixed(2) : '';
+    form.rows = [[req.title, '', '1', totalStr, totalStr]];
+  }
+  return form;
+}
+
+export function setRequisitionFormKey(store: Store, id: number, formKey: string): void {
+  ensureProcurementSchema(store);
+  store.run('UPDATE admin_requisitions SET form_key = ?, updated_at = ? WHERE id = ?', [clean(formKey, 120), Date.now(), id]);
 }
 
 // ------------------------------------------------------------------ Reminders, Summary & CSV
@@ -941,10 +1028,17 @@ export function procurementSummary(store: Store, today = ymd()): ProcurementSumm
   let receivedCount = 0;
   let monthTotalCents = 0;
   let totalCents = 0;
+  const monthTotalByCurrency: Record<string, number> = {};
+  const totalByCurrency: Record<string, number> = {};
+  const addCur = (bag: Record<string, number>, cur: string, val: number) => {
+    if (val <= 0) return;
+    bag[cur] = (bag[cur] ?? 0) + val;
+  };
 
   for (const r of rows) {
     const status = normalizeStatus(r.status);
     const cents = Math.max(0, Number(r.total_cents ?? 0));
+    const cur = normalizeCurrency(r.currency);
     if (status === 'draft' || status === 'quoting') quotingCount++;
     else if (status === 'approved') approvedCount++;
     else if (status === 'ordered') orderedCount++;
@@ -952,6 +1046,7 @@ export function procurementSummary(store: Store, today = ymd()): ProcurementSumm
 
     if (status === 'ordered' || status === 'received') {
       totalCents += cents;
+      addCur(totalByCurrency, cur, cents);
     }
     if (status === 'approved' || status === 'ordered' || status === 'received') {
       const refDate =
@@ -961,6 +1056,7 @@ export function procurementSummary(store: Store, today = ymd()): ProcurementSumm
         (r.created_at ? ymd(Number(r.created_at)) : '');
       if (refDate.startsWith(monthPrefix)) {
         monthTotalCents += cents;
+        addCur(monthTotalByCurrency, cur, cents);
       }
     }
   }
@@ -974,6 +1070,9 @@ export function procurementSummary(store: Store, today = ymd()): ProcurementSumm
     monthTotalCents,
     totalCents,
     currency: 'CNY',
+    byCurrency: { ...monthTotalByCurrency },
+    monthTotalByCurrency,
+    totalByCurrency,
     totalCount: rows.length,
   };
 }

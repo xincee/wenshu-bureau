@@ -151,8 +151,10 @@ export interface CommitmentsSummary {
   monthlyBurnByCurrency: Record<string, number>;
   due30Count: number;
   due30Cents: number;
+  due30ByCurrency: Record<string, number>;
   overdueCount: number;
   overdueCents: number;
+  overdueByCurrency: Record<string, number>;
   activeCount: number;
   pausedCount: number;
   endedCount: number;
@@ -739,8 +741,10 @@ export function commitmentsSummary(store: Store, today = ymd()): CommitmentsSumm
   const byCurrencyExact = new Map<string, number>();
   let due30Count = 0;
   let due30Cents = 0;
+  const due30ByCurrency: Record<string, number> = {};
   let overdueCount = 0;
   let overdueCents = 0;
+  const overdueByCurrency: Record<string, number> = {};
   let activeCount = 0;
   let pausedCount = 0;
   let endedCount = 0;
@@ -764,9 +768,15 @@ export function commitmentsSummary(store: Store, today = ymd()): CommitmentsSumm
       if (left < 0) {
         overdueCount += 1;
         overdueCents += c.amountCents;
+        if (c.amountCents > 0) {
+          overdueByCurrency[c.currency] = (overdueByCurrency[c.currency] ?? 0) + c.amountCents;
+        }
       } else if (left <= 30) {
         due30Count += 1;
         due30Cents += c.amountCents;
+        if (c.amountCents > 0) {
+          due30ByCurrency[c.currency] = (due30ByCurrency[c.currency] ?? 0) + c.amountCents;
+        }
       }
     }
   }
@@ -781,8 +791,10 @@ export function commitmentsSummary(store: Store, today = ymd()): CommitmentsSumm
     monthlyBurnByCurrency,
     due30Count,
     due30Cents,
+    due30ByCurrency,
     overdueCount,
     overdueCents,
+    overdueByCurrency,
     activeCount,
     pausedCount,
     endedCount,
