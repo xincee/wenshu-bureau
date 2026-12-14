@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { DailySummary } from '../core/daily';
+import type { AdminTab } from './Admin';
 import { api, daysText, fmtDate, fmtSize, type AppState, type Dashboard, type UnfinishedKind } from './api';
 import { displayUnfinished, useLocale } from './i18n';
 import { Thumb } from './Grid';
@@ -23,7 +24,7 @@ export type HomeGo =
   | { kind: 'onboarding' }
   | { kind: 'projects' }
   | { kind: 'project'; id: number }
-  | { kind: 'admin' }
+  | { kind: 'admin'; tab?: AdminTab }
   | { kind: 'settings'; tab?: 'folders' | 'general' | 'backup' }
   | { kind: 'knowledge'; tab?: 'entries' | 'ask' | 'drafts'; state?: 'stale' };
 
@@ -198,7 +199,7 @@ export function HomeView({ state, dataVersion, go, onSelect, onOrganizeQueue, on
           <div className="dash-num">{d.publish.待剪 + d.publish.待发}</div>
           <div className="dash-meta">{bi(`待剪 ${d.publish.待剪} · 待发 ${d.publish.待发}`, `Edit ${d.publish.待剪} · Queue ${d.publish.待发}`)}</div>
         </div>
-        <div className="dash-card stat" onClick={() => go({ kind: 'admin' })} data-testid="dash-admin">
+        <div className="dash-card stat" onClick={() => go({ kind: 'admin', tab: 'phones' })} data-testid="dash-admin">
           <div className="dash-label">
             <Icon name="box" size={15} /> {bi('行政与公章', 'Admin & Seals')}
             <span className="dash-pill">{bi(`用印 ${d.admin?.sealUsageCount ?? 0}`, `${d.admin?.sealUsageCount ?? 0} seals`)}</span>

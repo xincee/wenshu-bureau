@@ -2494,5 +2494,35 @@ body.v5-quick-page {
   border-color: var(--hz-frame);
 }
 
-
-
+/* ============================================================ 10. v0.6.6+ 综合行政模块扩展 */
+.v5-office-nav-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.v5-office-nav-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.v5-office-nav-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 2px 8px 2px 2px;
+  margin-right: 4px;
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+}
+.v5-commit-pills .v5-daily-stat {
+  font-weight: 500;
+}
+.v5-proc-quote-win {
+  background: color-mix(in srgb, var(--ok-bg) 55%, var(--panel));
+}
+.v5-proc-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

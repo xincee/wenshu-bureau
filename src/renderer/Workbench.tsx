@@ -9,6 +9,10 @@ export type WorkbenchTarget =
   | 'worklog'
   | 'attendance'
   | 'payroll'
+  | 'hr'
+  | 'commitments'
+  | 'expenses'
+  | 'procurement'
   | 'admin'
   | 'social'
   | 'reminders'
@@ -118,11 +122,39 @@ export function WorkbenchView({
           onClick: () => onGo('admin'),
         },
         ...(!privacyMode ? [
+          {
+            id: 'hr' as const,
+            icon: 'clipboard',
+            title: bi('员工花名册', 'HR Roster'),
+            desc: bi('入转调离清单、30天签合同红线与离职交接', 'Lifecycle checklists, contract redlines & offboarding'),
+            onClick: () => onGo('hr'),
+          },
           {id:'attendance' as const,icon:'clock',title:bi('人事考勤','Attendance'),
             desc:bi('员工登记、大小周排班与打卡核对','Staff, rotating weeks and time records'),onClick:()=>onGo('attendance')},
           {id:'payroll' as const,icon:'list',title:bi('财务薪资','Payroll'),
             desc:bi('计件、绩效、提成与实发对账','Piecework, bonuses and payroll reconciliation'),onClick:()=>onGo('payroll')},
+          {
+            id: 'expenses' as const,
+            icon: 'file',
+            title: bi('报销与备用金', 'Expenses & Advances'),
+            desc: bi('费用报销、发票查重与差旅备用金冲账', 'Claims, invoice dedup & travel advance offset'),
+            onClick: () => onGo('expenses'),
+          },
         ] : []),
+        {
+          id: 'commitments' as const,
+          icon: 'bell',
+          title: bi('周期与车辆台账', 'Commitments & Fleet'),
+          desc: bi('房租物业、车检保险、SaaS与证照续费顺延', 'Leases, fleet, SaaS & compliance rollover calendar'),
+          onClick: () => onGo('commitments'),
+        },
+        {
+          id: 'procurement' as const,
+          icon: 'layers',
+          title: bi('请购与比价', 'Procurement'),
+          desc: bi('行政请购、多方比价与验收自动入库', 'Requisitions, vendor quotes & auto-restock'),
+          onClick: () => onGo('procurement'),
+        },
         {
           id: 'seal-studio',
           icon: 'review',

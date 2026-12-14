@@ -50,6 +50,25 @@ import type {
   CheckoutInput, CounterpartyDossier, PersonHandover, RecordSealInput, SocialAccountSuggestion,
 } from '../core/admin';
 import type { CrossPageStampOption, StampPlacement } from '../core/stamp';
+import type {
+  HrChecklistInput, HrChecklistItem, HrChecklistStage, HrEmployee, HrEmployeeInput,
+  HrEmployeeStatus, HrOffboardingPack, HrOpenAdvance, HrSocialSecurityStatus, HrSummary,
+} from '../core/hr';
+import type {
+  Commitment, CommitmentCategory, CommitmentCycle, CommitmentFilter, CommitmentInput,
+  CommitmentLog, CommitmentMeta, CommitmentStatus, CommitmentsSummary,
+  CompleteCommitmentInput, CompleteCommitmentResult,
+} from '../core/commitments';
+import type {
+  AdminAdvance, AdminExpense, AdminExpenseItem, AdvanceFilter, AdvanceInput, AdvanceKind,
+  AdvanceStatus, ExpenseCategory, ExpenseCategoryBreakdown, ExpenseDepartmentBreakdown,
+  ExpenseFilter, ExpenseInput, ExpenseItemInput, ExpenseStatus, ExpenseStatusOpts, ExpenseSummary,
+} from '../core/expenses';
+import type {
+  AdminRequisition, ProcurementSummary, ReceiveRequisitionOpts, ReceiveRequisitionResult,
+  RequisitionFilter, RequisitionInput, RequisitionItem, RequisitionItemInput,
+  RequisitionQuote, RequisitionQuoteInput, RequisitionStatus, RequisitionStatusOpts, RequisitionUrgency,
+} from '../core/procurement';
 import { getCurrentLocale } from './i18n';
 
 export type { SpreadsheetPreview, FileRow, QueryFilter, RootRec, SmartFolder, AppConfig, VersionGroupInfo, FieldDef, NewFieldDef, Plan, OpLog, NamingRule, BatchRec, StartupView };
@@ -92,6 +111,25 @@ export type {
 export {
   ADMIN_ITEM_CATEGORIES, ADMIN_ITEM_STATUS_LABEL, ADMIN_LOG_ACTION_LABEL, ADMIN_PHONE_STATUS_LABEL,
   ADMIN_SOCIAL_PLATFORMS, ADMIN_SOCIAL_STATUS_LABEL, SAMPLE_STATUS_LABEL, formatAdminLogAction,
+};
+export type {
+  HrChecklistInput, HrChecklistItem, HrChecklistStage, HrEmployee, HrEmployeeInput,
+  HrEmployeeStatus, HrOffboardingPack, HrOpenAdvance, HrSocialSecurityStatus, HrSummary,
+};
+export type {
+  Commitment, CommitmentCategory, CommitmentCycle, CommitmentFilter, CommitmentInput,
+  CommitmentLog, CommitmentMeta, CommitmentStatus, CommitmentsSummary,
+  CompleteCommitmentInput, CompleteCommitmentResult,
+};
+export type {
+  AdminAdvance, AdminExpense, AdminExpenseItem, AdvanceFilter, AdvanceInput, AdvanceKind,
+  AdvanceStatus, ExpenseCategory, ExpenseCategoryBreakdown, ExpenseDepartmentBreakdown,
+  ExpenseFilter, ExpenseInput, ExpenseItemInput, ExpenseStatus, ExpenseStatusOpts, ExpenseSummary,
+};
+export type {
+  AdminRequisition, ProcurementSummary, ReceiveRequisitionOpts, ReceiveRequisitionResult,
+  RequisitionFilter, RequisitionInput, RequisitionItem, RequisitionItemInput,
+  RequisitionQuote, RequisitionQuoteInput, RequisitionStatus, RequisitionStatusOpts, RequisitionUrgency,
 };
 
 export interface QuickSearchStatus { enabled: boolean; shortcut: string; registered: boolean; error: string | null }
@@ -552,6 +590,48 @@ export const api = {
   adminCounterparties: (q?: string) => call<CounterpartyDossier[]>('adminCounterparties', q),
   adminListPeople: () => call<string[]>('adminListPeople'),
   adminPersonHandover: (person: string) => call<PersonHandover>('adminPersonHandover', person),
+  // ---- HR roster & lifecycle
+  hrList: (filter: { q?: string; status?: string; department?: string } = {}) => call<HrEmployee[]>('hrList', filter),
+  hrSave: (input: HrEmployeeInput) => call<HrEmployee>('hrSave', input),
+  hrDelete: (id: number) => call<void>('hrDelete', id),
+  hrChecklists: (employeeId: number, stage?: HrChecklistStage) => call<HrChecklistItem[]>('hrChecklists', employeeId, stage),
+  hrToggleChecklist: (itemId: number, done?: boolean) => call<HrChecklistItem>('hrToggleChecklist', itemId, done),
+  hrAddChecklist: (input: HrChecklistInput) => call<HrChecklistItem>('hrAddChecklist', input),
+  hrDeleteChecklist: (itemId: number) => call<void>('hrDeleteChecklist', itemId),
+  hrOffboardingPack: (employeeId: number) => call<HrOffboardingPack>('hrOffboardingPack', employeeId),
+  hrSummary: () => call<HrSummary>('hrSummary'),
+  hrSaveCsv: (filter: { q?: string; status?: string; department?: string } = {}) => call<{ file: string; rows: number } | null>('hrSaveCsv', filter),
+  // ---- recurring commitments, fleet & compliance
+  commitList: (filter: CommitmentFilter = {}) => call<Commitment[]>('commitList', filter),
+  commitSave: (input: CommitmentInput) => call<Commitment>('commitSave', input),
+  commitDelete: (id: number) => call<void>('commitDelete', id),
+  commitLogs: (commitmentId?: number) => call<CommitmentLog[]>('commitLogs', commitmentId),
+  commitComplete: (input: CompleteCommitmentInput) => call<CompleteCommitmentResult>('commitComplete', input),
+  commitSummary: (todayStr?: string) => call<CommitmentsSummary>('commitSummary', todayStr),
+  commitSaveCsv: (filter: CommitmentFilter = {}) => call<{ file: string; rows: number } | null>('commitSaveCsv', filter),
+  // ---- expense claims & advances
+  advList: (filter: AdvanceFilter = {}) => call<AdminAdvance[]>('advList', filter),
+  advSave: (input: AdvanceInput) => call<AdminAdvance>('advSave', input),
+  advDelete: (id: number) => call<void>('advDelete', id),
+  expList: (filter: ExpenseFilter = {}) => call<AdminExpense[]>('expList', filter),
+  expGet: (id: number) => call<AdminExpense | null>('expGet', id),
+  expSave: (input: ExpenseInput) => call<AdminExpense>('expSave', input),
+  expSetStatus: (id: number, status: ExpenseStatus, opts?: ExpenseStatusOpts) => call<AdminExpense>('expSetStatus', id, status, opts),
+  expDelete: (id: number) => call<void>('expDelete', id),
+  expSummary: (month?: string) => call<ExpenseSummary>('expSummary', month),
+  expSaveCsv: (filter: ExpenseFilter = {}) => call<{ file: string; rows: number } | null>('expSaveCsv', filter),
+  // ---- admin procurement & quote comparison
+  reqList: (filter: RequisitionFilter = {}) => call<AdminRequisition[]>('reqList', filter),
+  reqGet: (id: number) => call<AdminRequisition | null>('reqGet', id),
+  reqSave: (input: RequisitionInput) => call<AdminRequisition>('reqSave', input),
+  reqDelete: (id: number) => call<void>('reqDelete', id),
+  reqSaveQuote: (input: RequisitionQuoteInput) => call<RequisitionQuote>('reqSaveQuote', input),
+  reqDeleteQuote: (id: number) => call<void>('reqDeleteQuote', id),
+  reqSelectQuote: (reqId: number, quoteId: number) => call<AdminRequisition>('reqSelectQuote', reqId, quoteId),
+  reqSetStatus: (reqId: number, status: RequisitionStatus, opts?: RequisitionStatusOpts) => call<AdminRequisition>('reqSetStatus', reqId, status, opts),
+  reqReceive: (reqId: number, opts: ReceiveRequisitionOpts) => call<ReceiveRequisitionResult>('reqReceive', reqId, opts),
+  reqSummary: () => call<ProcurementSummary>('reqSummary'),
+  reqSaveCsv: (filter: RequisitionFilter = {}) => call<{ file: string; rows: number } | null>('reqSaveCsv', filter),
 };
 
 export const mediaUrl = (id: number) => `suku://app/media/${id}`;

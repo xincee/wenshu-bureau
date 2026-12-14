@@ -9,6 +9,10 @@ import { detectCloudSync, isInside } from './protect';
 import type { AiConfig } from './ai';
 import { BUILD_DEFAULT_THEME, normalizeTheme, type ThemeId } from './theme';
 import { normalizeLocale, type Locale } from './i18n';
+import { ensureHrSchema, unlinkHrFiles } from './hr';
+import { ensureCommitmentsSchema, unlinkCommitmentFiles } from './commitments';
+import { ensureExpensesSchema, unlinkExpenseFiles } from './expenses';
+import { ensureProcurementSchema, unlinkProcurementFiles } from './procurement';
 
 export type StartupView = 'home' | 'workbench' | 'inbox' | 'all';
 const STARTUP_VIEWS: readonly StartupView[] = ['home', 'workbench', 'inbox', 'all'];
@@ -475,6 +479,10 @@ export class Store {
     this.addColumn('admin_logs', 'follow_up_date', "TEXT DEFAULT ''");
     this.db.exec('CREATE INDEX IF NOT EXISTS ix_admin_logs_file ON admin_logs(file_id)');
     this.db.exec('CREATE INDEX IF NOT EXISTS ix_admin_logs_batch ON admin_logs(batch_id)');
+    ensureHrSchema(this);
+    ensureCommitmentsSchema(this);
+    ensureExpensesSchema(this);
+    ensureProcurementSchema(this);
   }
 
   // ---------------------------------------------------------------- low level
@@ -629,6 +637,12 @@ export class Store {
   }
 
   deleteFileRecords(ids: number[]) {
+    if (ids.length) {
+      unlinkHrFiles(this, ids);
+      unlinkCommitmentFiles(this, ids);
+      unlinkExpenseFiles(this, ids);
+      unlinkProcurementFiles(this, ids);
+    }
     for (const id of ids) {
       this.db.run('DELETE FROM file_tags WHERE file_id = ?', [id]);
       this.db.run('DELETE FROM field_values WHERE file_id = ?', [id]);

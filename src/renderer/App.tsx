@@ -8,7 +8,7 @@ import { QuickLook } from './QuickLook';
 import { RemindersView } from './Reminders';
 import { RulesView } from './Rules';
 import { SocialView } from './Social';
-import { AdminView } from './Admin';
+import { AdminView, type AdminTab } from './Admin';
 import { SealStudioModal } from './SealStudioModal';
 import { WorkbenchView, type WorkbenchTarget } from './Workbench';
 import { TriageOverlay } from './Triage';
@@ -80,7 +80,7 @@ function sectionForNav(nav: Nav): SideSectionKey | null {
 type Nav =
   | { kind: 'all' } | { kind: 'inbox' } | { kind: 'category'; value: string } | { kind: 'uncategorized' } | { kind: 'favorites' } | { kind: 'recent' }
   | { kind: 'smart'; id: number } | { kind: 'root'; id: number } | { kind: 'versions' } | { kind: 'dupes' } | { kind: 'batches' }
-  | { kind: 'home' } | { kind: 'workbench' } | { kind: 'unfinished'; value: UnfinishedKind } | { kind: 'reminders' } | { kind: 'rules' } | { kind: 'social' } | { kind: 'admin' } | { kind: 'vault' }
+  | { kind: 'home' } | { kind: 'workbench' } | { kind: 'unfinished'; value: UnfinishedKind } | { kind: 'reminders' } | { kind: 'rules' } | { kind: 'social' } | { kind: 'admin'; tab?: AdminTab } | { kind: 'vault' }
   | { kind: 'projects' } | { kind: 'project'; id: number; item?: string } | { kind: 'knowledge' } | { kind: 'worklog' };
 
 interface Filters {
@@ -173,7 +173,7 @@ export function App() {
       if (target === prev) return prev;
       if (target) {
         void api.vaultLock().catch(() => undefined);
-        setNav((cur) => (cur.kind === 'vault' ? { kind: 'home' } : cur));
+        setNav((cur) => (cur.kind === 'vault' ? { kind: 'home' } : cur.kind === 'admin' && (cur.tab === 'hr' || cur.tab === 'expenses') ? { kind: 'admin', tab: 'agenda' } : cur));
         toast(biText('已开启投屏保护（已锁定保险箱并隐藏个人知识）', 'Screen-Share Mode ON (Vault locked, personal KB hidden)'), 'info');
       } else {
         toast(biText('已关闭投屏保护', 'Screen-Share Mode OFF'), 'ok');
@@ -604,6 +604,7 @@ export function App() {
   };
   const onWorkbenchGo = (target: WorkbenchTarget) => {
     if(target==='attendance'||target==='payroll')setModal({type:target});
+    else if (target === 'hr' || target === 'commitments' || target === 'expenses' || target === 'procurement') go({ kind: 'admin', tab: target });
     else if (target === 'projects') openProjectsNav();
     else if (target === 'knowledge') openKb();
     else go({ kind: target });
@@ -1008,7 +1009,7 @@ export function App() {
             ) : nav.kind === 'social' ? (
               <SocialView state={state} dataVersion={dataVersion} onSelect={(id) => setFocusId(id)} onChanged={refreshAll} />
             ) : nav.kind === 'admin' ? (
-              <AdminView state={state} dataVersion={dataVersion} onSelectFile={(id) => setFocusId(id)} onOpenSocial={() => go({ kind: 'social' })} onOpenVault={() => privacyMode ? toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info') : go({ kind: 'vault' })} onOpenSealStudio={(sealId) => setModal({ type: 'seal', sealId })} onChanged={refreshAll} />
+              <AdminView state={state} dataVersion={dataVersion} initialTab={nav.tab} privacyMode={privacyMode} onSelectFile={(id) => setFocusId(id)} onOpenSocial={() => go({ kind: 'social' })} onOpenVault={() => privacyMode ? toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info') : go({ kind: 'vault' })} onOpenSealStudio={(sealId) => setModal({ type: 'seal', sealId })} onChanged={refreshAll} />
             ) : nav.kind === 'projects' ? (
               <div className="page" data-testid="projects-empty">
                 <div className="title-row">
@@ -1063,9 +1064,13 @@ export function App() {
               { id: 'go-kb', group: bi('页面导航', 'Navigation'), icon: 'book', label: bi('知识库', 'Knowledge Base'), hint: `${state.kb.total}`, keywords: '知识库 knowledge wiki qa', run: () => openKb() },
               { id: 'go-worklog', group: bi('页面导航', 'Navigation'), icon: 'clock', label: bi('工作日志', 'Work Log'), keywords: '工作日志 worklog report', run: () => go({ kind: 'worklog' }) },
               ...(!privacyMode?[
+                {id:'go-hr',group:bi('页面导航','Navigation'),icon:'clipboard',label:bi('员工花名册','HR Roster'),keywords:'员工 花名册 入职 转正 离职 合同 社保 hr roster',run:()=>go({kind:'admin',tab:'hr'})},
                 {id:'go-attendance',group:bi('页面导航','Navigation'),icon:'clock',label:bi('人事考勤','Attendance'),keywords:'人事 考勤 排班 大小周 打卡 attendance',run:()=>onWorkbenchGo('attendance')},
                 {id:'go-payroll',group:bi('页面导航','Navigation'),icon:'list',label:bi('财务薪资','Payroll'),keywords:'工资 财务 薪酬 绩效 提成 计件 payroll',run:()=>onWorkbenchGo('payroll')},
+                {id:'go-expenses',group:bi('页面导航','Navigation'),icon:'file',label:bi('报销与备用金','Expenses & Advances'),keywords:'报销 费用 差旅 备用金 借款 发票查重 expenses advances',run:()=>go({kind:'admin',tab:'expenses'})},
               ]:[]),
+              { id: 'go-commitments', group: bi('页面导航', 'Navigation'), icon: 'bell', label: bi('周期与车辆台账', 'Commitments & Fleet'), keywords: '房租 物业 车辆 年检 保险 订阅 续费 合规 commitments fleet', run: () => go({ kind: 'admin', tab: 'commitments' }) },
+              { id: 'go-procurement', group: bi('页面导航', 'Navigation'), icon: 'layers', label: bi('请购与比价', 'Procurement'), keywords: '请购 采购 比价 报价 验收 入库 procurement requisition', run: () => go({ kind: 'admin', tab: 'procurement' }) },
               { id: 'go-admin', group: bi('页面导航', 'Navigation'), icon: 'box', label: bi('行政台账', 'Admin Registry'), keywords: '行政 物料 手机 社媒 admin supplies phone', run: () => go({ kind: 'admin' }) },
               { id: 'open-seal', group: bi('页面导航', 'Navigation'), icon: 'review', label: bi('软件内盖章工作室', 'In-App Seal Studio'), keywords: '公章 盖章 seal stamp pdf', run: () => setModal({ type: 'seal' }) },
               { id: 'go-social', group: bi('页面导航', 'Navigation'), icon: 'share', label: bi('社媒素材', 'Social Media'), keywords: '社媒 social media publish', run: () => go({ kind: 'social' }) },

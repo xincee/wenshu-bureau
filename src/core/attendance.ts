@@ -17,10 +17,23 @@ export function monday(date:string){
   const d=new Date(date);
   return new Date(+d-((d.getUTCDay()+6)%7)*dayMs).toISOString().slice(0,10);
 }
-export function newMonth(month:string,prior?:Month):Month{
+export function carryFixedPay(pay?:Payroll):Payroll|undefined{
+  if(!pay)return undefined;
+  return {
+    salary:pay.salary,
+    basis:pay.basis,
+    custom:pay.custom,
+    bonus:'',
+    tax:'',
+    other:'',
+    personal:[...pay.personal],
+    company:[...pay.company],
+  };
+}
+export function newMonth(month:string,prior?:Month,opts?:{carryFixedPay?:boolean}):Month{
   if(!validMonth(month)) throw Error('请选择有效月份');
   return {month,mode:prior?.mode??'大小周',anchor:prior?.anchor??monday(month+'-01'),single:prior?.single??true,
-    overrides:{},people:prior?.people.map(p=>({code:p.code,days:{}}))??[]};
+    overrides:{},people:prior?.people.map(p=>({code:p.code,...(opts?.carryFixedPay&&p.pay?{pay:carryFixedPay(p.pay)}:{}),days:{}}))??[]};
 }
 export function calendar(data:Month){
   const start=Date.parse(data.month+'-01');

@@ -5,6 +5,10 @@ import type { Store } from './store';
 import { addDays, daysBetween, isYmd, ymd } from './calendar';
 import { parseDecision, premiseAlerts } from './decision';
 import { getBoard } from './projects';
+import { collectHrReminders } from './hr';
+import { collectCommitmentReminders } from './commitments';
+import { collectExpenseReminders } from './expenses';
+import { collectProcurementReminders } from './procurement';
 export { addDays, daysBetween, isYmd, ymd } from './calendar';
 
 /**
@@ -317,6 +321,12 @@ export function collectSources(store: Store, today = ymd()): ReminderSource[] {
       note: brand ? `品牌：${brand}` : '',
     });
   }
+  out.push(
+    ...collectHrReminders(store, today),
+    ...collectCommitmentReminders(store, today),
+    ...collectExpenseReminders(store, today),
+    ...collectProcurementReminders(store, today),
+  );
   return out;
 }
 

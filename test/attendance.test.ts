@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import ExcelJS from 'exceljs';
-import {newMonth,calendar,attendanceRows,blankPunch,validateMonth} from '../src/core/attendance';
+import {newMonth,carryFixedPay,calendar,attendanceRows,blankPunch,validateMonth} from '../src/core/attendance';
 import {blankPayroll,payroll} from '../src/core/payroll';
 import {applyAttendance,previewAttendance,suggestColumns} from '../src/core/attendance-import';
 import {readTables} from '../src/core/office-sheets';
@@ -164,4 +164,36 @@ it('工作台台账独立于项目，删除项目不影响工作台记录',async
   expect(attendanceMonth(db,null,'2025-03').data.people[0].code).toBe('WB-01');
   expect(attendanceMonth(db,null,'2025-04').data.people[0].days).toEqual({});
   expect(()=>attendanceMonth(db,0,'2025-03')).toThrow();
+});
+
+it('可选沿用上月固定薪资与五险一金基数，清空当月奖金、个税、其他扣款及计件提成明细',()=>{
+  const prev=newMonth('2026-03');
+  const pay:Payroll={
+    ...blankPayroll(),
+    salary:'9500',
+    basis:'自定义计薪天数',
+    custom:'21.75',
+    bonus:'800',
+    tax:'120',
+    other:'50',
+    personal:['400','120','30','0','0','500'],
+    company:['800','350','40','20','30','500'],
+    lines:[{kind:'提成',label:'订单1',base:'10000',rate:'2'}],
+  };
+  prev.people.push({code:'E01',pay,days:{'2026-03-02':{...blankPunch(),start:'09:00',end:'18:00'}}});
+  const next=newMonth('2026-04',prev,{carryFixedPay:true});
+  validateMonth(next);
+  expect(next.people).toHaveLength(1);
+  expect(next.people[0].days).toEqual({});
+  expect(next.people[0].pay).toEqual({
+    salary:'9500',
+    basis:'自定义计薪天数',
+    custom:'21.75',
+    bonus:'',
+    tax:'',
+    other:'',
+    personal:['400','120','30','0','0','500'],
+    company:['800','350','40','20','30','500'],
+  });
+  expect(carryFixedPay(undefined)).toBeUndefined();
 });

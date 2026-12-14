@@ -23,6 +23,10 @@ import { changeDecision, decisionReviewContext, decisionView, getDecision, impor
 import { createReviewSheet, MAX_REVIEW_BYTES, summarizeReview } from '../core/decision-review';
 import { MAX_REVIEW_BALLOTS, type DecisionAction } from '../core/decision';
 import * as admin from '../core/admin';
+import * as hr from '../core/hr';
+import * as commitments from '../core/commitments';
+import * as expenses from '../core/expenses';
+import * as procurement from '../core/procurement';
 import { randomUUID } from 'node:crypto';
 import * as invoices from '../core/invoices';
 import * as trades from '../core/trade';
@@ -3159,6 +3163,177 @@ export class Api {
   adminPersonHandover(person: string) {
     return admin.buildPersonHandover(this.store, person);
   }
+
+  // ------------------------------------------------------------------ HR roster & lifecycle
+  hrList(filter: { q?: string; status?: string; department?: string } = {}) {
+    return hr.listHrEmployees(this.store, filter);
+  }
+  hrSave(input: hr.HrEmployeeInput) {
+    const res = hr.saveHrEmployee(this.store, input);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  hrDelete(id: number) {
+    hr.deleteHrEmployee(this.store, id);
+    this.hooks.trayRefresh?.();
+  }
+  hrChecklists(employeeId: number, stage?: hr.HrChecklistStage) {
+    return hr.listHrChecklists(this.store, employeeId, stage);
+  }
+  hrToggleChecklist(itemId: number, done?: boolean) {
+    const res = hr.toggleHrChecklist(this.store, itemId, done);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  hrAddChecklist(input: hr.HrChecklistInput) {
+    const res = hr.addHrChecklistItem(this.store, input);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  hrDeleteChecklist(itemId: number) {
+    hr.deleteHrChecklistItem(this.store, itemId);
+    this.hooks.trayRefresh?.();
+  }
+  hrOffboardingPack(employeeId: number) {
+    return hr.getHrOffboardingPack(this.store, employeeId);
+  }
+  hrSummary() {
+    return hr.hrSummary(this.store);
+  }
+  async hrSaveCsv(filter: { q?: string; status?: string; department?: string } = {}): Promise<{ file: string; rows: number } | null> {
+    const csv = hr.exportHrRosterCsv(this.store, filter);
+    const rows = hr.listHrEmployees(this.store, filter).length;
+    return saveCsvDialog('导出员工花名册 CSV', `文枢-员工花名册-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+  }
+
+  // ------------------------------------------------------------------ recurring commitments, fleet & compliance
+  commitList(filter: commitments.CommitmentFilter = {}) {
+    return commitments.listCommitments(this.store, filter);
+  }
+  commitSave(input: commitments.CommitmentInput) {
+    const res = commitments.saveCommitment(this.store, input);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  commitDelete(id: number) {
+    commitments.deleteCommitment(this.store, id);
+    this.hooks.trayRefresh?.();
+  }
+  commitLogs(commitmentId?: number) {
+    return commitments.listCommitmentLogs(this.store, commitmentId);
+  }
+  commitComplete(input: commitments.CompleteCommitmentInput) {
+    const res = commitments.completeCommitmentPeriod(this.store, input);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  commitSummary(today?: string) {
+    return commitments.commitmentsSummary(this.store, today);
+  }
+  async commitSaveCsv(filter: commitments.CommitmentFilter = {}): Promise<{ file: string; rows: number } | null> {
+    const csv = commitments.exportCommitmentsCsv(this.store, filter);
+    const rows = commitments.listCommitments(this.store, filter).length;
+    return saveCsvDialog('导出周期与车辆台账 CSV', `文枢-周期与车辆台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+  }
+
+  // ------------------------------------------------------------------ expense claims & advances
+  advList(filter: expenses.AdvanceFilter = {}) {
+    return expenses.listAdvances(this.store, filter);
+  }
+  advSave(input: expenses.AdvanceInput) {
+    const res = expenses.saveAdvance(this.store, input);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  advDelete(id: number) {
+    expenses.deleteAdvance(this.store, id);
+    this.hooks.trayRefresh?.();
+  }
+  expList(filter: expenses.ExpenseFilter = {}) {
+    return expenses.listExpenses(this.store, filter);
+  }
+  expGet(id: number) {
+    return expenses.getExpense(this.store, id);
+  }
+  expSave(input: expenses.ExpenseInput) {
+    const res = expenses.saveExpense(this.store, input);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  expSetStatus(id: number, status: expenses.ExpenseStatus, opts?: expenses.ExpenseStatusOpts) {
+    const res = expenses.setExpenseStatus(this.store, id, status, opts);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  expDelete(id: number) {
+    expenses.deleteExpense(this.store, id);
+    this.hooks.trayRefresh?.();
+  }
+  expSummary(month?: string) {
+    return expenses.expenseSummary(this.store, month);
+  }
+  async expSaveCsv(filter: expenses.ExpenseFilter = {}): Promise<{ file: string; rows: number } | null> {
+    const csv = expenses.exportExpensesCsv(this.store, filter);
+    const rows = expenses.listExpenses(this.store, filter).length;
+    return saveCsvDialog('导出费用报销台账 CSV', `文枢-费用报销台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+  }
+
+  // ------------------------------------------------------------------ admin procurement & quote comparison
+  reqList(filter: procurement.RequisitionFilter = {}) {
+    return procurement.listRequisitions(this.store, filter);
+  }
+  reqGet(id: number) {
+    return procurement.getRequisition(this.store, id);
+  }
+  reqSave(input: procurement.RequisitionInput) {
+    const res = procurement.saveRequisition(this.store, input);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  reqDelete(id: number) {
+    procurement.deleteRequisition(this.store, id);
+    this.hooks.trayRefresh?.();
+  }
+  reqSaveQuote(input: procurement.RequisitionQuoteInput) {
+    return procurement.saveRequisitionQuote(this.store, input);
+  }
+  reqDeleteQuote(id: number) {
+    procurement.deleteRequisitionQuote(this.store, id);
+  }
+  reqSelectQuote(reqId: number, quoteId: number) {
+    return procurement.selectRequisitionQuote(this.store, reqId, quoteId);
+  }
+  reqSetStatus(reqId: number, status: procurement.RequisitionStatus, opts?: procurement.RequisitionStatusOpts) {
+    const res = procurement.setRequisitionStatus(this.store, reqId, status, opts);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  reqReceive(reqId: number, opts: procurement.ReceiveRequisitionOpts) {
+    const res = procurement.receiveRequisition(this.store, reqId, opts);
+    this.hooks.trayRefresh?.();
+    return res;
+  }
+  reqSummary() {
+    return procurement.procurementSummary(this.store);
+  }
+  async reqSaveCsv(filter: procurement.RequisitionFilter = {}): Promise<{ file: string; rows: number } | null> {
+    const csv = procurement.exportRequisitionsCsv(this.store, filter);
+    const rows = procurement.listRequisitions(this.store, filter).length;
+    return saveCsvDialog('导出行政请购台账 CSV', `文枢-行政请购台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+  }
+}
+
+async function saveCsvDialog(title: string, defaultPath: string, csv: string, rows: number): Promise<{ file: string; rows: number } | null> {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const r = await dialog.showSaveDialog(win, {
+    title,
+    defaultPath,
+    filters: [{ name: 'Excel CSV 表格', extensions: ['csv'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  fs.mkdirSync(path.dirname(r.filePath), { recursive: true });
+  fs.writeFileSync(r.filePath, csv, 'utf8');
+  return { file: r.filePath, rows };
 }
 
 function externalInboxDir(userData: string): string {
