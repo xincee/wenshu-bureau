@@ -2,20 +2,36 @@
 
 # 文枢 · Bureau
 
-**本地优先的办公工作台。** 整理文件、跟进订单、生成合同、归档票据，也能把需要讨论的方案和依据放到决策画布上。
+**本地优先的智能办公工作台，支持 Windows 和 macOS。** 从一条客户消息开始，把订单、合同、发货和回款串起来。业务、跟单和财务可以围绕同一笔订单核对进度，减少重复录入。
 
-[下载 Windows x64 版](https://github.com/xincee/wenshu-bureau/releases/latest) · [版本记录](https://github.com/xincee/wenshu-bureau/releases) · [问题反馈](https://github.com/xincee/wenshu-bureau/issues) · [English](#english)
+[整合版上手指南](#第一次使用) · [已发布的 Windows 版](https://github.com/xincee/wenshu-bureau/releases/latest) · [问题反馈](https://github.com/xincee/wenshu-bureau/issues) · [English](#english)
 
 ![文枢销售跟单看板，示例订单按待确认、生产跟进、待发货和已出货分栏](docs/screenshots/sales-board.png)
 
-## 可以用来做什么
+## 从接单到回款
 
-本地整合版提供 macOS（Apple 芯片）和 Windows x64 两个构建。打开工作台可把单据拖到「单据自动归纳」，核对差异后预览建单。查找流水号或运单号可以对照一笔回款或一批货的实际登记。在普通项目看板按住 Shift 选择两到五张卡，点「对比方案」试算条件、核对反例和设置复盘目标。整合版用到单独的桌面运行文件，功能范围和构建步骤见[使用说明](scripts/merge090/说明.md)及[整合与验证记录](scripts/merge090/README.md)。上方发布页仅列出已发布版本。
+1. **收到消息，先记下来。** 把客户的聊天内容粘贴到「快速记单」，或把报价单、订单表拖进「单据自动归纳」。资料不齐就点「先收下」，补齐后再预览建单。
+2. **核对差异，确认后入账。** 检查型号、数量、单价、首付款和运费。遇到已有订单，先看新单据和原记录哪里不同。发货或收款后，用运单号或流水号核对实际登记。
+3. **每天先看「近期要处理」。** 从临近交期、到期未收和客户跟进提醒进入对应记录，查看下一步该做什么。
+
+## 在决策看板上比较方案
+
+把报价、合同或项目资料放进看板，选择普通分析提取要点，或用「思维格栅」从多个角度交叉分析。
+
+例如，供应商 A 报价低，供应商 B 交付快。按住 **Shift** 选中 2 至 5 张方案卡，点「对比方案」，调整价格和交期的权重，看看什么条件会改变选择。再用「思维格栅找反例」回看原文，标出还要核实的假设。
+
+正式决定由你确认。记录选择理由、跟进人和复盘日期后，工作台会提醒你核对实际结果。关键依据变化时，已跟进的决定也会提醒复查。
+
+## 工作台功能
 
 | 工作 | 在文枢里怎么做 |
 | --- | --- |
 | **业务台账** | 在工作台直接记录自己的订单编号、客户采购单号、产品型号、价格和运费。按成交或发货月份、业务员和回款状态筛选，导出 Excel。 |
 | **客户跟进表** | 成交前独立记录沟通和下一步，成交后关联订单。查看今日、逾期和历史跟进，点单号回查订单。 |
+| **员工花名册** | 跟进入职、转正、调岗和离职交接。在「人事考勤」打开「同步花名册与工资条」，把在职员工带入当月考勤。 |
+| **报销与备用金** | 登记差旅借款和费用报销，核查重复发票，冲抵已借的备用金。 |
+| **请购与比价** | 从请购单收集多家供应商报价，记录选定报价，跟踪到货验收和入库。 |
+| **周期与车辆台账** | 集中查看房租、车检、保险和证照到期日，办完后顺延到下一期。 |
 | **人事考勤** | 在工作台「行政与运营」管理大小周、固定单双休和逐日排班。导入表格后按员工核实缺卡、假别和打卡冲突。 |
 | **财务薪资** | 按月试算固定工资、计件、绩效、提成及五险一金。筛出待复核人员，直接进入相应考勤日期，再返回工资表对账。 |
 | **跟单与合同** | 在看板上拖动卡片更新进度，切到表格核对明细。从销售或供应商付款台账选一笔记录，直接生成可编辑的 Word 合同。公司抬头、客户或供应商、产品及金额自动带入，历史版本可从原单找回。 |
@@ -54,7 +70,18 @@
 
 </details>
 
-## 快速开始
+## 第一次使用
+
+本文介绍合并后的桌面整合版。**GitHub Releases 目前提供的是 Windows v0.6.5，尚未发布下列两个整合包。**
+
+| 已有整合包 | 打开方式 |
+| --- | --- |
+| macOS · Apple 芯片 | 解压 `文枢-整合版-mac-arm64.zip`，打开 `文枢-整合版.app`。 |
+| Windows · x64 | 将 `文枢-整合版-win-x64.zip` 完整解压到新目录，运行 `文枢.exe`。 |
+
+升级前先完整备份并退出旧版。两个整合包都附有「文枢实测与上手.html」，可离线使用四份演练单据，试到「预览建单」后取消即可。
+
+### 从 GitHub 下载公开版
 
 1. 在 [GitHub Releases](https://github.com/xincee/wenshu-bureau/releases/latest) 下载最新的 Windows x64 ZIP。
 2. 完整解压到本机文件夹，运行 `文枢.exe`。
@@ -76,6 +103,8 @@ npm start
 
 运行 `npm run e2e:business` 可验证业务台账、客户跟进及工资对账。运行 Word 导出测试前，请在当前 Python 环境安装 `python-docx`。运行 `npm run e2e:long-document` 可在临时桌面配置中验证长文档预览、同句查找、勾选保留和云端授权边界，无需配置模型。
 
+以上命令启动源码版。桌面整合版还需要独立的运行文件，详见[使用说明](scripts/merge090/说明.md)和[整合与验证记录](scripts/merge090/README.md)。
+
 应用核心逻辑位于 `src/core`，Electron 主进程位于 `src/main`，界面位于 `src/renderer`。
 
 ## 开源许可
@@ -84,6 +113,6 @@ npm start
 
 ## English
 
-WenShu Bureau is a local-first Windows desktop app for organizing files, tracking sales orders, generating editable Word contracts, archiving invoices, and reviewing evidence-backed decisions. The sales board supports drag-and-drop, and purchase and sales ledgers can generate contracts using the original record. AI is optional and supports local or compatible remote model endpoints.
+WenShu Bureau is a local-first desktop workspace for Windows x64 and Apple silicon Macs. Turn messages and documents into draft orders, reconcile shipments and payments, and manage procurement, expenses, attendance and payroll. Compare options on a decision board, check the evidence behind each assumption and schedule a review. AI is optional, with local and remote model support.
 
-Download the Windows x64 ZIP from [Releases](https://github.com/xincee/wenshu-bureau/releases/latest), extract the entire archive, and run `文枢.exe`. Source code is available under the [MIT License](LICENSE).
+[GitHub Releases](https://github.com/xincee/wenshu-bureau/releases/latest) currently offers the older Windows x64 release. The integrated builds described above are not yet published there. Source code is available under the [MIT License](LICENSE).
