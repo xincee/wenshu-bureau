@@ -1,6 +1,7 @@
+import {commissionError} from './commission';
 import {validPayroll,type Payroll} from './payroll';
 export const modes=['大小周','固定双休','固定单休'] as const;
-export const marks=['','出勤','带薪假','无薪缺勤','请假','出差','调休','补卡','缺卡待核实','加班待确认','未在岗'] as const;
+export const marks=['','出勤','带薪假','无薪缺勤','请假','出差','调休','补卡','缺勤待核实','缺卡待核实','加班待确认','未在岗'] as const;
 export type Punch={start:string;end:string;mark:typeof marks[number];note:string};
 export type Person={code:string;pay?:Payroll;days:Record<string,Punch>};
 export type Month={month:string;mode:typeof modes[number];anchor:string;single:boolean;
@@ -61,6 +62,7 @@ export function validateMonth(data:Month){
   const seen=new Set<string>();
   for(const p of data.people){
     if(!p||!validCode(p.code)||seen.has(p.code)||!p.days||typeof p.days!=='object'||Array.isArray(p.days)) throw Error('员工代号无效或重复');
+    if(p.pay && commissionError(p.pay))throw Error(commissionError(p.pay));
     if(p.pay!==undefined && !validPayroll(p.pay))throw Error('工资或五险一金金额无效，请核对小数位与计薪天数');
     seen.add(p.code);
     for(const [date,r] of Object.entries(p.days)){

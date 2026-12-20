@@ -1,0 +1,87 @@
+import {Api} from '../../src/main/api';
+import {ContentIndex} from '../../src/core/content';
+export {sanitizeItemMeta,sanitizeEdgeMeta} from '../../src/core/projects';
+let ext:any;
+export function call(api:any,name:string,args:any[]){
+ if(!ext||ext.store!==api.store)ext=new Api(api.store,api.paths,api.emit,api.reopen,null);
+ ext.hooks=api.hooks;
+ Object.defineProperty(ext,'contentPaused',{configurable:true,get:()=>api.contentPaused});
+ ext.contentRunning=api.contentRunning;
+ ext.kickContent=api.kickContent.bind(api);
+ ext.afterScan=api.afterScan.bind(api);
+ ext.aiRuns=api.aiRuns;
+ // Sales in the packaged desktop use the multi-line ledger, not the older
+ // source tree's single-line record format.
+ ext.tradeList=api.tradeList.bind(api);
+ ext.content=api.content;
+ if(api.content&&!api.content.textRevisions)api.content.textRevisions=ContentIndex.prototype.textRevisions;
+ return ext[name](...args);
+}
+
+// Keep raw messages in the current database, outside exports and AI prompts.
+export function inbox(store:any,action='read',id='',body=''){
+ const key='sales:intake:v1';
+ const rows=JSON.parse(store.getKv(key)||'[]');
+ if(action==='read')return rows;
+ if(!/^[a-f0-9-]{36}$/i.test(id)||!['save','remove'].includes(action))throw Error('草稿操作无效');
+ const next=rows.filter((r:any)=>r.id!==id);
+ if(action==='save'){
+  if(typeof body!=='string'||!body.trim()||body.length>20000||next.length>=500)throw Error('请核对草稿内容或清理待办');
+  next.unshift({id,body,at:Date.now()});
+ }
+ store.setKv(key,JSON.stringify(next));store.save();return next;
+}
+
+import {summarizeDocument} from '../../src/core/order-summary';
+export function orderSources(api:any,selected?:number){
+ const db=api.store,key='sales:ocr:root:v1';
+ const roots=db.listRoots().filter((r:any)=>r.contentMode==='ocr');
+ if(selected!==undefined){
+  if(selected!==0&&!roots.some((r:any)=>r.id===selected))throw Error('请先在文件夹设置中启用本地 OCR');
+  db.setKv(key,String(selected));db.save();
+ }
+ const root=roots.find((r:any)=>r.id===Number(db.getKv(key)));
+ const state={roots,root,docs:[] as any[],total:0,pending:0};
+ if(!root?.online)return state;
+ const files=db.all("SELECT id,name,path,size,hash_partial,root_id,mtime,text_status FROM files WHERE root_id=? AND lower(ext) IN ('jpg','jpeg','png','webp','bmp','pdf','docx','pptx','md','html','htm','xml','txt') ORDER BY mtime DESC,id DESC",[root.id]);
+ state.total=files.length;
+ for(const f of files.slice(0,250)){
+  if(!f.text_status){state.pending++;continue}
+  const text=f.text_status==='ok'?api.getFileText(f.id).text:'';
+  const {text:_,...details}=summarizeDocument(text.slice(0,20001));
+  state.docs.push({id:f.id,name:f.name,version:sourceVersion(f),status:f.text_status,...details});
+ }
+ return state;
+}
+export {learn,recall} from './columns';
+export {recordImport,undoImport} from './undo';
+export {trace,traceWriter,fileHash} from './trace';
+export {extractOrders,archiveOrders} from './intakeFiles';
+export {submitBatch as batchOrders} from './commit-batch';
+
+
+import {sourceVersion} from '../../src/core/decision-agenda';
+import {lstat,realpath} from 'node:fs/promises';
+import {relative,isAbsolute,sep} from 'node:path';
+export async function orderSourceText(api:any,id:number,version:string,partialHash:Function){
+ const db=api.store;
+ const read=()=>{
+  const root=db.listRoots().find((r:any)=>r.id===Number(db.getKv('sales:ocr:root:v1')));
+  if(!root?.online||root.contentMode!=='ocr'||!Number.isSafeInteger(id))throw Error('来源已断开');
+  const f=db.all("SELECT * FROM files WHERE id=? AND root_id=? AND text_status='ok'",[id,root.id])[0];
+  if(!f||sourceVersion(f)!==version)throw Error('索引已变化');
+  return {root,f};
+ };
+ const {root,f}=read();
+ const rel=relative(await realpath(root.path),await realpath(f.path));
+ if(!rel||rel.split(sep)[0]==='..'||isAbsolute(rel))throw Error('文件不在关联目录内');
+ const check=async()=>{
+  const st=await lstat(f.path);
+  if(!st.isFile()||st.size!==f.size||Math.round(st.mtimeMs)!==f.mtime)throw Error('原件已变化');
+ };
+ await check();
+ if(f.hash_partial&&await partialHash(f.path,f.size)!==f.hash_partial)throw Error('原件已替换');
+ await check();
+ read();
+ return api.getFileText(id).text;
+}

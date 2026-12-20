@@ -2,12 +2,12 @@ import { expect, it } from 'vitest';
 import { metricExcerpt, metricOverview, metricHints } from '../src/core/analysis-metrics';
 import type { Report } from '../src/core/lattice';
 
-function analyze(text: string, quotes = [text], truncated = false, fileScope?:Report['sources'][number]['fileScope']) {
+function analyze(text: string, quotes = [text], truncated = false, fileScope?:Report['sources'][number]['fileScope'], starts?:number[]) {
   return metricOverview({
     key: '', summary: '', question: '', disagreement: '', sourceHash: '', models: [],
     sources: [{ id: 'S1', text, truncated, fileScope, layer: '选中', sensitive: false }],
-    rows: quotes.map(quote => ({ model:'a', judgment:'', check:'', counter:'', evidence:'原文匹配',
-      citations: [{ ref: 'S1', quote }] })),
+    rows: quotes.map((quote,i) => ({ model:'a', judgment:'', check:'', counter:'', evidence:'原文匹配',
+      citations: [{ ref: 'S1', quote, start:starts?.[i] }] })),
   } satisfies Report);
 }
 
@@ -114,4 +114,15 @@ it('keeps different warnings on their own rows and ordinary values unmarked',()=
   });
   expect(metricHints([partial,partial]).common).toBe('资料节选');
   expect(metricHints([]).common).toBe('');
+});
+
+it('按编号所在位置提取相同报价，过期位置不回退到第一次出现',()=>{
+  const text='甲报价100元。乙报价100元。丙报价80元。';
+  const quotes=['报价100元','报价80元'];
+  const starts=[text.lastIndexOf(quotes[0]),text.indexOf(quotes[1])];
+  const result=analyze(text,quotes,false,undefined,starts);
+  expect(result.charts[0][1][0].location.start).toBe(text.lastIndexOf('100'));
+  const stale=analyze('新增'+text,quotes,false,undefined,starts);
+  expect(stale.charts).toHaveLength(0);
+  expect(stale.notes[0].reason).toBe('编号位置未通过复核');
 });

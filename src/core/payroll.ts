@@ -1,8 +1,9 @@
+import {commissionDetail,commissionError,type CommissionPlan,type CommissionInfo} from './commission';
 export const insurance=['养老保险','医疗保险','失业保险','工伤保险','生育保险','住房公积金'] as const;
 export const bases=['当月自然天数','当月应出勤天数','自定义计薪天数'] as const;
 export const payKinds=['计件','绩效','提成'] as const;
-export type VariablePay={source?:{order:string;sheet:string;line:number};kind:typeof payKinds[number];label:string;base:string;rate:string};
-export type Payroll={lines?:VariablePay[];salary:string;basis:typeof bases[number];custom:string;bonus:string;tax:string;other:string;personal:string[];company:string[]};
+export type VariablePay=CommissionInfo & {source?:{order:string;sheet:string;line:number};kind:typeof payKinds[number];label:string;base:string;rate:string};
+export type Payroll={plans?:CommissionPlan[];lines?:VariablePay[];salary:string;basis:typeof bases[number];custom:string;bonus:string;tax:string;other:string;personal:string[];company:string[]};
 export function blankPayroll():Payroll{
   return {salary:'',basis:'当月自然天数',custom:'',bonus:'',tax:'',other:'',personal:insurance.map(()=>''),company:insurance.map(()=>'')};
 }
@@ -29,7 +30,11 @@ function validLine(line:VariablePay){
     (line.kind!=='提成'||scaled(line.rate)<=1000000n);
 }
 export function lineAmount(line:VariablePay){
-  if(!validLine(line)||!line.base||!line.rate)return;
+  if(!validLine(line)||!line.base||!line.rate||line.plan)return;
+  if(line.kind==='提成'&&line.refund){
+    const detail=commissionDetail({...blankPayroll(),lines:[line]});
+    return detail.after;
+  }
   // 4 decimals per factor, round each line once to cents. A rate of 5 means 5%.
   const divisor=line.kind==='计件'?1000000n:100000000n;
   return (scaled(line.base)*scaled(line.rate)+divisor/2n)/divisor;
@@ -39,17 +44,29 @@ export function validPayroll(p:Payroll){
     const keys=p.lines.flatMap(l=>l?.source?[JSON.stringify([l.kind,l.source.order])]:[]);
     if(new Set(keys).size!==keys.length)return false;
   }
-  return !!p && (p.lines===undefined || (Array.isArray(p.lines)&&p.lines.length<=200&&p.lines.every(validLine))) && bases.includes(p.basis) && [p.salary,p.tax,p.bonus,p.other].every(amount) &&
+  return !!p && !commissionError(p) && (p.lines===undefined || (Array.isArray(p.lines)&&p.lines.length<=200&&p.lines.every(validLine))) && bases.includes(p.basis) && [p.salary,p.tax,p.bonus,p.other].every(amount) &&
     [p.personal,p.company].every(list=>Array.isArray(list)&&list.length===insurance.length&&list.every(amount)) &&
     typeof p.custom==='string' && (!p.custom||(/^\d{1,2}(?:\.\d{1,2})?$/.test(p.custom)&&cents(p.custom)>0n&&cents(p.custom)<=3100n));
 }
 type PayDay={date:string;expected:boolean;status:string;pending:boolean};
+export function attendanceReviewReason(day:PayDay,today:string){
+  if(day.pending) return day.status;
+  if(day.status==='请假') return '假别未定';
+  if(day.status==='无薪缺勤'){
+    if(!day.expected) return '非应出勤日登记缺勤';
+    if(day.date>today) return '未来日期登记缺勤';
+  }
+  return '';
+}
 export function payroll(p:Payroll,days:PayDay[],today:string){
   if(Array.isArray(p?.lines) && p.lines.some(l=>!validLine(l)))return {error:'明细请用非负数，数量、单价和比例最多四位小数，金额最多两位小数，提成比例不超过 100%。'};
+  const detail=commissionDetail(p);
+  if(detail.error||detail.after===undefined)return {error:detail.error};
   if(!validPayroll(p))return {error:'请填写非负金额，最多两位小数。自定义计薪天数应大于 0 且不超过 31。'};
   if(!p.salary)return {error:'请填写固定月工资，纯计件或纯提成填 0。'};
-  const amounts={'计件':0n,'绩效':0n,'提成':0n};
+  const amounts={'计件':0n,'绩效':0n,'提成':detail.after};
   for(const line of p.lines??[]){
+    if(line.kind==='提成')continue;
     const n=lineAmount(line);
     if(n===undefined)return {error:'请补齐'+line.kind+'明细或移除空行，再核算工资。'};
     amounts[line.kind]+=n;
@@ -65,7 +82,7 @@ export function payroll(p:Payroll,days:PayDay[],today:string){
   const personal=sum(p.personal),company=sum(p.company);
   const gross=salary-deduction+cents(p.bonus)+amounts.计件+amounts.绩效+amounts.提成;
   const net=gross-personal-cents(p.tax)-cents(p.other);
-  return {piece:money(amounts.计件),performance:money(amounts.绩效),commission:money(amounts.提成),divisor,unpaid,daily:money(prorate(1)),deduction:money(deduction),personal:money(personal),company:money(company),
+  return {reversal:money(detail.reversal),piece:money(amounts.计件),performance:money(amounts.绩效),commission:money(amounts.提成),divisor,unpaid,daily:money(prorate(1)),deduction:money(deduction),personal:money(personal),company:money(company),
     gross:money(gross),net:money(net),cost:money(gross+company),negative:net<0n,
-    pending:days.filter(d=>d.pending||d.status==='请假'||(d.status==='无薪缺勤'&&(!d.expected||d.date>today))).length};
+    pending:days.filter(d=>attendanceReviewReason(d,today)).length};
 }

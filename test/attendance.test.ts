@@ -165,3 +165,94 @@ it('工作台台账独立于项目，删除项目不影响工作台记录',async
   expect(attendanceMonth(db,null,'2025-04').data.people[0].days).toEqual({});
   expect(()=>attendanceMonth(db,0,'2025-03')).toThrow();
 });
+
+import {commissionDetail} from '../src/core/commission';
+it('月度超额累进按方案独立汇总，退款跨档，固定提成不重复发放',()=>{
+  const pay:Payroll={...blankPayroll(),salary:'0',plans:[
+    {name:'甲',tiers:[{upper:'10000',rate:'2'},{upper:'',rate:'5'}]},
+    {name:'乙',tiers:[{upper:'2000',rate:'1'},{upper:'',rate:'4'}]}],
+    lines:[
+      {kind:'提成',label:'',order:'1',plan:'甲',base:'8000',rate:'99'},
+      {kind:'提成',label:'',order:'2',plan:'甲',base:'4000',rate:'',refund:'3000'},
+      {kind:'提成',label:'',order:'3',plan:'乙',base:'2000',rate:''},
+      {kind:'提成',label:'',order:'4',base:'100',rate:'10',refund:'10'}]};
+  const result=commissionDetail(pay);
+  expect(result.groups?.[0].tiers.map(r=>r.base)).toEqual([900000n,0n]);
+  expect(result.groups?.[1].amount).toBe(2000n);
+  expect(result).toMatchObject({before:33000n,after:20900n,reversal:12100n});
+  const data=newMonth('2026-01');
+  data.people.push({code:'A',days:{},pay});
+  validateMonth(data);
+  expect(payrollSummary(data,'2026-01-01')).toMatchObject({net:'209.00',commission:'209.00',reversal:'121.00'});
+  pay.lines![1].refund='4000.01';
+  expect(()=>validateMonth(data)).toThrow(/超过原单/);
+  pay.lines![1].refund='4000';
+  pay.lines![3].order='1';
+  expect(()=>validateMonth(data)).toThrow(/重复/);
+  pay.lines![3].order='4';
+  pay.plans![0].tiers.splice(1,0,{upper:'9999',rate:'10'});
+  expect(()=>validateMonth(data)).toThrow(/递增/);
+});
+
+it('工资复核列表保留未计薪人员的考勤问题，假别和排班核实后重新计算',()=>{
+  const month=newMonth('2026-02');
+  month.mode='固定双休';
+  const pay={...blankPayroll(),salary:'2800'};
+  month.people=[
+    {code:'正常',days:{},pay},
+    {code:'未计薪',days:{'2026-02-02':{...blankPunch(),mark:'请假'}}},
+    {code:'考勤',days:{
+      '2026-02-01':{...blankPunch(),mark:'无薪缺勤'},
+      '2026-02-02':{...blankPunch(),mark:'请假'},
+      '2026-02-03':{...blankPunch(),mark:'无薪缺勤'},
+    },pay},
+    {code:'负数',days:{},pay:{...pay,other:'2900'}},
+  ];
+  const today='2026-02-02';
+  const report=payrollSummary(month,today);
+  expect(report.reviews.map(r=>r.code)).toEqual(['负数','未计薪','考勤']);
+  expect(report.reviewDays).toBe(4);
+  const record=report.reviews[2];
+  expect(record.issues.map(e=>e.reason)).toEqual(['非应出勤日登记缺勤','假别未定','未来日期登记缺勤']);
+  expect(record.result).toMatchObject({pending:3,deduction:'0.00',net:'2800.00'});
+  month.people[2].days['2026-02-02'].mark='带薪假';
+  const updated=payrollSummary(month,today);
+  expect(updated.reviewDays).toBe(3);
+  expect(updated.net).toBe(report.net);
+  month.people[2].days['2026-02-02'].mark='无薪缺勤';
+  expect(payrollSummary(month,today).entries[2].result.deduction).toBe('100.00');
+});
+
+it('表格无薪缺勤仅可选择性进入核实队列，重复、无效和已有记录保持隔离',()=>{
+  const data=newMonth('2026-02');
+  data.people=[{code:'A',pay:{...blankPayroll(),salary:'2800'},days:{
+    '2026-02-05':{...blankPunch(),mark:'带薪假'}
+  }}];
+  const values=[['工号','日期','上班','状态'],...['02','03','03','04','05'].map(d=>
+    ['A','2026-02-'+d,d==='04'?'99:99':'','无薪缺勤'])];
+  const table={name:'考勤',rows:values.map((values,i)=>({line:i+1,values}))};
+  const preview=previewAttendance(data,table,0,suggestColumns(table.rows[0]));
+  expect(applyAttendance(data,preview)).toEqual(data);
+  const queued=applyAttendance(data,preview,true);
+  validateMonth(queued);
+  expect(Object.keys(queued.people[0].days).sort()).toEqual(['2026-02-02','2026-02-05']);
+  expect(queued.people[0].days['2026-02-05'].mark).toBe('带薪假');
+  const absence=queued.people[0].days['2026-02-02'];
+  expect(absence.mark).toBe('缺勤待核实');
+  expect(payrollSummary(queued,'2026-02-02').entries[0].result).toMatchObject({pending:1,deduction:'0.00'});
+  absence.mark='无薪缺勤';
+  expect(payrollSummary(queued,'2026-02-02').entries[0].result).toMatchObject({pending:0,deduction:'100.00'});
+});
+
+import {reconciliationTotals} from '../src/core/payroll-review';
+it('实发差额双向分列，不将重复、缺失、币种不明和待核实考勤计入可比总额',()=>{
+  const data=newMonth('2026-02');
+  data.people=['A','B','C','D','E','F'].map(code=>({code,days:{},pay:{...blankPayroll(),salary:'100'}}));
+  data.people[2].days['2026-02-01']={...blankPunch(),mark:'请假'};
+  const summary=payrollSummary(data,'2026-02-01');
+  const values=[['工号','月份','实发','币种'],...['A','B','C','D','D','E'].map((code,i)=>[code,data.month,['100.01','99.99','120','150','150','130'][i],code==='E'?'USD':'CNY'])];
+  const table={name:'清单',rows:values.map((values,i)=>({line:i+1,values}))};
+  const {rows}=comparePayroll(data.month,summary,table,0,[0,1,2,3],false);
+  expect(rows[3].related).toEqual([5,6]);
+  expect(reconciliationTotals(rows)).toMatchObject({included:2,excluded:5,higher:'0.01',lower:'0.01',expected:'200.00',actual:'200.00'});
+});

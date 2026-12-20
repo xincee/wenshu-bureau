@@ -1,0 +1,87 @@
+import {_electron as electron} from 'playwright-core';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+const root=mkdtempSync(path.join(tmpdir(),'bureau-business-'));
+let app;
+try{
+  app=await electron.launch({executablePath:process.env.WS_MAC_APP||createRequire(import.meta.url)('electron'),args:process.env.WS_MAC_APP?[]:[path.resolve('../wenshu-merge-090/merged.asar')],
+    env:{...process.env,SUKU_E2E:'1',SUKU_NO_OCR:'1',SUKU_DATA_DIR:root,LANG:'zh_CN.UTF-8'}});
+  const page=await app.firstWindow();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(20000);
+  const button=(name)=>page.getByRole('button',{name,exact:true});
+  await page.getByTestId('nav-workbench').click();
+ const call=(...args)=>page.evaluate(a=>window.suku.call(...a),args);
+ const file=path.join(root,'六月.csv'),other=path.join(root,'另存.csv'),target=path.join(root,'归档.csv');
+ const contents='\uFEFF订单号,客户,产品型号,数量,单价,下单日期\n'+Array.from({length:35},(_,i)=>['W-'+(100+i),'客户'+i,'AL-41','2','35','2026-06-07'].join(',')).join('\n');
+ async function load(source,company){
+  const orig=(await call('tradeImportRead','销售',source)).sheets[0];
+  const args=['销售',orig.name,orig.mapping,{company,currency:'CNY'}];
+  const p=await call('tradeImportPreview',...args);
+  assert.equal(p.counts.ok,35);
+  await call('tradeImportCommit',...args,p.token);
+ }
+ writeFileSync(file,contents.replace('AL-41','AL-43'));
+ await load(file,'前版');
+ for(const p of [file,other,target])writeFileSync(p,contents);
+ await load(other,'副本');
+ await load(file,'原版');
+ rmSync(file);
+ const list=await call('tradeList');
+ const orders=list.filter(o=>o.company==='原版');
+ const first=orders[0].id;
+ const trace=(id,action=false)=>call('excelTrace',id,action);
+ const preview=()=>trace(first,'relink');
+ const submit=(p,all=true)=>trace(first,{action:'confirm',token:p.token,all});
+ await app.evaluate(({dialog},p)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[p]})},target);
+ let p=await preview();
+ assert.equal(p.rows.length,35);assert.ok(p.rows.every(o=>o.company==='原版'));
+ writeFileSync(target,contents+'\n');
+ await assert.rejects(submit(p),/变化/);
+ writeFileSync(target,contents);
+ p=await preview();
+ const single=await submit(p,false);
+ assert.equal(single.count,1);
+ assert.equal((await trace(orders[1].id)).name,'六月.csv');
+ await trace(first,{action:'undo',token:single.undoToken});
+ await assert.rejects(submit(p));
+ await page.getByTestId('nav-business').click();
+ const card=page.locator('.sales-board article').filter({hasText:'原版'}).first();
+ const actual=await card.count()?card:page.locator('.sales-board article').first();
+ await actual.locator('button').first().click();
+ await button('核对原表').click();
+ await button('重新选择原表').click();
+ const box=page.getByRole('checkbox',{name:/全部 35 张/});
+ assert.equal(await box.isChecked(),false);
+ await button('取消关联').click();
+ await button('重新选择原表').click();
+ await box.check();
+ await page.screenshot({path:'../wenshu-merge-090/relink.png'});
+ await button('确认关联 35 张').click();
+ await button('撤销关联').waitFor();
+ async function verify(name){
+  for(const o of list)assert.equal((await trace(o.id)).name,o.company==='副本'?'另存.csv':o.company==='前版'?'六月.csv':name);
+ }
+ await verify('归档.csv');
+ await button('撤销关联').click();
+ await page.getByText(/已撤销关联 35 张/).first().waitFor();
+ await verify('六月.csv');
+ p=await preview();
+ const undo=await call('undoImport','销售');
+ await call('undoImport','销售',undo.token);
+ await assert.rejects(submit(p),/变化/);
+ assert.equal((await call('tradeList')).length,70);
+ writeFileSync(file,contents);await load(file,'原版');rmSync(file);
+ const fresh=(await call('tradeList')).filter(o=>o.company==='原版');
+ const review=await trace(fresh[0].id,'relink');
+ await call('tradeTransfer',review.rows.at(-1).id,{paymentKind:'首付款',amount:'10',token:crypto.randomUUID(),date:'2026-06-08',reference:'补录'});
+ await assert.rejects(trace(fresh[0].id,{action:'confirm',token:review.token,all:true}),/变化/);
+ for(const item of fresh)assert.equal((await trace(item.id)).name,'六月.csv');
+ console.log('PASS late payment on last row rolls back all source links');
+ assert.deepEqual(errors,[]);
+ console.log('PASS 105 orders: path and version isolation, changed file, single, cancel, 35 UI relinks + undo, import rollback, replay');
+}finally{await app?.close();rmSync(root,{recursive:true,force:true})}

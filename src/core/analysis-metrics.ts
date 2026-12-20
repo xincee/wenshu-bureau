@@ -1,3 +1,4 @@
+import {citationStart,unsafeBoundary} from './lattice-evidence';
 import type { Material, Report } from './lattice';
 
 export type MetricLocation = { start: number; text: string };
@@ -50,16 +51,18 @@ export function metricOverview(report: Report) {
   const groups = new Map<string, Map<string, MetricPoint>>();
   const notes = new Map<string, Note>();
   for (const [index, row] of report.rows.entries()) {
-    for (const { ref, quote } of [...row.citations, ...(row.counterCitations ?? [])]) {
+    for (const citation of [...row.citations, ...(row.counterCitations ?? [])]) {
+      const {ref,quote}=citation;
       const source = report.sources.find(s => s.id === ref && s.layer !== '问题');
       if (!source || !quote) continue;
-      const offset = source.text.indexOf(quote);
-      if (offset < 0) continue;
+      const offset = citationStart(source.text,citation);
+      if(offset===undefined || (citation.start!==undefined && unsafeBoundary(source.text,offset,quote))){
+        const reason=citation.start!==undefined ? '编号位置未通过复核' : '原文有多处匹配';
+        if(hasMetricQuote(quote) && (citation.start!==undefined || source.text.includes(quote)))
+          notes.set(JSON.stringify([ref,quote,citation.start]),{ref,quote,reason});
+        continue;
+      }
       for (const m of quote.matchAll(metric)) {
-        if (source.text.indexOf(quote, offset + 1) >= 0) {
-          notes.set(JSON.stringify([ref, quote]), { ref, quote, reason: '原文有多处匹配' });
-          break;
-        }
         const start = offset + m.index;
         const end = start + m[0].length;
         const valueStart = start + m[0].indexOf(m[2]);

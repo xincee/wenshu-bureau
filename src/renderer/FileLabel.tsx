@@ -14,7 +14,12 @@ export function fileParts(name: string) {
 
 export const FileLabel = React.memo(function FileLabel({ name }: { name: string }) {
   const [prefix, suffix, extension] = fileParts(name);
-  return <span className="file-label" title={name}>
+  const kind = /工资|薪资|薪酬/.test(name) ? 'pay'
+    : /发票|收据/.test(name) ? 'money'
+    : /合同|协议/.test(name) ? 'contract'
+    : /纪要|笔记/.test(name) ? 'notes'
+    : /报表|[.](xlsx?|csv|ods)$/i.test(name) ? 'table' : undefined;
+  return <span data-kind={kind} className="file-label" title={name}>
     {prefix && <span>{prefix}</span>}<span><span>{suffix}</span>{extension}</span>
   </span>;
 });

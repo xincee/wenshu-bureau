@@ -1,3 +1,4 @@
+import { EvidenceMark } from './BureauArt';
 import {BudgetReview} from './BudgetReview';
 import type {budgetConflicts} from '../core/budget-conflicts';
 import {api} from './api';
@@ -93,7 +94,7 @@ export function ConflictReview({projectId,label,jump,conflicts,budgets}:{
       }}/>}
     {conflicts.length>0 && <details open className="lg-conflicts" data-testid="schedule-conflicts">
     <summary>排期不一致 · {conflicts.length} 项</summary>
-    <p>{label}中，同一事项有不同日期。各来源按本项目当前设置的最晚日期核对，请确认有效版本。</p>
+    <p><EvidenceMark label="日期冲突"/>{label}中，同一事项有不同日期。各来源按本项目当前设置的最晚日期核对，请确认有效版本。</p>
     {conflicts.map(({key,gap,evidence})=>{
       const first=evidence[0];
       return <section key={key} className="lg-conflict-group" tabIndex={-1}

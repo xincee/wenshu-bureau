@@ -302,3 +302,51 @@ it('批量补查只搜索指定快照，区分截取、缺失和重复编号',()
   expect(rows.map(r=>[r.id,r.hits.length,r.partial])).toEqual([['S1',1,false],['S2',0,true]]);
   expect(skipped).toEqual(['S3','S5','S6']);
 });
+
+import {officeQuestion,officeFlows,templateWorkflow} from '../src/core/office-workflows';
+it('修改薪酬事项并保存后保留专项流程，兼容旧模板并拒绝伪造的流程名',async()=>{
+  const db=await Store.open(null,WASM);
+  const id=createProject(db,'工资复核').id;
+  const flow=officeFlows.find(f=>f.name==='薪酬对账')!;
+  const roles=[...flow.roles,'补发金额'];
+  projectTemplates(db,id,{name:'工资补发',roles,workflow:flow.name});
+  const [saved]=projectTemplates(db,id);
+  const prompt=officeQuestion(saved.roles.join('、'),templateWorkflow(saved.roles,saved.workflow));
+  expect(prompt).toMatch(/^【薪酬对账】.*补发金额.*使用人员代号/);
+  expect(templateWorkflow(flow.roles)).toBe(flow.name);
+  expect(templateWorkflow(flow.roles,'')).toBe('');
+  expect(()=>projectTemplates(db,id,{name:'非法',roles,workflow:'伪造'})).toThrow('有效的业务流程');
+  expect(projectTemplates(db,id)).toHaveLength(1);
+});
+
+it('优先核对同一订单，同值异币和含税口径差异保留为提示',()=>{
+  const lines=[
+    {...a,text:'订单A12含税报价人民币100元。'},
+    {...b,text:'订单B12不含税报价100美元。'},
+    {...a,id:'S3',text:'订单A12含税报价CNY120元。'},
+  ];
+  const pairs=candidatePairs(lines);
+  expect(pairs[0].b.ref).toBe('S3');
+  expect(pairs[0].warnings).toEqual([]);
+  expect(pairs[1].warnings).toEqual(['币种不同','含税口径不同','订单编号不同']);
+  expect(candidatePairs([{...a,text:'合同付款30天。'},{...b,text:'合同付款40天。'}])[0].warnings).toEqual([]);
+});
+it('排除文件头、模型和同一文件，保留尾页原文位置且不跨省略标记',()=>{
+  const text='付款合同.txt\n正文摘要：'+'无关说明。'.repeat(80)+'预算【中间省略】  交付日期为5月。';
+  const file={...a,text,fileVersion:{id:8,revision:1}};
+  const other={...b,text:'付款合同。交付时间为6月。'};
+  const pairs=candidatePairs([file,other,{...other,id:'S3',layer:'自定义模型'}]);
+  expect(pairs).toHaveLength(1);
+  const first=pairs[0].a;
+  expect(first.text).toBe('交付日期为5月');
+  expect(text.slice(first.start,first.start+first.text.length)).toBe(first.text);
+  expect(candidatePairs([file,{...other,fileVersion:file.fileVersion}])).toEqual([]);
+});
+it('审核按编号核对超过二十次的重复引文，失效位置不为金额背书',()=>{
+  const quote='采购预算150万元';
+  const source={...a,text:(quote+'。').repeat(50)};
+  const row:Finding={model:'m',judgment:quote,counter:'',check:'',evidence:'原文匹配',
+    citations:[{ref:'S1',quote,start:source.text.lastIndexOf(quote)}]};
+  expect(auditFinding(row,[source])).toEqual([]);
+  expect(auditFinding(row,[{...source,text:'变更'+source.text}])).toEqual(['编号位置未通过复核','数值未核实 · 150万元']);
+});

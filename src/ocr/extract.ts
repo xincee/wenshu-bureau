@@ -37,6 +37,23 @@ async function getPdfjs() {
 
 
 async function ocrCanvas(c: HTMLCanvasElement | OffscreenCanvas) {
+  // A clipped neighbouring window can leave a thin vertical stripe at the edge.
+  // Mask it only when a white gutter completely separates it from the document.
+  if(c.width>=300&&c.height>=200){
+    const ctx=c.getContext('2d')!;
+    const edge=Math.ceil(c.width/300), gutter=Math.min(16,Math.floor(c.width/30));
+    for(const right of [false,true]){
+      const left=right?c.width-edge-gutter:0;
+      const pixels=ctx.getImageData(left,0,edge+gutter,c.height).data;
+      let noise=0,clear=true;
+      for(let i=0;i<pixels.length;i+=4){
+        if(pixels[i+3]<180||Math.min(pixels[i],pixels[i+1],pixels[i+2])>210)continue;
+        const x=(i/4)%(edge+gutter);
+        if(right?x>=gutter:x<edge)noise++;else{clear=false;break}
+      }
+      if(clear&&noise>4){ctx.fillStyle='#fff';ctx.fillRect(right?c.width-edge:0,0,edge,c.height)}
+    }
+  }
   const w = await getWorker();
   const { data } = await w.recognize(c as any);
   // Photos without text give low confidence noise.
@@ -65,7 +82,7 @@ export async function extractImage(bytes:Uint8Array) {
   return { status: 'ok', text, method: 'ocr' };
 }
 
-export async function extractPdf(data:Uint8Array,job:{name:string;ocr:boolean},status:(s:string)=>void) {
+export async function extractPdf(data:Uint8Array,job:{name:string;ocr:boolean;retryAtNative?:(text:string)=>boolean;preferNative?:(original:string,retry:string)=>boolean},status:(s:string)=>void) {
   const lib = await getPdfjs();
   const task = lib.getDocument({
     data,
@@ -103,7 +120,19 @@ export async function extractPdf(data:Uint8Array,job:{name:string;ocr:boolean},s
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: ctx, canvas: c, viewport: vp }).promise;
-      out.push(await ocrCanvas(c));
+      let recognized=await ocrCanvas(c);
+      if (i<=3 && scale>1.1 && job.retryAtNative?.(recognized)) {
+        status(`复核 ${job.name} 第 ${i} 页`);
+        for(const size of [1,(1+scale)/2]){
+          const view=page.getViewport({scale:size});
+          c.width=Math.max(1,Math.round(view.width));
+          c.height=Math.max(1,Math.round(view.height));
+          await page.render({canvasContext:ctx,canvas:c,viewport:view}).promise;
+          const retry=await ocrCanvas(c);
+          if(job.preferNative?.(recognized,retry)){recognized=retry;break}
+        }
+      }
+      out.push(recognized);
       page.cleanup();
     }
     const combined = parts.map((part, i) => [part.trim(), out[i]?.trim()].filter(Boolean).join('\n'));

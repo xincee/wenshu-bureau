@@ -89,7 +89,7 @@ export function AnalysisMap({ report, jump, jumpQuote, stale,reviews }: {
   reviews?:import('../core/projects').FindingReview[];
   stale?:boolean;
   report: Report;
-  jumpQuote: (ref: string, quote: string, trigger: HTMLButtonElement) => void;
+  jumpQuote: (ref: string, quote: string, trigger: HTMLButtonElement, start?: number) => void;
   jump: Jump;
 }) {
   const [active, setActive] = useState(0);
@@ -142,7 +142,7 @@ export function AnalysisMap({ report, jump, jumpQuote, stale,reviews }: {
         {linked.map(s => <div key={s.id} className="am-node">
           <button type="button" className="lg-link" onClick={e => jump(s.id, e.currentTarget)}>查看原文 · {s.id}</button>
           {s.refs[active].map((c, i) => <p key={i}><b className={c.opposing ? 'warn-text' : ''}>{c.opposing ? '反向' : '支持'}引文　</b>{c.quote}
-            {s.compareAt && <button type="button" className="lg-link" onClick={e => jumpQuote(c.ref, c.quote, e.currentTarget)}>定位引文</button>}
+            {(s.compareAt || c.start!==undefined) && <button type="button" className="lg-link" onClick={e => jumpQuote(c.ref, c.quote, e.currentTarget, c.start)}>定位引文</button>}
           </p>)}
           {s.refs.map((refs, i) => i !== active && !!refs.length &&
             <button type="button" className="am-peer" key={i} onClick={() => setActive(i)}>

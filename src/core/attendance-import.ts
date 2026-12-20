@@ -23,21 +23,27 @@ export function previewAttendance(data:Month,table:Table,header:number,map:numbe
     const current=employees.get(code)?.days[date];
     const issue=used.some(n=>values[n]===null)?'公式、隐藏列或合并单元格':
       !validCode(code)?'代号无效':!validDate(date)||!date.startsWith(data.month+'-')?'非本月或日期无效':
-      !start&&!end&&!mark?'无记录':mark==='无薪缺勤'?'无薪缺勤须逐日人工确认':!marks.includes(mark)?'状态无法识别':
+      !start&&!end&&!mark?'无记录':!marks.includes(mark)?'状态无法识别':
       (start&&!validClock(start))||(end&&!validClock(end))||fields.slice(2,4).some(v=>v.includes('T')&&!v.startsWith(date)&&!/^18(99-12-3[01])T|^1900-01-01T/.test(v))?'时间或跨日待核实':
-      current?'已有记录，保留原值':'';
+      current?'已有记录，保留原值':mark==='无薪缺勤'?'无薪缺勤须逐日人工确认':'';
     seen.set(key,(seen.get(key)??0)+1);
     return {line,key,code,date,punch:{start,end,mark,note:''},issue};
   });
   for(const row of rows) if(seen.get(row.key)!>1) row.issue='同人同日重复';
   return {warning:'',rows};
 }
-export function applyAttendance(data:Month,preview:ReturnType<typeof previewAttendance>):Month{
+export function canQueueAbsence(row:ReturnType<typeof previewAttendance>['rows'][number]){
+  return row.punch.mark==='无薪缺勤' && row.issue==='无薪缺勤须逐日人工确认';
+}
+export function applyAttendance(data:Month,preview:ReturnType<typeof previewAttendance>,queueAbsences=false):Month{
   const people=new Map(data.people.map(p=>[p.code,{...p,days:{...p.days}}]));
   for(const row of preview.rows){
-    if(row.issue) continue;
+    const queue=queueAbsences && canQueueAbsence(row);
+    if(!queue && (row.issue || row.punch.mark==='无薪缺勤')) continue;
     const person=people.get(row.code)??{code:row.code,days:{} as Record<string,Punch>};
-    if(!person.days[row.date]) person.days[row.date]=row.punch;
+    if(!person.days[row.date]) person.days[row.date]=queue
+      ? {...row.punch,mark:'缺勤待核实',note:'导入第 '+row.line+' 行标注无薪缺勤，请核对'}
+      : row.punch;
     people.set(row.code,person);
   }
   return {...data,people:[...people.values()]};

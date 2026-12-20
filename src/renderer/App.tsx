@@ -1,3 +1,4 @@
+import {TradeDesk} from './TradeDesk';
 import {Attendance} from './Attendance';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type AppState, type ContentStatus, type FileRow, type KbEntry, type ProjectHit, type ProjectRec, type QueryFilter, type FieldDef, type UnfinishedKind } from './api';
@@ -137,7 +138,7 @@ export function App() {
   const [focusId, setFocusId] = useState<number | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [view, setView] = useState<'grid' | 'list'>('grid');
-  const [modal, setModal] = useState<null | {type:'attendance'|'payroll'} | { type: 'settings'; tab?: any } | { type: 'organize'; rootId?: number; fromQueue?: boolean } | { type: 'add'; path?: string } | { type: 'batchField' } | { type: 'onboarding' } | { type: 'fileai'; ids: number[] } | { type: 'seal'; file?: FileRow | null; sealId?: number | null }>(null);
+  const [modal, setModal] = useState<null | {type:'attendance'|'payroll'|'business'} | { type: 'settings'; tab?: any } | { type: 'organize'; rootId?: number; fromQueue?: boolean } | { type: 'add'; path?: string } | { type: 'batchField' } | { type: 'onboarding' } | { type: 'fileai'; ids: number[] } | { type: 'seal'; file?: FileRow | null; sealId?: number | null }>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [archived, setArchived] = useState<ProjectRec[]>([]);
   const [projectHits, setProjectHits] = useState<ProjectHit[]>([]);
@@ -603,7 +604,7 @@ export function App() {
     else go({ kind: 'projects' });
   };
   const onWorkbenchGo = (target: WorkbenchTarget) => {
-    if(target==='attendance'||target==='payroll')setModal({type:target});
+    if(target==='business'||target==='attendance'||target==='payroll')setModal({type:target});
     else if (target === 'projects') openProjectsNav();
     else if (target === 'knowledge') openKb();
     else go({ kind: target });
@@ -798,6 +799,7 @@ export function App() {
             >
               <SideItem icon="box" label={bi('行政台账', 'Admin Registry')} count={(state.admin.openLoanCount + state.admin.lowStockCount + (state.admin.expiringSoonCount ?? 0)) || undefined} badge={state.admin.lowStockCount > 0 || (state.admin.expiringSoonCount ?? 0) > 0} on={nav.kind === 'admin'} onClick={() => go({ kind: 'admin' })} testid="nav-admin" title={bi('公章软件盖章、物料登记领用、工作手机号及名下社媒账号矩阵', 'In-app seal stamping, supplies ledger, work SIMs & social account matrix')} />
               {!privacyMode && <>
+                <SideItem icon="book" label={bi('业务台账','Sales ledger')} on={modal?.type==='business'} onClick={()=>onWorkbenchGo('business')} testid="nav-business"/>
                 <SideItem icon="clock" label={bi('人事考勤','Attendance')} on={modal?.type==='attendance'} onClick={()=>onWorkbenchGo('attendance')} testid="nav-attendance"/>
                 <SideItem icon="list" label={bi('财务薪资','Payroll')} on={modal?.type==='payroll'} onClick={()=>onWorkbenchGo('payroll')} testid="nav-payroll"/>
               </>}
@@ -1127,6 +1129,9 @@ export function App() {
             onOpenOrganize={(rootId) => setModal({ type: 'organize', rootId, fromQueue: true })}
           />
         )}
+        {!privacyMode && modal?.type==='business' && <Modal title="业务台账" width={1180} onClose={()=>setModal(null)}>
+          <TradeDesk business kind="销售" ai={state.ai.ready} onOpen={()=>setModal(null)}/>
+        </Modal>}
         {(modal?.type==='attendance'||modal?.type==='payroll') && <Attendance project={null} files={[]} workspace={modal.type}
           projects={state.projects.filter(p=>p.boardSkin!=='clue'&&p.decisionClosedAt===undefined)} onClose={()=>setModal(null)}/>}
         {modal?.type === 'seal' && (

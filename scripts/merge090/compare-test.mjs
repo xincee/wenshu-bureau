@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {buildSync} from 'esbuild';
+const code=buildSync({entryPoints:['scripts/merge090/compare.ts'],write:false,bundle:true,format:'esm'}).outputFiles[0].text;
+const {differences,findOrders}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const first={company:'北岸',number:'B-1001',party:'林记',currency:'USD',total:126000,lines:[{model:'Q4',price:'620',quantity:'2'}],sale:{freight:'20',deposit:'300'}};
+const second={...first,company:'南岸'};
+const input={...first,company:'',sourceText:'订单号 B-1001'};
+assert.equal(findOrders([first,second],input).matches.length,2);
+assert.deepEqual(findOrders([first,second],{...input,company:'南岸'}).matches,[second]);
+assert.deepEqual(findOrders([first,second],{...input,company:'南岸'}).other,[first]);
+const compare=(values,type='订单')=>differences(first,{values:Object.entries(values),type});
+assert.deepEqual(compare({单价:'620.00',数量:'2',合计:'1,260.00',运费:'20',型号:'Q4'}),[]);
+assert.deepEqual(compare({合计:'200',凭证金额:'200'},'回款凭证'),[]);
+assert.deepEqual(compare({数量:'1'},'发货资料'),[]);
+assert.equal(compare({币种:'CNY',约定首付:'350',客户:'王记',运费:'25'}).length,4);
+first.lines.push({...first.lines[0]});
+assert.deepEqual(compare({单价:'600',型号:'Q4'}),['多行产品待核对']);
+console.log('PASS order scope, ambiguous models, equivalent amounts, partial receipt and shipment');

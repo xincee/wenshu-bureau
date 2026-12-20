@@ -1,3 +1,8 @@
+import {OrderCard,OrderDecisionDesk,useFulfillment} from './OrderDecision';
+import {ComparisonCard,ComparisonDialog} from './BoardComparison';
+import {canCompare,comparisonState,chosen,type CompareAction} from '../core/board-comparison';
+import {needsDecision} from '../core/order-decision';
+import { Folio } from './BureauArt';
 import {Attendance} from './Attendance';
 import {revisionQueue,revisionRun,refreshRevisionTasks} from '../core/report-revision';
 import {checkRisks} from '../core/risk-facts';
@@ -298,8 +303,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [checkingText,setCheckingText] = useState(false);
   const [textNotice,setTextNotice] = useState('');
   const [fileState, setFileState] = useState<Record<number, string>>({});
+  const [comparisonFiles,setComparisonFiles]=useState<Record<number,string>>({});
   const [vp, setVp] = useState<Viewport>({ x: 40, y: 40, zoom: 1 });
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [selEdge, setSelEdge] = useState<string | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -337,6 +344,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const [locatingCheck,setLocatingCheck]=useState(false);
   const [attendance,setAttendance]=useState(false);
   const [showChecks, setShowChecks] = useState(false);
+  const [orderIssues,setOrderIssues]=useState<Record<string,string>>({});
+  const [orderFocus,setOrderFocus]=useState<string|null>(null);
+  const [comparing,setComparing]=useState<{id:string;ids:string[]}>();
+  const [comparisonsOpen,showComparisons]=useState(false);
   const [returnLink, setReturnLink] = useState<{ from: string; to: string }>();
   const [historyGrid,setHistoryGrid]=useState<{source:string;report:Report;citation?:FindingQuote;fromList?:boolean;trigger?:HTMLButtonElement;ref?:string;metric?:string;date?:string}|null>(null);
   const [reviewResult,setReviewResult]=useState<import('../core/pin-comparison').ReviewResult>();
@@ -398,8 +409,9 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
 
   // ---------------------------------------------------------------- load / save
   const applyData = (b: BoardData) => {
+    setComparisonFiles(b.comparisonFiles||b.fileState);
     setFiles(new Map(b.files.map((f) => [f.id, f])));
-    setFileState(b.fileState); setTextInfo(b.textInfo ?? {});
+    setFileState(b.fileState);setOrderIssues(b.orderIssues||{}); setTextInfo(b.textInfo ?? {});
     setKbCards(new Map(b.kb.map((k) => [k.id, k])));
     setEvidence(b.evidence);
     setKbWarnings(new Map(Object.entries(b.knowledgeWarnings ?? {})));
@@ -414,12 +426,16 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     }
     setLoaded(true);
   };
+  const openBoard = () => {
+    setLoadFailed(false);
+    void reload(false).catch(() => setLoadFailed(true));
+  };
   useEffect(() => {
     hist.current = { past: [], future: [] };
     setDiscoverOpen(false);
     setDiscoverList([]);
     setPendingResynthId(null);
-    void reload(false);
+    openBoard();
   }, [projectId]);
   useEffect(() => {
     if (!clue) return;
@@ -456,11 +472,30 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         // (a knowledge entry deleted elsewhere also changes the cards: the links are gone)
         const links = (list: BoardItem[]) => list.map((i) => `${i.id}:${i.kbId ?? ''}`).join(',');
         if (b.items.length !== boardRef.current.items.length || b.edges.length !== boardRef.current.edges.length || links(b.items) !== links(boardRef.current.items)) applyData(b);
-        else { setKbWarnings(new Map(Object.entries(b.knowledgeWarnings ?? {}))); setFiles(new Map(b.files.map((f) => [f.id, f]))); setFileState(b.fileState); setTextInfo(b.textInfo ?? {}); setKbCards(new Map(b.kb.map((k) => [k.id, k]))); if (clue) setEvidence(b.evidence); }
+        else { setKbWarnings(new Map(Object.entries(b.knowledgeWarnings ?? {}))); setFiles(new Map(b.files.map((f) => [f.id, f]))); setFileState(b.fileState);setComparisonFiles(b.comparisonFiles||b.fileState);setOrderIssues(b.orderIssues||{}); setTextInfo(b.textInfo ?? {}); setKbCards(new Map(b.kb.map((k) => [k.id, k]))); if (clue) setEvidence(b.evidence); }
       });
     }
     return () => { active = false; };
   }, [dataVersion, saving, loaded]);
+  useEffect(()=>{
+    if(clue||!loaded)return;
+    let active=true,seq=0;
+    const refreshDecisions=()=>{
+      if(!boardRef.current.items.some(i=>i.meta?.comparison||i.meta?.orderDecision))return;
+      const n=++seq;
+      void api.getBoard(projectId).then(b=>{
+        if(!active||seq!==n)return;
+        setComparisonFiles(b.comparisonFiles||b.fileState);
+        setOrderIssues(b.orderIssues||{});
+        setFiles(new Map(b.files.map(f=>[f.id,f])));
+        setFileState(b.fileState);
+        setTextInfo(b.textInfo||{});
+        setKbCards(new Map(b.kb.map(k=>[k.id,k])));
+      }).catch(()=>{/* The save path independently checks the selected sources. */});
+    };
+    window.addEventListener('focus',refreshDecisions);
+    return ()=>{active=false;window.removeEventListener('focus',refreshDecisions)};
+  },[projectId,clue,loaded]);
   useEffect(() => {
     if (highlightItem && loaded) {
       const it = boardRef.current.items.find((i) => i.id === highlightItem);
@@ -517,7 +552,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
 
   /** Apply a change: remember the previous board for undo, then autosave. */
   const commit = (next: Snap, before: Snap = boardRef.current, automatic = autoGrid, preference?: 'on' | 'off') => {
-    if (readOnly) return;
+    if (!loaded || readOnly) return;
     if(automatic && !archived && (next.items.length!==before.items.length || next.edges!==before.edges ||
       next.items.some((it,i)=>it.text!==before.items[i]?.text))) next=arrange(next);
     const entry: HistoryEntry = { board: clone(before) };
@@ -571,13 +606,17 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     const bottomInset = clue ? Math.max(76, (legend?.offsetHeight ?? 0) + 29) : 40;
     const visibleHeight = el.clientHeight - bottomInset + 40;
     const zoom = Math.max(0.1, Math.min(1.25, Math.min((el.clientWidth - 80) / b.w, (visibleHeight - 80) / b.h)));
-    setVp({ zoom, x: (el.clientWidth - b.w * zoom) / 2 - b.x * zoom, y: (visibleHeight - b.h * zoom) / 2 - b.y * zoom });
+    const next={ zoom, x: (el.clientWidth - b.w * zoom) / 2 - b.x * zoom, y: (visibleHeight - b.h * zoom) / 2 - b.y * zoom };
+    setVp(next);
+    return next;
   };
   const centerOn = (it: BoardItem) => {
     const el = wrap.current;
     if (!el) return;
     const z = Math.max(vpRef.current.zoom, 0.8);
-    setVp({ zoom: z, x: el.clientWidth / 2 - (it.x + it.w / 2) * z, y: el.clientHeight / 2 - (it.y + it.h / 2) * z });
+    const next={ zoom: z, x: el.clientWidth / 2 - (it.x + it.w / 2) * z, y: el.clientHeight / 2 - (it.y + it.h / 2) * z };
+    setVp(next);
+    return next;
   };
   const zoomAt = (factor: number, cx?: number, cy?: number) => {
     const el = wrap.current!;
@@ -1218,6 +1257,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   // ---------------------------------------------------------------- keyboard
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (!loaded) return;
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('.modal-mask, .palette-mask')) return;
@@ -1291,6 +1331,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
 
   apiRef.current = {
     addNote: (raw, color = 'yellow') => {
+      if (!loaded) { toast('看板尚未载入，请稍后再添加', 'info'); return; }
       if (readOnly) return;
       // AI answers cite files as [#id]: in a note that becomes the file's name.
       const text = raw.replace(/\[#(\d+)\]/g, (_m, id) => {
@@ -1318,6 +1359,58 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
 
   // ---------------------------------------------------------------- render
   const items = board.items;
+  const orderCards=items.filter(it=>it.type==='note'&&it.meta?.orderDecision);
+  const fulfillment=useFulfillment(orderCards);
+  const comparisonCards=items.filter(it=>it.type==='note'&&it.meta?.comparison);
+  const compareContext={items,files,kb:kbCards,state:comparisonFiles,textInfo};
+  const compareStates=new Map(comparisonCards.map(i=>[i.id,comparisonState(i.meta!.comparison!,compareContext)]));
+  const compareDue=comparisonCards.filter(i=>!['已决定','已达标','已跟进'].includes(compareStates.get(i.id)!)).length;
+  const currentCompare=items.find(i=>i.id===comparing?.id);
+  const locateCompare=(id:string)=>{
+    const target=boardRef.current.items.find(i=>i.id===id);
+    if(target){setComparing(undefined);showComparisons(false);setSelEdge(null);setSel(new Set([id]));centerOn(target)}
+  };
+  const applyReport=(report:Report,automatic:boolean,risks:import('../core/risk-facts').RiskCheck[])=>{
+    const next = addReport(boardRef.current, report, () => newId('ge'));
+    const reportId=next.items[next.items.length-1].id;
+    const result=followRisks(next,reportId,risks,()=>newId('ge'));
+    const balanceTasks=checkTasks(result.board,reportId,report).filter(t=>t.automatic && t.status==='待创建');
+    const applied=balanceTasks.length?addCheckTasks(result.board,reportId,balanceTasks.map(t=>t.id),()=>newId('ge')):result.board;
+    commit(applied, boardRef.current, automatic, automatic ? 'on' : 'off');
+    const notices=[(balanceTasks.length+result.created) && '新增 '+(balanceTasks.length+result.created)+' 项核实任务',result.changed && result.changed+' 项风险变化'].filter(Boolean);
+    toast(['已生成分析卡',...notices,'整批操作可撤销'].join('，'),'ok');
+    return reportId;
+  };
+  const recordComparison=async(action:CompareAction)=>{
+   if(!comparing||archived||readOnly||saving==='error')throw Error('请先检查当前看板是否已保存');
+   const {id}=comparing;
+   const initial=currentCompare?.meta?.comparison;
+   const expected=initial?reviewDigest(JSON.stringify(initial)):'';
+   if(saveTimer.current||saving==='saving')await flush();
+   const {item,links}=await api.saveComparison({projectId,id,expected,action});
+   const patch=(b:Snap)=>{
+    const ids=new Set(b.items.map(i=>i.id));
+    const updated=ids.has(item.id)?b.items.map(i=>i.id===item.id?{...i,meta:{...i.meta,comparison:item.meta!.comparison}}:i):[...b.items,item];
+    const keep=b.edges.filter(e=>e.to!==item.id||!e.id.startsWith('bce_'));
+    return {items:updated,edges:[...keep,...links.filter(e=>ids.has(e.from))]};
+   };
+   for(const entry of [...hist.current.past,...hist.current.future])entry.board=patch(entry.board);
+   boardRef.current=patch(boardRef.current);setBoard(boardRef.current);
+   setComparing(undefined);setSelEdge(null);setSel(new Set());
+   const related=new Set([item.id,...links.map(e=>e.from)]);
+   const group=boardRef.current.items.filter(i=>related.has(i.id)),bounds=bbox(group);
+   const screen=wrap.current;
+   const view=screen&&bounds.w<(screen.clientWidth-80)*1.9&&bounds.h<(screen.clientHeight-80)*1.9?fit(group):centerOn(item);
+   // Auto layout may have moved the whole board while the comparison was
+   // open. Persist the new focus before users leave or reload immediately.
+   if(view&&!chartPeek&&!textPeek){
+    savedView.current=view;
+    clearTimeout(vpTimer.current);
+    void api.saveViewport(projectId,view).catch(()=>toast('决定已保存，暂未记住查看位置','info'));
+   }
+   onChanged();
+   toast(action.kind==='draft'?'已存为草稿':action.kind==='review'?'已记录复盘':action.kind==='follow'?'已记录跟进结果':'已记录决定和复盘目标','ok');
+  };
   const taskItems = items.filter((it) => it.type === 'note' && it.meta?.taskSource);
   const toggleTask = (id: string) => {
     if (readOnly || archived) return;
@@ -1376,6 +1469,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
     .map((item, n) => [item.id, n + 1])), [items, decision?.baselineItemId]);
   const selItems = items.filter((i) => sel.has(i.id));
   const selNonFrame = selItems.filter((i) => i.type !== 'frame');
+  const compareSelection=selNonFrame.filter(canCompare);
+  const validSelection=compareSelection.length>=2&&compareSelection.length<=5&&compareSelection.length===selNonFrame.length;
+  const startComparison=()=>{
+    const candidates=items.filter(canCompare);
+    const pick=validSelection?compareSelection:candidates.length===2?candidates:[];
+    showComparisons(false);setComparing({id:'',ids:pick.map(i=>i.id)});
+  };
   const edge = board.edges.find((e) => e.id === selEdge) ?? null;
   const gripFrom = clue && edge ? byId.get(edge.from) : undefined;
   const gripTo = clue && edge ? byId.get(edge.to) : undefined;
@@ -1462,6 +1562,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       setFiles(new Map(next.files.map(f => [f.id,f])));
       setTextInfo(next.textInfo ?? {});
       setFileState(next.fileState);
+      setComparisonFiles(next.comparisonFiles||next.fileState);
+      setOrderIssues(next.orderIssues||{});
       setTextNotice(retryId === undefined ? '已刷新正文状态' : queued
         ? '已提交本地提取' : '文件或索引状态已变化，未重新排队');
     } catch {
@@ -1924,7 +2026,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   const canSimplify = loaded && !items.length && !readOnly && !decision && !drawer && !kbDrawer &&
     !discoverOpen && !folderPending.length && !pendingClueEdges.length && !timelineOpen &&
     !hist.current.past.length && !hist.current.future.length && tool === 'select';
-  const simpleStart = canSimplify && !showEmptyTools;
+  const simpleStart = !loaded || (canSimplify && !showEmptyTools);
   const compact = narrow && !clue && loaded && items.length > 0;
   const folded = compact && !expandedTools;
   const activeTool = {select:'选择',hand:'平移',note:'便签',text:'文字',frame:'分组',
@@ -1965,6 +2067,8 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
   return (
     <div className="pb-wrap">
       <div ref={toolbarRef} data-compact={compact} data-folded={folded} className={`pb-toolbar ${clue ? 'clue-controls' : ''}`} data-empty={loaded && !items.length} role="group" aria-label="看板工具" data-testid="board-toolbar">
+        {!loaded && (loadFailed ? <span role="alert">看板未能载入　<button type="button" className="btn btn-sm" onClick={openBoard}>重新载入</button></span>
+          : <span role="status" className="muted small">{biText('正在载入看板…','Loading board…')}</span>)}
         {canSimplify && <button className="btn btn-sm" data-testid="empty-tools" aria-expanded={showEmptyTools}
           onClick={() => setShowEmptyTools(value => !value)}>
           {showEmptyTools ? biText('收起工具', 'Hide tools') : biText('展开看板工具', 'Show board tools')}
@@ -1978,6 +2082,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             setSel(new Set([target.id]));
             centerOn(target);
           }}>返回分析卡</button>}
+        {!clue&&orderCards.length>0&&<button className="btn btn-sm" data-testid="order-desk" onClick={()=>setOrderFocus('')}>
+          订单决策 · 待处理 {orderCards.filter(it=>orderIssues[it.id]||fulfillment[it.id]||needsDecision(it.meta!.orderDecision!)).length}
+        </button>}
+        {!clue&&(comparisonCards.length>0||!readOnly&&!archived&&items.filter(canCompare).length>=2)&&
+         <button className="btn btn-sm" data-testid="compare-desk" onClick={()=>comparisonCards.length?showComparisons(true):startComparison()}>
+          方案对比{compareDue?' · 待处理 '+compareDue:''}
+         </button>}
         {(taskItems.length > 0 || locatingCheck) && (
           <button className="btn btn-sm" data-testid="open-checks" onClick={() => {setLocatingCheck(false);setShowChecks(true);}}>
             {locatingCheck?'返回来源复查':'核查总览'} · 完成 {taskItems.filter((it) => it.meta?.taskDone).length}/{taskItems.length}{notices.size>0 && ` · 期限提醒 ${notices.size}`}{(archived || readOnly) && ' · 只读'}
@@ -2126,7 +2237,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           aria-haspopup="dialog" data-testid="board-text-state" onClick={e => openText(e.currentTarget)}>
           正文状态 · {textScope} {reviewFiles.length}{problems.length > 0 && ' · ' + problems.length + ' 需处理'}
         </button>}
-        <span className="muted small" data-testid="board-status">
+        {loaded && <span className="muted small" data-testid="board-status">
           {clue ? <>
             {biText(`${items.length} 张卡片 · ${board.edges.length} 根线`, `${items.length} cards · ${board.edges.length} threads`)} ·{' '}
             <span aria-live="polite" className={saving === 'error' ? 'warn-text' : ''}>{saving === 'saved' ? biText('已保存', 'Saved') : saving === 'error' ? biText('保存失败', 'Save failed') : biText('保存中…', 'Saving…')}</span>
@@ -2136,11 +2247,13 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             {folded && !!counts.dangling && <span className="warn-text">{counts.dangling} 个文件缺失 · </span>}
             {saving === 'saved' ? '已自动保存' : saving === 'error' ? <span className="warn-text">保存失败</span> : '保存中…'}
           </>}
-        </span>
+        </span>}
       </div>
 
       <div
         ref={wrap}
+        aria-busy={!loaded}
+        style={loaded?undefined:{pointerEvents:'none'}}
         className={`pb-canvas ${clue ? 'pb-board skin-clue ' : ''}tool-${tool} edge-mode-${edgeMode} ${dropHot ? 'drop-hot' : ''}`}
         onMouseDown={onBgDown}
         onDragOver={(e) => {
@@ -2186,6 +2299,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         {!readOnly && (selItems.length > 0 || edge) && (
           <div className="pb-selbar" role="group" aria-label={edge ? "连线操作" : "选中卡片操作"} onMouseDown={(e) => e.stopPropagation()} data-testid="board-selbar">
             {selItems.length > 0 && <b>已选 {selItems.length}</b>}
+            {!clue&&!archived&&validSelection&&<button className="btn btn-xs" data-testid="compare-selection" onClick={startComparison}>对比方案</button>}
             {canPairAnalyze && (
               <button
                 className="btn btn-xs v5-btn-relation"
@@ -2479,13 +2593,15 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
                 setTrace(traced?.target === it.id && traced.model === model ? undefined : { id: it.id, model, snapshot });
               }}
               stale={it.meta?.taskSource ? (staleById.get(it.meta.taskSource) ?? true) : (staleById.get(it.id) ?? false)}
+              orderIssue={orderIssues[it.id]||fulfillment[it.id]} onOrderDecision={()=>setOrderFocus(it.id)}
+              compareState={compareStates.get(it.id)}
               onToggleTask={() => toggleTask(it.id)}
               pendingResynth={pendingResynthId === it.id}
               canPromote={!!kb}
               onDown={(e) => onItemDown(e, it)}
               onResize={(e) => onResizeDown(e, it)}
               onLink={(e) => onLinkHandleDown(e, it)}
-              onEdit={() => (it.type === 'file' ? it.fileId && fileState[it.fileId] === 'ok' && attempt(() => api.openFile(it.fileId!))
+              onEdit={() => (it.meta?.comparison?setComparing({id:it.id,ids:[]}):it.meta?.orderDecision?setOrderFocus(it.id):it.type === 'file' ? it.fileId && fileState[it.fileId] === 'ok' && attempt(() => api.openFile(it.fileId!))
                 : readOnly || it.type === 'knowledge' ? undefined : setEditing(it.id))}
               onText={(t) => { setText(it.id, t); setEditing(null); }}
               onToggleCollapse={() => void toggleDerivedMeta(it, { collapsed: !it.meta?.collapsed })}
@@ -2555,7 +2671,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         )}
         {loaded && !items.length && (
           <div className="pb-empty">
-            <div className={clue ? 'clue-empty-art' : 'empty-logo'} aria-hidden="true"><Icon name="board" size={32} /></div>
+            {clue ? <div className="clue-empty-art" aria-hidden="true"><Icon name="board" size={32} /></div> : <Folio/>}
             {readOnly ? <h3>{biText('暂无卡片', 'No cards')}</h3> : <>
               <h3>{clue ? biText('把项目资料钉上线索墙', 'Pin project files to the clue wall') : '添加第一张卡片'}</h3>
               <p>{biText('可从素材库拖入文件，原文件保留在原处。', 'Drag files from the library. Originals stay in place.')}</p>
@@ -2679,6 +2795,37 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         onOpen={(id) => { setClueThread(null); onSelect(id); }} onClose={() => setClueThread(null)}
         onSetStatus={(status, reason) => markClueEdges([edge.id], status, reason)} />)}
 
+      {comparisonsOpen&&<Modal title="方案对比" width={680} className="od-dialog" onClose={()=>showComparisons(false)}
+       footer={!readOnly&&!archived&&<button className="btn btn-primary" onClick={startComparison}>新建对比</button>}>
+       <div className="bc-list">{comparisonCards.slice().sort((a,b)=>a.meta!.comparison!.due.localeCompare(b.meta!.comparison!.due)).map(i=>{
+        const c=i.meta!.comparison!;
+        return <button key={i.id} onClick={()=>{showComparisons(false);setComparing({id:i.id,ids:[]})}}>
+         <b>{c.question}</b><span>{compareStates.get(i.id)}</span>
+         <small>{[c.owner,c.due,chosen(c)].filter(Boolean).join(' · ')}</small></button>
+       })}</div>
+      </Modal>}
+      {comparing&&<ComparisonDialog key={comparing.id} ctx={compareContext} ids={comparing.ids} initial={currentCompare?.meta?.comparison}
+       analysis={{projectId,preserve:layoutMode==='off',prepare:async()=>{
+         if(saving==='error')throw Error('请先保存看板再开始分析');
+         await flush();
+       },apply:applyReport}}
+       readOnly={readOnly||archived||!!currentCompare?.meta?.locked} close={()=>setComparing(undefined)} locate={locateCompare} submit={recordComparison}/>}
+      {orderFocus!==null&&<OrderDecisionDesk projectId={projectId} issues={orderIssues} alerts={fulfillment} cards={orderCards} initial={orderFocus} readOnly={archived||readOnly}
+        close={()=>setOrderFocus(null)}
+        locate={id=>{setOrderFocus(null);const card=byId.get(id);if(card){setSelEdge(null);setSel(new Set([id]));centerOn(card)}}}
+        apply={async(id,value,revision)=>{
+         const card=boardRef.current.items.find(i=>i.id===id);
+         if(!card?.meta?.orderDecision||(!revision&&!value.choice)||card.meta.locked||archived||readOnly||saving==='error')throw Error('卡片已变化，请重新打开');
+         const signature=reviewDigest(JSON.stringify(card.meta.orderDecision));
+         if(saveTimer.current||saving==='saving')await flush();
+         const saved=revision?(await api.recheckOrder(projectId,id,signature,revision)).current:await api.recordOrderChoice(projectId,id,signature,value.choice!);
+         if(revision)setOrderIssues(old=>{const next={...old};delete next[id];return next});
+         const patch=(b:Snap)=>({...b,items:b.items.map(i=>i.id===id?{...i,meta:{...i.meta,orderDecision:saved}}:i)});
+         // Undoing a move or a link may not silently undo a human decision.
+         for(const entry of [...hist.current.past,...hist.current.future])entry.board=patch(entry.board);
+         boardRef.current=patch(boardRef.current);setBoard(boardRef.current);
+         onChanged();
+        }}/>}
       {showChecks && <CheckOverview result={reviewResult} saving={saving} edges={board.edges} suspended={locatingCheck || (!!reviewKey && !!gridIds && !readOnly && !archived)}
         unavailable={item=>{
           if(saving!=='saved') return saving==='error'?'看板保存失败，请先重试保存。':'正在保存看板，请稍候。';
@@ -2753,12 +2900,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         }}
         onLocate={id=>{const it=boardRef.current.items.find(i=>i.id===id);if(it){setGridIds(null);if(reviewKey){setReviewKey(undefined);setShowChecks(false);}setSel(new Set([id])); centerOn(it);}}}
         onApply={(report, automatic, risks)=>{
-          const next = addReport(boardRef.current, report, () => newId('ge'));
-          const reportId=next.items[next.items.length-1].id;
-          const result=followRisks(next,reportId,risks,()=>newId('ge'));
-          const balanceTasks=checkTasks(result.board,reportId,report).filter(t=>t.automatic && t.status==='待创建');
-          const applied=balanceTasks.length?addCheckTasks(result.board,reportId,balanceTasks.map(t=>t.id),()=>newId('ge')):result.board;
-          commit(applied, boardRef.current, automatic, automatic ? 'on' : 'off');
+          const reportId=applyReport(report,automatic,risks);
           setGridIds(null);
           if(reviewKey){
             setReviewResult({id:reportId,key:reviewKey,card:gridIds[0]});
@@ -2768,8 +2910,6 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
           const card=boardRef.current.items.find(i=>i.id===reportId)!;
           setSel(new Set([card.id]));
           centerOn(card);
-          const notices=[(balanceTasks.length+result.created) && '新增 '+(balanceTasks.length+result.created)+' 项核实任务',result.changed && result.changed+' 项风险变化'].filter(Boolean);
-          toast(['已生成分析卡',...notices,'整批操作可撤销'].join('，'),'ok');
         }}/>}
       {harvestModal && (
         <BoardHarvestModal
@@ -2826,7 +2966,7 @@ function CardSummary({ text, lead }: { text: string; lead: boolean }) {
 function BoardItemView({
   it, file, fstate, textInfo, textLocated, kbCard, selected, single, editing, dimmed, stale, pendingResynth, canPromote,
   clue, clueNumberValue, clueOptionNumber, clueArchived, clueClosed, frozen, premiseWarning, clueEvidence, onOpenSource, onClueInspect,
-  onToggleTask, onHistory, sourceEdges, lookupCard, onLocateChart, locating, onVisual, visualOrigin, traceBadge, traceModel, onTrace, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
+  compareState, orderIssue, onOrderDecision, onToggleTask, onHistory, sourceEdges, lookupCard, onLocateChart, locating, onVisual, visualOrigin, traceBadge, traceModel, onTrace, onDown, onResize, onLink, onEdit, onText, onToggleCollapse, onToggleLock, onRecompute, onPromoteKb, onOpenKb, onMenu,
 }: {
   it: BoardItem; file?: FileRow; fstate?: string; textInfo?: FileTextInfo; textLocated:boolean; kbCard?: KbCard; selected: boolean; single: boolean; editing: boolean;
   dimmed: boolean; stale: boolean; pendingResynth: boolean; canPromote: boolean;
@@ -2838,7 +2978,7 @@ function BoardItemView({
   onLocateChart:(ref:string,trigger:HTMLButtonElement,name:string)=>void;
   visualOrigin:boolean; onVisual:(button:HTMLButtonElement,ref:string|undefined,kind:string,quote:string,fileLabel?:string)=>void;
   traceBadge?: string; traceModel?: string; onTrace: (model: string) => void;
-  onToggleTask: () => void; onHistory: (metric?: string, date?: string) => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
+  compareState?:string; orderIssue?:string; onOrderDecision:()=>void; onToggleTask: () => void; onHistory: (metric?: string, date?: string) => void; onToggleCollapse: () => void; onToggleLock: () => void; onRecompute: () => void; onPromoteKb: () => void; onOpenKb?: (id: number) => void;
   onMenu: (e: React.MouseEvent) => void;
 }) {
   const { locale } = useLocale();
@@ -3205,6 +3345,10 @@ function BoardItemView({
         <div className="pb-kb-a muted">知识库里已经没有这一条了。画布上的连线还在；不需要的话可以把这张卡片移除。</div>
       </div>
     );
+  } else if(it.type==='note'&&it.meta?.comparison){
+    body=<ComparisonCard value={it.meta.comparison} state={compareState||'待核对'} open={onEdit}/>;
+  } else if(it.type==='note'&&it.meta?.orderDecision){
+    body=<OrderCard issue={orderIssue} value={it.meta.orderDecision} open={onOrderDecision}/>;
   } else if (it.type === 'note' && it.meta?.taskSource && !editing) {
     body = (
       <div className="pb-check" data-testid="check-card">
@@ -3399,7 +3543,7 @@ function ProjectFiles({ projectId, state, onSelect }: { projectId: number; state
   const extra = noteFiles.filter((f) => !cards.some((c) => c.fileId === f.id));
   return (
     <div className="page" data-testid="project-files">
-      {!cards.length && !extra.length && <div className="empty-state"><p>画布上还没有文件。</p></div>}
+      {!cards.length && !extra.length && <div className="empty-state"><Folio/><p>画布上还没有文件。</p></div>}
       {[...groups.entries()].map(([g, list]) => (
         <div key={g} className="rem-group">
           <h3>{g}（{list.length}）</h3>

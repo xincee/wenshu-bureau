@@ -158,6 +158,7 @@ export function projectShare(store: Store, id:number,acceptedOnly=false,
   if (note.trim()) add('项目笔记', note);
   const ids = new Map<string, number>();
   for (const card of items) {
+    if(card.meta?.orderDecision||card.meta?.comparison)continue;
     const kind = card.type === 'file' ? '文件' : card.type === 'frame' ? '分组' :
       card.type === 'knowledge' ? '知识' : card.meta?.latticeSnapshot ? '思维格栅' : '便签';
     const text = fileCodes.get(card.id) ?? card.text;

@@ -1,3 +1,4 @@
+import { EvidenceMark } from './BureauArt';
 import {officeChecks,reconcileOffice} from '../core/office-workflows';
 import React,{useState} from 'react';
 import {decisionFocus,costScenario} from '../core/decision-focus';
@@ -7,7 +8,7 @@ import type {FindingReview} from '../core/projects';
 export function DecisionFocus({report,entries,affected,tasks,jump,locate,stale}:{
   report:Report;entries?:FindingReview[];affected?:number[];tasks?:CheckTask[];stale?:boolean;
   locate:(ref:string,trigger:HTMLButtonElement,location:{start:number;text:string})=>void;
-  jump:(ref:string,quote:string,trigger:HTMLButtonElement)=>void;
+  jump:(ref:string,quote:string,trigger:HTMLButtonElement,start?:number)=>void;
 }){
   const rows=React.useMemo(()=>decisionFocus(report,entries,affected),[report,entries,affected]);
   const balances=React.useMemo(()=>reconcileOffice(report),[report]);
@@ -16,7 +17,7 @@ export function DecisionFocus({report,entries,affected,tasks,jump,locate,stale}:
   if(!first) return null;
   const evidence=first.opposing??first.support;
   return <div className="lg-focus" data-testid="decision-focus">
-    <b>{first.changed?'待复查 · 来源有变化':first.opposing?'先核对反向证据':!first.support?'缺少可核对的依据':'优先核查'}</b>
+    <b><EvidenceMark label={first.changed?'待复查':first.opposing?'冲突':!first.support?'证据不足':'核查'}/>{first.changed?'待复查 · 来源有变化':first.opposing?'先核对反向证据':!first.support?'缺少可核对的依据':'优先核查'}</b>
     <p>{first.claim}</p>
     {first.changed && <p>修订建议 · 暂缓沿用这项判断，核对更新后的依据再确认。</p>}
     <p>可能改变判断的情况 · {first.row.counter.trim() && first.row.counter!=='未提供解释'?first.row.counter:'待核实，尚未给出具体条件'}</p>
@@ -51,7 +52,7 @@ export function DecisionFocus({report,entries,affected,tasks,jump,locate,stale}:
           <p>其他解释 · {row.counter||'待补充'}</p>
           <p>区分依据 · {row.check||'待核实'}</p>
           {[support,opposing].map((c,i)=>c && <button className="lg-link" type="button" key={i}
-            onClick={e=>jump(c.ref,c.quote,e.currentTarget)}>{i?'反向':'支持'} · {c.ref} {c.quote.slice(0,56)}</button>)}
+            onClick={e=>jump(c.ref,c.quote,e.currentTarget,c.start)}>{i?'反向':'支持'} · {c.ref} {c.quote.slice(0,56)}</button>)}
           {record && <p>任务复盘 · 对「{record.claim}」的核查结果为{record.outcome}。{record.basis||'未记录依据'}</p>}
         </section>;
       })}

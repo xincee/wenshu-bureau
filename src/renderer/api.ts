@@ -1,3 +1,4 @@
+import type {OrderPost,OrderPreview} from '../core/order-decision-board';
 import type { ShareChoice, SharePreview } from '../core/project-share';
 import type {Selection as GridSelection,Run as GridRun,Preview as GridPreview,Report as GridReport,Finding,Lens,Synthesis,SynthesisIssue} from '../core/lattice';
 import type {SkillInput,SkillOutput} from '../core/office-skills';
@@ -64,7 +65,7 @@ export type {
 };
 export { BOARD_PERSPECTIVES, RELATION_TYPES, computeSourceHash, isDerivedCardStale };
 export type Confidence = 'high' | 'medium' | 'low';
-export type BoardData = Board & { textInfo?: Record<number, import('../core/content').FileTextInfo>; knowledgeWarnings?: Record<string, string[]>; fileState: Record<number, 'ok' | 'offline' | 'missing'>; evidence: Record<number, BoardEvidence> };
+export type BoardData = Board & { comparisonFiles?:Record<number,string>; orderIssues?:Record<string,string>; textInfo?: Record<number, import('../core/content').FileTextInfo>; knowledgeWarnings?: Record<string, string[]>; fileState: Record<number, 'ok' | 'offline' | 'missing'>; evidence: Record<number, BoardEvidence> };
 export type ClueConfiguration = { ready: boolean; available: boolean; local: boolean; host: string; settings: import('../core/clue-types').ClueSettings };
 export interface AiRequest { kind: 'ask' | 'summary' | 'extract' | 'classify'; fileIds?: number[]; projectId?: number; question?: string }
 export interface AiPreview {
@@ -346,6 +347,15 @@ export const api = {
   listProjects: (archived = false) => call<ProjectRec[]>('listProjects', archived),
   allProjects: () => call<ProjectRec[]>('allProjects'),
   getProject: (id: number) => call<ProjectRec | null>('getProject', id),
+  decisionAgenda:()=>call<import('../core/decision-agenda').DecisionEntry[]>('decisionAgenda'),
+  saveComparison:(request:import('../core/board-comparison').CompareRequest)=>
+    call<import('../core/comparison-service').ComparisonChange>('saveComparison',request),
+  recordOrderChoice:(projectId:number,id:string,expected:string,choice:import('../core/order-decision').OrderChoice)=>
+    call<import('../core/order-decision').OrderDecision>('recordOrderChoice',projectId,id,expected,choice),
+  recheckOrder:(projectId:number,id:string,expected:string,confirm?:string)=>
+    call<import('../core/order-decision-board').RevisionPreview>('recheckOrder',projectId,id,expected,confirm),
+  previewOrderCard:(input:OrderPost)=>call<OrderPreview>('previewOrderCard',input),
+  postOrderCard:(input:OrderPost,token:string)=>call<{id:string;projectId:number;mode:OrderPreview['mode']}>('postOrderCard',input,token),
   createProject: (name: string, description = '', fileIds: number[] = []) => call<ProjectRec>('createProject', name, description, fileIds),
   updateProject: (id: number, patch: ProjectPatch) => call<ProjectRec>('updateProject', id, patch),
   archiveProject: (id: number, archived: boolean) => call<ProjectRec>('archiveProject', id, archived),
@@ -469,6 +479,7 @@ export const api = {
   runOfficeSkill:(input:SkillInput,ai:boolean)=>call<SkillOutput>('runOfficeSkill',input,ai),
   officeTasks:()=>call<{asOf:string; tasks:OfficeTask[]}>('officeTasks'),
   officeTaskAdvice:(ids:string[])=>call<string>('officeTaskAdvice',ids),
+  customerLog:(input?:import('../core/trade-types').FollowUp)=>call<import('../core/trade-types').FollowUp[]>('customerLog',input),
   tradeList:()=>call<TradeView[]>('tradeList'),
   tradeSave:(input:OrderInput,id?:string,revision?:number)=>call<string>('tradeSave',input,id,revision),
   tradeTransfer:(id:string,input:{token:string;date:string;amount:string;note:string;reference:string;fileId:string;requestId?:string})=>call<void>('tradeTransfer',id,input),

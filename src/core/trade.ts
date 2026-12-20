@@ -5,7 +5,7 @@ import {ymd} from './calendar';
 import type {Store} from './store';
 import {archiveForm,readForm,latestSignedForm} from './form-archive';
 import {newForm,paymentSpec,companyRoles,type Company} from './company-form';
-import {cents,fileKinds,saleAmounts,emptySale,type OrderInput,type TradeOrder,type TradeView,type TradeFile,type PayRequest,type Transfer,type FileKind} from './trade-types';
+import {orderFields,followStages,type FollowUp,cents,fileKinds,saleAmounts,emptySale,type OrderInput,type TradeOrder,type TradeView,type TradeFile,type PayRequest,type Transfer,type FileKind} from './trade-types';
 
 const prefix='trade:order:';
 const clean=(x:unknown,max=200)=>String(x??'').trim().slice(0,max);
@@ -48,6 +48,18 @@ export function saveOrder(store:Store,input:OrderInput,id?:string,revision?:numb
   const values:OrderInput={kind:input.kind,company:clean(input.company),party:clean(input.party),number:clean(input.number),currency:clean(input.currency).toUpperCase(),sale,sourceText:clean(input.sourceText,20000),amount:(cents(amount,!!sale)/100).toFixed(2),
     date:dateValue(input.date),due:dateValue(input.due,true),owner:clean(input.owner),products:clean(input.products,2000),delivery:clean(input.delivery),note:clean(input.note,2000),bank:clean(input.bank),account:clean(input.account),projectId:input.projectId};
   if(sale){
+    for(const [field,label] of orderFields){
+      const value=sale[field];
+      if(value===undefined)continue;
+      if(typeof value!=='string'||value.length>200)throw Error(label+'最多 200 字');
+      sale[field]=value.trim();
+      if((field==='closedAt'||field==='shippedAt') && value){
+        if(!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))throw Error(label+'格式无效');
+        dateValue(value.slice(0,10));
+      }
+    }
+    if(sale.shippedAt && sale.closedAt && sale.shippedAt<sale.closedAt)throw Error('发货时间早于成交时间，请核对');
+    if(sale.shippedAt && values.delivery!=='已完成') values.delivery='已出货';
     dateValue(sale.confirmed,true);dateValue(sale.shipBy,true);
     sale.platform=clean(sale.platform);sale.prefix=clean(sale.prefix,20).toUpperCase();
     if(!values.number){
@@ -151,4 +163,27 @@ export function classifyTradeFile(store:Store,id:string,fileId:string,kind:FileK
   const order=readOrder(store,id),f=order.files.find(x=>x.id===fileId);
   if(!f||!fileKinds.includes(kind))throw Error('无效附件类别');
   f.kind=kind;save(store,order);
+}
+
+export function customerLog(store:Store,input?:FollowUp){
+  const key='sales:follow:';
+  if(input!==undefined){
+    if(!input||typeof input!=='object'||typeof input.id!=='string'||!/^[a-f0-9-]{36}$/i.test(input.id))throw Error('记录标识无效');
+    if(store.getKv(key+input.id))throw Error('记录已保存，请勿重复提交');
+    const row:FollowUp={id:input.id,stage:input.stage,customer:'',contact:'',phone:'',owner:'',orderId:'',date:'',method:'',content:'',next:'',action:''};
+    for(const k of ['customer','contact','phone','owner','orderId','date','method','content','next','action'] as const){
+      if(typeof input[k]!=='string'||input[k].length>(k==='content'?3000:200))throw Error('跟进字段缺失或过长');
+      row[k]=input[k].trim();
+    }
+    if(!row.customer||!row.content||!followStages.includes(row.stage))throw Error('请填写客户、跟进阶段和沟通内容');
+    dateValue(row.date);dateValue(row.next,true);
+    if(row.next && (row.next<row.date || !row.action || row.stage==='已结束'))throw Error('请核对下次跟进日期、行动和阶段');
+    if(row.orderId){
+      const order=readOrder(store,row.orderId);
+      if(order.kind!=='销售'||order.party!==row.customer)throw Error('关联订单与客户不一致');
+    }
+    store.setKv(key+row.id,JSON.stringify(row));store.save();
+  }
+  return store.all<{v:string}>("SELECT v FROM kv WHERE k LIKE 'sales:follow:%' ORDER BY json_extract(v,'$.date') DESC,rowid DESC")
+    .map(r=>JSON.parse(r.v) as FollowUp);
 }

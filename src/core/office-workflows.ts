@@ -25,8 +25,12 @@ export const officeFlows=[
     ['财务复核应发、扣减、实发与支付凭证','应发|扣减|实发|凭证']]}
 ];
 
-export function officeQuestion(roles:string){
-  const flow=officeFlows.find(f=>f.roles.join('、')===roles);
+// Older project templates have no workflow field. Infer only for those records.
+export function templateWorkflow(roles:string[], workflow?:string){
+  return workflow ?? officeFlows.find(f=>f.roles.join('、')===roles.join('、'))?.name ?? '';
+}
+export function officeQuestion(roles:string, workflow?:string){
+  const flow=officeFlows.find(f=>workflow===undefined ? f.roles.join('、')===roles : f.name===workflow);
   return (flow?'【'+flow.name+'】':'')+'逐项检查'+roles+'。每项附原文依据，未找到的事项列入未决问题。'+
     (flow?'区分计划、审批与实际完成。使用人员代号，不输出姓名、证件和银行账号。':'');
 }

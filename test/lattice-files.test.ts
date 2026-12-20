@@ -289,6 +289,9 @@ it('本机分块中断后恢复，变更问题重新筛选，拒绝云端分块'
     return {...input,hash:pre.hash,mode:'ordinary' as const,include:pre.materials.map(m=>m.id),confirmed:[],grant:false};
   };
   const input=run('核实付款');
+  const plan=previewLattice(store,content,id,input,cfg).reading!;
+  expect(plan.count).toBeGreaterThan(1);
+  expect(plan.reusable).toBe(0);
   expect(()=>previewLattice(store,content,id,input,{...cfg,baseUrl:'https://example.invalid'})).toThrow(/本机/);
   const seen:string[]=[];
   const send:import('../src/core/kbai').ChatFn=async(messages)=>{
@@ -302,6 +305,8 @@ it('本机分块中断后恢复，变更问题重新筛选，拒绝云端分块'
     return JSON.stringify({summary:'核实签收情况',disagreement:'尚需核对',rows:[{category:'行动',judgment:'最后一笔付款需要签收凭证',ref:data.materials.at(-1).id,check:'核对签收凭证'}]});
   };
   await expect(runLattice(store,content,id,input,cfg,send)).rejects.toThrow('模拟中断');
+  expect(previewLattice(store,content,id,input,cfg).reading?.reusable).toBe(1);
+  expect(previewLattice(store,content,id,{...input,question:'核实采购'},cfg).reading?.reusable).toBe(0);
   const {report}=await runLattice(store,content,id,input,cfg,send);
   expect(seen[2]).toBe(seen[1]);
   expect(report?.rows[0].citations[0].quote).toContain('签收凭证');
@@ -380,4 +385,36 @@ it('分享仅在明确选择时展示可拆分的已采纳原文预算金额',as
   expect(optIn.hash).not.toBe(masked.hash);
   expect(shareStats(optIn.parts.slice(0,2))?.heading).toContain('100000 元');
   expect(shareStats(optIn.parts)?.heading).toContain('110000 元');
+});
+
+import {readingChunks,readingProgress} from '../src/core/chunk-reading';
+import type {Material} from '../src/core/lattice';
+it('按字数分割长句时保持扩展汉字完整，超过 80 块在预览阶段提示',async()=>{
+  const {store}=await demoLibrary();
+  const text='甲'.repeat(239)+'𠀀'+'乙'.repeat(245);
+  const source:Material={id:'S1',layer:'选中',text,truncated:false,sensitive:true};
+  const quotes=readingChunks(source,500).flat().map(p=>p.quote);
+  expect(quotes.join('')).toBe(text);
+  expect(quotes[1].startsWith('𠀀')).toBe(true);
+  expect(()=>readingProgress(store,1,'scope',{...source,text:'甲'.repeat(240*81)},'问题',805))
+    .toThrow('预计 81 块，超过 80 块上限');
+});
+
+it('交叉核对只发送已确认的编号和差异提示，重复子串定位到正确句子',async()=>{
+  const { store, content, root, rescan, file } = await demoLibrary();
+  const docs=['旧订单A12含税报价人民币100元。订单A12含税报价人民币100元。','订单B12未税报价100美元。','订单C98报价机密金额。'];
+  const names=docs.map((_,i)=>'对照'+i+'.txt');
+  names.forEach((name,i)=>fs.writeFileSync(path.join(root,name),docs[i]));
+  await rescan();
+  const id=createProject(store,'差异提示').id;
+  const {itemIds}=addFilesToProject(store,id,names.map(name=>file(name).id));
+  const input={ids:itemIds,question:''};
+  const pre=previewLattice(store,content,id,input,{baseUrl:'https://example.invalid/v1',model:'test',enabled:true,budgetChars:12000});
+  const include=pre.materials.filter(m=>!m.text.includes('机密金额')).map(m=>m.id);
+  const request=latticeRequest(pre,{...input,hash:pre.hash,mode:'grid',indexed:true,include,confirmed:include,grant:true});
+  const data=JSON.parse(String(request.messages[1].content));
+  expect(data.candidates).toHaveLength(2);
+  expect(data.candidates.map((c:{refs:string[]})=>c.refs.find(r=>r.startsWith(include[0]+'.'))).sort()).toEqual([include[0]+'.1',include[0]+'.2']);
+  expect(data.candidates[0].warnings).toContain('币种不同');
+  expect(JSON.stringify(data)).not.toMatch(/机密金额|C98|fileVersion|currencies/);
 });

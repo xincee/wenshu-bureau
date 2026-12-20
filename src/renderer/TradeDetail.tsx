@@ -1,3 +1,4 @@
+import {saleLines,lineGoods,orderFields} from '../core/trade-types';
 import React,{useEffect,useState} from 'react';
 import {api} from './api';
 import {ymd} from '../core/calendar';
@@ -45,6 +46,12 @@ export function TradeDetail({order:o,company,refresh,onOpen,onEdit,onClose}:Prop
   const current=cashRequests.find(r=>r.id===reqId);
   return <fieldset className="trade-detail" disabled={busy}><div className="trade-bar"><div><small>{o.company}　/　{o.party}</small><h3>{o.number}</h3></div><div><button onClick={onEdit}>编辑{sales?'订单':'合同'}</button> <button onClick={onClose}>收起详情</button></div></div>
     <p>{o.products}　{o.owner}　{o.delivery}</p>
+    {!!o.sale?.additional?.length&&<div className="trade-scroll"><table>
+      <thead><tr>{['产品型号','规格','数量','单价','货款小计'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{saleLines(o.sale).map((line,i)=><tr key={i}><td>{line.model}</td><td>{line.spec}</td>
+        <td>{line.quantity} {line.unit}</td><td>{line.price}</td><td>{money(lineGoods(line))} {o.currency}</td></tr>)}</tbody>
+    </table></div>}
+    {o.sale&&<div className="trade-grid">{orderFields.map(([k,label])=>o.sale?.[k]&&<div key={k}>{label}<br/><b>{k==='closedAt'||k==='shippedAt'?o.sale[k]!.replace('T',' '):o.sale[k]}</b></div>)}</div>}
     <div className="trade-stats"><div>单据总额<b>{o.currency} {money(o.total)}</b></div><div>{sales?'实际已收':'实际已付'}<b>{money(o.paid)}</b></div><div>{sales?'未收款':'未付款'}<b>{money(o.balance)}</b></div>{!sales&&<><div>审批及待付占用<b>{money(o.pending)}</b></div><div>可申请<b>{money(o.available)}</b></div></>}</div>
     <section className="trade-contract-actions"><div className="trade-bar"><h4>{contractTitle}</h4><div>
       <button className="trade-primary" onClick={()=>void work(generateContract)}>生成{contractTitle}</button>

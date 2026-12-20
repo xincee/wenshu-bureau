@@ -1,5 +1,5 @@
 import type {Material,Report} from './lattice';
-import type {Passage} from './lattice-passages';
+import {passageAt,type Passage} from './lattice-passages';
 import {budgetConflicts} from './budget-conflicts';
 import {scheduleConflicts} from './schedule-conflicts';
 import {citationKey} from './lattice-evidence';
@@ -16,7 +16,7 @@ function groups(sources:Material[]) {
 export function crossChecks(sources:Material[],passages:Passage[]|null) {
   return groups(sources).flatMap(({kind,evidence})=>{
     const refs=evidence.map(e=>passages?
-      passages.find(p=>p.ref===e.ref && p.quote.includes(e.text))?.id:e.ref);
+      passageAt(passages,e):e.ref);
     if (refs.some(ref=>!ref)) return [];
     return [{kind,refs}];
   }).slice(0,12);

@@ -2,12 +2,42 @@ import {fileGroups,fileCountLabel,usableMaterial} from './material-scope';
 import type { Material, Finding, Report } from './lattice';
 
 export interface Citation {
+  /** UTF-16 offset in the retained source, never supplied by a model. */
+  start?: number;
   ref: string;
   quote: string;
 }
 // Preserve word and number boundaries while allowing wrapped Chinese and card labels.
 export const citationKey = (s: string) => s.trim().replace(/\s+/gu, ' ')
   .replace(/([\p{Script=Han}\]]) (?=\p{Script=Han})/gu, '$1');
+function boundaryWarning(key:string,before:string,after:string){
+    const splitNumber =
+      (/^\p{Nd}/u.test(key) && /(?:\p{Nd}[.,，．]?|[+＋−－-])$/u.test(before)) ||
+      (/\p{Nd}$/u.test(key) && /^(?:[.,，．]?\p{Nd}|[%％‰])/u.test(after));
+    const negated = /(?:未|不|没有|并非|禁止|拒绝|取消|无法|不得|尚未|未能|未予|未获|未曾|未被|否认|不再|无需|不能|不可|未正式|尚未正式)\s*$/u.test(before);
+    return splitNumber ? '数值可能被截断' : negated ? '前文含否定或限制词' : '';
+}
+
+export function citationStart(text:string, citation:Pick<Citation,'quote'|'start'>){
+  const {quote,start}=citation;
+  if (!quote) return;
+  if(start===undefined){
+    const first=text.indexOf(quote);
+    return first>=0 && first===text.lastIndexOf(quote) ? first : undefined;
+  }
+  if(!Number.isSafeInteger(start) || start<0 || !text.startsWith(quote,start)) return;
+  return start;
+}
+
+export function unsafeBoundary(text:string,start:number,quote:string){
+  const before=text.slice(0,start);
+  const after=text.slice(start+quote.length);
+  // Preserve spaces between numbers while matching wrapped Chinese negations.
+  const prefix=citationKey(before).slice(-32)+(/\s$/u.test(before)?' ':'');
+  const suffix=(/^\s/u.test(after)?' ':'')+citationKey(after).slice(0,32);
+  return boundaryWarning(citationKey(quote),prefix,suffix);
+}
+
 // Inspect only the authorized text retained in the report, never the underlying file.
 export function citationContexts(text: string, quote: string) {
   const source = citationKey(text);
@@ -18,13 +48,9 @@ export function citationContexts(text: string, quote: string) {
     const end = at + key.length;
     const before = source.slice(Math.max(0, at - 32), at);
     const after = source.slice(end, end + 32);
-    const splitNumber =
-      (/^\p{Nd}/u.test(key) && /(?:\p{Nd}[.,，．]?|[+＋−－-])$/u.test(before)) ||
-      (/\p{Nd}$/u.test(key) && /^(?:[.,，．]?\p{Nd}|[%％‰])/u.test(after));
-    const negated = /(?:未|不|没有|并非|禁止|拒绝|取消|无法|不得|尚未|未能|未予|未获|未曾|未被|否认|不再|无需|不能|不可|未正式|尚未正式)\s*$/u.test(before);
     matches.push({
       before, excerpt: key, after,
-      warning: splitNumber ? '数值可能被截断' : negated ? '前文含否定或限制词' : '',
+      warning: boundaryWarning(key,before,after),
     });
   }
   return matches;
@@ -274,8 +300,9 @@ export function findingQuotes(row: Pick<Finding, "citations" | "counterCitations
       if (seen.has(key)) return [];
       seen.add(key);
       const matches = quote ? citationContexts(source.text, quote).length : 0;
-      const start = quote ? source.text.indexOf(quote) : -1;
-      const reason = !quote ? '引文未通过复核' : matches > 1 ? '原文有 ' + matches + ' 处匹配' :
+      const start = quote ? citationStart(source.text,{quote,start:c.start}) ?? -1 : -1;
+      const anchored = c.start!==undefined && start>=0 && quote && !unsafeBoundary(source.text,start,quote);
+      const reason = !quote ? '引文未通过复核' : c.start!==undefined ? (anchored ? '' : '编号位置未通过复核') : matches > 1 ? '原文有 ' + matches + ' 处匹配' :
         start < 0 ? '原文换行或空格不同' : '';
       return [{ ref: source.id, direction, quote: quote ?? c.quote, reason,
         location: quote && !reason ? { start, text: quote } : undefined }];

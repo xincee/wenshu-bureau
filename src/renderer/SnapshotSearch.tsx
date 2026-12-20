@@ -3,7 +3,7 @@ import type {Material} from '../core/lattice';
 import {searchSnapshot,snapshotScope} from '../core/snapshot-search';
 import {sourceLocation} from '../core/source-position';
 
-export function SnapshotSearch({source,unmatched}:{source:Material;unmatched:boolean}){
+export function SnapshotSearch({source,unmatched,preview=false}:{source:Material;unmatched:boolean;preview?:boolean}){
   const [query,setQuery]=useState('');
   const [limit,setLimit]=useState(5);
   const hits=useMemo(()=>searchSnapshot(source,query),[source,query]);
@@ -15,8 +15,8 @@ export function SnapshotSearch({source,unmatched}:{source:Material;unmatched:boo
     hits.length?'找到 '+hits.length+' 句，仅供人工核对。':scope.partial?'已收录片段中未找到，请扩大资料范围后再分析。':'未找到同句匹配，可减少关键词或换用其他表述。';
   if(!scope.available) return <p>{scope.label}。请更新资料后再核对。</p>;
   return <details className="snapshot-search" open={unmatched} data-testid="snapshot-search">
-    <summary>在这份快照中查找</summary>
-    <p>{scope.label}{scope.partial?' · 覆盖范围有限，未找到不代表原文不存在。':' · 仅搜索已保存的内容。'}</p>
+    <summary>{preview?'在本次正文预览中查找':'在这份快照中查找'}</summary>
+    <p>{scope.label}{scope.partial?' · 覆盖范围有限，未找到不代表原文不存在。':preview?' · 仅搜索当前预览，关键词不会填入分析问题。':' · 仅搜索已保存的内容。'}</p>
     <label>关键词
       <input className="input" type="search" value={query} maxLength={100} placeholder="例如，预算 审批"
         onChange={e=>{setQuery(e.target.value);setLimit(5);}}/>
@@ -31,7 +31,7 @@ export function SnapshotSearch({source,unmatched}:{source:Material;unmatched:boo
       const gap=raw.indexOf('【中间省略】',last.start);
       const right=Math.min(gap<0?raw.length:gap,last.start+last.text.length+140);
       return <details key={query+':'+hit.start} onToggle={e=>{if(e.currentTarget.open)e.currentTarget.querySelector('mark')?.focus();}}>
-        <summary>{sourceLocation(source,first.start,first.text)??'快照第 '+(Array.from(raw.slice(0,first.start)).length+1)+' 字'} · {raw.slice(Math.max(hit.start,first.start-20),Math.min(hit.end,first.start+first.text.length+30))}</summary>
+        <summary>{sourceLocation(source,first.start,first.text)??(preview?'预览第 ':'快照第 ')+(Array.from(raw.slice(0,first.start)).length+1)+' 字'} · {raw.slice(Math.max(hit.start,first.start-20),Math.min(hit.end,first.start+first.text.length+30))}</summary>
         <div className="pin-source">{raw.slice(left,first.start)}{hit.matches.map((m,i)=><React.Fragment key={m.start}>
           <mark tabIndex={-1}>{m.text}</mark>{raw.slice(m.start+m.text.length,hit.matches[i+1]?.start??right)}
         </React.Fragment>)}</div>

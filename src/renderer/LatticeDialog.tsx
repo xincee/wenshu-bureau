@@ -1,3 +1,5 @@
+import {SnapshotSearch} from './SnapshotSearch';
+import { EvidenceMark, ModeMap } from './BureauArt';
 import {DecisionFocus} from './DecisionFocus';
 import {scopeWarnings,materialScope,fileCountLabel,fileGroups} from '../core/material-scope';
 import {reviewSourceKey} from '../core/pin-comparison';
@@ -18,7 +20,7 @@ import { pendingSynthesis, replaceFinding, reviewedSummary } from '../core/latti
 import { matchLenses, selectLenses } from '../core/lattice-match';
 import { EvidenceGrid,SourceRoles } from './EvidenceGrid';
 import { QuoteContext } from './QuoteContext';
-import { evidenceGrid, reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
+import { citationStart, evidenceGrid, reviewFinding, citationOverview, timelineGroups, datedSources } from '../core/lattice-evidence';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { Modal, confirmDialog } from './ui';
@@ -33,6 +35,7 @@ function materialKey(m: Preview['materials'][number]) {
 
 export function LatticeDialog({
   projectId,
+  comparison,
   fileForCard,
   reviewKey,
   batchMode,
@@ -47,6 +50,7 @@ export function LatticeDialog({
   findingReview,
 }: {
   projectId: number;
+  comparison?:{question:string;options:string[]};
   fileForCard?: Parameters<typeof localFileLabels>[1];
   reviewKey?:string;
   batchMode?: 'ordinary' | 'grid';
@@ -92,7 +96,7 @@ export function LatticeDialog({
   const grantBox = useRef<HTMLInputElement>(null);
   const [indexed, setIndexed] = useState(false);
   const [choices, setChoices] = useState(new Map<string, boolean>());
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(comparison?.question||'');
   const [query, setQuery] = useState('');
   const [grant, setGrant] = useState(false);
   const currentRun = useRef('');
@@ -149,7 +153,8 @@ export function LatticeDialog({
     setChoices((prior) => new Map([...prior].filter(([, enabled]) => !enabled)));
     setSelected(next.materials.filter((m) => (!reviewKey || m.layer==='问题' ||
       (m.layer==='选中' && reviewSourceKey(m)===reviewKey && !m.sensitive)) && (!batchMode || m.layer === '选中' || m.layer === '问题') &&
-      usableMaterial(m) && (next.local || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
+      (!comparison || m.layer==='选中' || m.layer==='问题') &&
+      usableMaterial(m) && (next.local&&!comparison || !m.sensitive) && !excluded.current.has(materialKey(m))).map((m) => m.id));
     setSourceReturn(undefined);
     setIssueReturn(undefined);
     setDraftSummary(undefined);
@@ -160,12 +165,13 @@ export function LatticeDialog({
     setReport(undefined);
   };
   useEffect(() => {
-    if (!history) void handle(() => refresh(''));
+    if (!history) void handle(() => refresh(comparison?.question||''));
   }, []);
   const previousReport=useMemo(()=>readSnapshot(history?.previous?.latticeSnapshot??''),[history?.previous?.latticeSnapshot]);
   const p = preview;
   const review = useMemo(() => report && reviewedSummary(report.models, report.rows, report.summary, report.disagreement, report.consistencyWarnings, report.mode, report.sources), [report]);
-  const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)) ?? [], [p, selected]);
+  const sources = useMemo(() => p?.materials.filter((m) => selected.includes(m.id)&&
+    (!comparison||m.layer==='问题'||m.layer==='选中'&&m.card&&ids.includes(m.card))) ?? [], [p, selected,comparison,ids]);
   const limits=useMemo(()=>scopeWarnings(report?.sources??sources),[report,sources]);
   const skipped=p?.materials.filter(m=>!usableMaterial(m)).length??0;
   const fileCounts=fileCountLabel(sources);
@@ -254,11 +260,10 @@ export function LatticeDialog({
     (details.querySelector<HTMLElement>('summary, input:not(:disabled)') ?? details).focus({ preventScroll: true });
     details.scrollIntoView({ block: 'center' });
   };
-  const jumpQuote = (ref: string, quote: string, trigger: HTMLButtonElement) => {
+  const jumpQuote = (ref: string, quote: string, trigger: HTMLButtonElement, offset?:number) => {
     const source = report?.sources.find(s => s.id === ref);
-    const start = source?.text.indexOf(quote) ?? -1;
-    const unique = source && start >= 0 && source.text.lastIndexOf(quote) === start;
-    jump(ref, trigger, unique ? { start, text: quote } : undefined);
+    const start = source && citationStart(source.text,{quote,start:offset});
+    jump(ref, trigger, start!==undefined ? { start, text: quote } : undefined);
   };
   const conflicts=useMemo(()=>history?.stale ? [] : scheduleConflicts(report?.sources ?? sources),
     [history?.stale,report,sources]);
@@ -311,12 +316,17 @@ export function LatticeDialog({
   const needed = !sources.some(s => s.layer === '选中') ? '选中' :
     query && !sources.some(s => s.layer === '问题') ? '问题' : undefined;
   const missing = p?.materials.find(m => m.layer === needed && usableMaterial(m));
+  const skippedOption=comparison?.options.find(id=>!sources.some(m=>m.layer==='选中'&&m.card===id));
+  const skippedSource=skippedOption&&p?.materials.find(m=>m.card===skippedOption);
   const blocker = !p ? undefined :
     reviewKey && !p.materials.some(m=>m.layer==='选中' && m.card===ids[0] && reviewSourceKey(m)===reviewKey)
       ? { label:'原资料已变化或不可用，请返回核查总览' } :
     pendingFiles.length ? { label:'正文状态有变化，更新资料', go:updatePreview } :
+    p.chunks && !p.reading ? {label:'重新核对分块范围',go:updatePreview} :
     !p.ready ? { label: '请在设置中配置 AI' } :
     changed ? { label: '问题已修改，前往更新', go: () => updateButton.current?.focus() } :
+    skippedOption ? {label:skippedSource&&usableMaterial(skippedSource)?'请逐个确认要比较的方案':'方案正文暂不可用，请核对后再试',
+      go:skippedSource?()=>jump(skippedSource.id):undefined} :
     needed === '选中' && !missing ? { label: '没有可用正文，请检查文件后更新资料', go: () => updateButton.current?.focus() } :
     needed ? { label: needed === '选中' ? '至少勾选一张所选卡片' : '请勾选问题片段',
       go: missing ? () => jump(missing.id) : undefined } :
@@ -349,7 +359,16 @@ export function LatticeDialog({
         extract,
       };
       currentRun.current = 'grid-' + crypto.randomUUID();
-      const result = await api.latticeRun(projectId, input, currentRun.current).finally(() => {
+      const result = await api.latticeRun(projectId, input, currentRun.current).catch(async error => {
+        if (p.chunks && mounted.current) {
+          // Read progress only. Never reselect materials or carry consent to a changed scope.
+          const latest = await api.latticePreview(projectId, {ids,question:query,chunks:true}).catch(()=>undefined);
+          if (mounted.current) setPreview(prev=>prev===p ? {
+            ...prev, reading:latest?.hash===p.hash ? latest.reading : undefined
+          } : prev);
+        }
+        throw error;
+      }).finally(() => {
         currentRun.current = '';
       });
       if (!mounted.current) return;
@@ -440,7 +459,7 @@ export function LatticeDialog({
     <Modal
       width={930}
       className="lattice"
-      title={history ? (ordinary ? '普通分析 · 历史记录' : '思维格栅 · 历史矩阵') : '看板资料分析'}
+      title={history ? (ordinary ? '普通分析 · 历史记录' : '思维格栅 · 历史矩阵') : comparison?'审视备选方案':'看板资料分析'}
       onClose={onClose}
       footer={
         history ? (
@@ -453,7 +472,7 @@ export function LatticeDialog({
               {blocker.go ? <button className="lg-link" onClick={blocker.go}>{blocker.label} →</button> : blocker.label}
             </div>}
             <button className="btn" onClick={onClose}>
-              {busy ? '关闭窗口' : reviewKey ? '返回核查总览' : report ? '关闭报告' : '取消'}
+              {busy ? '关闭窗口' : comparison?'返回方案对比': reviewKey ? '返回核查总览' : report ? '关闭报告' : '取消'}
             </button>
             {report ? (
               <>
@@ -466,7 +485,7 @@ export function LatticeDialog({
                   返回选择资料
                 </button>
                 <button className="btn btn-primary" disabled={busy || !!draftSummary} data-testid="lattice-apply" onClick={apply}>
-                  {preserveLayout ? '生成分析卡并保留原布局' : '确认生成分析卡并自动布局'}
+                  {comparison?'生成分析卡并返回对比':preserveLayout ? '生成分析卡并保留原布局' : '确认生成分析卡并自动布局'}
                 </button>
               </>
             ) : (
@@ -493,7 +512,7 @@ export function LatticeDialog({
           {error}
         </div>
       )}
-      {busy && <p role="status">正在处理。关闭窗口将停止等待，已发送的资料无法撤回。</p>}
+      {busy && <p className="ws-busy" role="status">正在处理。关闭窗口将停止等待，已发送的资料无法撤回。</p>}
       {pendingFiles.length > 0 && <div className="lg-warning" role="status" data-testid="text-changes">
         <b>正文状态已变化</b>
         {pendingFiles.map(m => <div key={m.id} className="lg-file-change">
@@ -707,7 +726,7 @@ export function LatticeDialog({
                     <td data-label="判断与依据">
                       <p className="lg-judgment">{r.judgment}</p>
                       <b style={{ color: r.evidence === '原文匹配' ? 'var(--primary)' : 'var(--warn)' }}>
-                        {r.evidence}
+                        <EvidenceMark label={r.evidence}/>{r.evidence}
                       </b>
                       {r.citations.map((c, i) => (
                         <div className="lg-quote" key={i}>
@@ -715,7 +734,7 @@ export function LatticeDialog({
                             className="lg-link"
                             type="button"
                             aria-label={'查看来源 ' + c.ref}
-                            onClick={e => jumpQuote(c.ref, c.quote, e.currentTarget)}
+                            onClick={e => jumpQuote(c.ref, c.quote, e.currentTarget, c.start)}
                           >
                             {c.ref}
                           </button>{' '}
@@ -729,7 +748,7 @@ export function LatticeDialog({
                       {r.counterCitations?.map((c, i) => (
                         <div className="lg-quote" key={i}>
                           <button className="lg-link" type="button" aria-label={'查看反向来源 ' + c.ref}
-                            onClick={e => jumpQuote(c.ref, c.quote, e.currentTarget)}>{c.ref}</button>{' '}“{c.quote}”
+                            onClick={e => jumpQuote(c.ref, c.quote, e.currentTarget, c.start)}>{c.ref}</button>{' '}“{c.quote}”
                           <QuoteContext report={report} citation={c} />
                         </div>
                       ))}
@@ -801,6 +820,10 @@ export function LatticeDialog({
               <p>仅预选当前来源的普通片段。敏感片段和关联资料需另行勾选。开始分析前不会调用模型。</p>
               <p>将结果加入看板后，可在核查总览对照快照。历史判断保留。</p>
             </div>}
+            {comparison&&<div className="lg-summary" role="status" data-testid="comparison-scope">
+              <b>本次只分析 {comparison.options.length} 个备选方案{ids.length>comparison.options.length?'和勾选的关键依据':''}</b>
+              <div>敏感片段需要单独勾选。未保存的比较笔记、跟进人和决定理由不会附带发送。</div>
+            </div>}
             {batchMode && <div className="lg-summary" role="status" data-testid="batch-scope">
               <strong>本批新增 {ids.length} 个文件</strong>
               {p.materials.some(m => m.layer === '选中' && !usableMaterial(m)) &&
@@ -819,12 +842,29 @@ export function LatticeDialog({
             <fieldset className="am-list am-modes">
               <legend>分析方式</legend>
               <button type="button" aria-pressed={ordinary} onClick={() => setOrdinary(true)}>
-                <b>普通分析</b><span>提取事实、数据、时间、风险和行动</span>
+                <ModeMap/><b>普通分析</b><span>提取事实、数据、时间、风险和行动</span>
               </button>
               <button type="button" disabled={!!p.chunks} aria-pressed={!ordinary} onClick={() => setOrdinary(false)}>
-                <b>思维格栅交叉分析</b><span>用多个思维模型对照依据、分歧与反证</span>
+                <ModeMap cross/><b>思维格栅交叉分析</b><span>用多个思维模型对照依据、分歧与反证</span>
               </button>
             </fieldset>
+            {p.local && ids.length===1 && (p.chunks || p.materials.some(m=>m.layer==='选中' && m.fileScope && m.truncated)) &&
+              <section className="lg-plan" aria-label="长文件阅读范围">
+                <p role="status">{p.chunks
+                  ? '当前为本机分块阅读，仅支持普通分析。退出后可选择交叉分析。'
+                  : '当前仅预览部分正文。分块阅读会重新预览单份文件，不含关联资料。'}</p>
+                <button className="btn btn-sm" type="button" disabled={busy} onClick={()=>void handle(async()=>{
+                  // Keep the current mode if the complete index cannot be loaded.
+                  await refresh(question,undefined,!p.chunks);
+                  if(!p.chunks) setOrdinary(true);
+                })}>{p.chunks?'退出分块阅读':ordinary?'预览完整索引并分块阅读':'切换到普通分析并预览分块'}</button>
+                {p.chunks && !p.reading && <p role="status">分块范围需重新核对，请更新资料。</p>}
+                {p.reading && <p data-testid="reading-progress">{changed || pendingFiles.length ? '请更新资料后查看分块计划。' :
+                  '共 '+p.reading.count+' 块 · 可复用 '+p.reading.reusable+' 块 · 需筛选 '+(p.reading.count-p.reading.reusable)+' 块，随后汇总。'}</p>}
+                <details><summary>阅读范围与保存说明</summary>
+                  <p>仅本机，需完整索引，最多约十万字。开始分析后分批筛选原句再汇总，可能遗漏例外。中断后用相同文件、问题及模型重试可续跑。生成分析卡会保存本次索引快照。</p>
+                </details>
+              </section>}
             <div className="lg-bar">
               <strong>
                 {p.local ? '本机推理' : '云端或局域网'} · {p.ready ? p.model : '未配置'}
@@ -944,12 +984,6 @@ export function LatticeDialog({
               </div>
             )}
             {!p.ready && <div className="lg-warning">可在本地预览资料。请在设置中启用 AI 并配置模型后重新打开。</div>}
-            {ordinary && p.local && ids.length===1 && (p.chunks || p.materials.some(m=>m.layer==='选中' && m.fileScope && m.truncated)) &&
-              <section className="lg-plan">
-                <button type="button" disabled={busy} onClick={()=>void handle(()=>refresh(question,undefined,!p.chunks))}>
-                  {p.chunks?'退出分块阅读':'预览完整索引并分块阅读'}</button>
-                <p>仅本机，最多约十万字。开始后分批筛选原句再汇总。中断后用相同文件、问题及模型重试可续跑。生成分析卡会保存本次索引快照。</p>
-              </section>}
             <TemplatePicker projectId={projectId} apply={setQuestion}/>
             <label className="lg-prompt" htmlFor="lg-question">想分析什么？<small>
               {p.materials.some(m => m.fileScope === 'excerpt' || m.fileScope === 'focused' || m.fileScope === 'unmatched')
@@ -1046,7 +1080,7 @@ export function LatticeDialog({
             {discrepancies}
             {timeline}
             <h4>{p.local ? '本机分析资料' : '待发送资料'} · 已选 {sources.length} 段</h4>
-            {p.materials.map((s) => {
+            {p.materials.filter(s=>!comparison||s.layer==='问题'||s.layer==='选中'&&s.card&&ids.includes(s.card)).map((s) => {
               const localName = s.card ? localLabels.get(s.card) : undefined;
               const showLocalName = localName && s.card && localName !== fileForCard?.(s.card)?.fileName;
               const options = p.fileOptions?.filter(o => o.card === s.card) ?? [];
@@ -1058,7 +1092,7 @@ export function LatticeDialog({
                 <label>
                   <input
                     type="checkbox"
-                    aria-describedby={'lg-material-' + s.id}
+                    aria-describedby={p.chunks && s.fileScope ? undefined : 'lg-material-' + s.id}
                     disabled={!usableMaterial(s)}
                     checked={selected.includes(s.id)}
                     onChange={e => {
@@ -1071,7 +1105,7 @@ export function LatticeDialog({
                     {s.id} · {s.layer === '选中' ? '起始卡片' : s.layer === '关联' ? '关联卡片' : s.layer}
                   </b>
                   {s.entry ? ' #' + s.entry : ''}
-                  {usableMaterial(s) && s.sensitive && !p.local && <strong>　敏感片段 · 仅本次发送</strong>}
+                  {usableMaterial(s) && s.sensitive && (!p.local||comparison) && <strong>　敏感片段 · 仅本次{p.local?'分析':'发送'}</strong>}
                   {showLocalName && <span className="lg-local-name">{localName}（同名区分标识仅在本机显示）</span>}
                   {materialScope(s).label && <strong>　{materialScope(s).label}</strong>}
                 </label>
@@ -1107,7 +1141,10 @@ export function LatticeDialog({
                     </small>
                   </div>
                 )}
-                <div id={'lg-material-' + s.id} className="lg-source">{s.text}</div>
+                {s.fileScope && usableMaterial(s) && (p.chunks || s.truncated) &&
+                  <SnapshotSearch key={s.card} source={s} unmatched={false} preview/>}
+                <div id={'lg-material-' + s.id} className="lg-source"
+                  {...(p.chunks && s.fileScope ? {tabIndex:0,role:'region','aria-label':'完整索引正文'} : {})}>{s.text}</div>
               </article>
               );
             })}

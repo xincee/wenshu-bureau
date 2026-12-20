@@ -1,3 +1,5 @@
+import {cleanOrderDecision,type OrderDecision} from './order-decision';
+import {cleanComparison,type Comparison} from './board-comparison';
 import type { SqlValue } from 'sql.js';
 import {
   CLUE_ROLES, cleanClueExtract, cleanClueFact, cleanClueQuote, clueSettings, confidence, member, text,
@@ -52,6 +54,9 @@ export interface CheckRecord {
 
 export type FindingReview={index:number;action:'采纳'|'修改'|'驳回';text:string};
 export interface BoardItemMeta {
+  /** Private order evidence is never appended to free-form note or AI context. */
+  orderDecision?:OrderDecision;
+  comparison?:Comparison;
   /** Versioned, local-only JSON for reviewing an applied lattice without another model call. */
   latticeSnapshot?: string;
   revisionOf?:string;
@@ -125,6 +130,8 @@ export interface BoardItem {
 /** What a canvas needs to draw a knowledge entry. */
 export interface KbCard {
   id: number;
+  /** A change outside the short display excerpt still invalidates a saved comparison. */
+  version?:string;
   question: string;
   /** First lines of the answer, plain text. */
   excerpt: string;
@@ -324,6 +331,10 @@ export function sanitizeItemMeta(raw: unknown): BoardItemMeta | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const out: BoardItemMeta = {};
+  const orderDecision=cleanOrderDecision(r.orderDecision);
+  if(orderDecision)out.orderDecision=orderDecision;
+  const comparison=cleanComparison(r.comparison);
+  if(comparison&&!orderDecision)out.comparison=comparison;
   if (typeof r.latticeSnapshot === 'string' && r.latticeSnapshot.length <= 400000 && r.derivedKind === 'synthesis') {
     out.latticeSnapshot = r.latticeSnapshot;
     if(typeof r.revisionOf==='string' && ID_RE.test(r.revisionOf)) out.revisionOf=r.revisionOf;
@@ -476,7 +487,7 @@ export function kbCard(store: Store, id: number): KbCard | null {
   const e = getEntry(store, id);
   if (!e) return null;
   const excerpt = answerPlain(e.answer).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 4).join('\n').slice(0, 240);
-  return { id: e.id, question: e.question, excerpt, type: e.type, owner: e.owner, stale: e.stale, missing: e.sources.some((x) => x.state === 'missing'), draft: e.status === 'draft' };
+  return { id: e.id, question: e.question, excerpt, version:sha256Hex(JSON.stringify([e.question,e.answer,e.sources])), type: e.type, owner: e.owner, stale: e.stale, missing: e.sources.some((x) => x.state === 'missing'), draft: e.status === 'draft' };
 }
 
 export function getBoard(store: Store, projectId: number): Board {

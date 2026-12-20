@@ -65,6 +65,7 @@ export interface Material {
 }
 export interface FileChoice { card: string; position: number; compareAt?: number }
 export interface Preview {
+  reading?:{count:number;reusable:number};
   chunks?:boolean;
   // Preview-only. Never copy alternative excerpts into a report or model request.
   fileOptions?: (FileChoice & { snippet: string })[];

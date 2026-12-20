@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import {ymd} from '../core/calendar';
-import {money,type TradeView} from '../core/trade-types';
+import {saleLines,money,type TradeView} from '../core/trade-types';
 const lanes=[
   {title:'待确认',status:'待确认',tone:'sand'},
   {title:'生产跟进',status:'已排产',tone:'blue'},
@@ -33,7 +33,7 @@ export function SalesBoard({orders,selected,open,advance}:Props){
         onDragEnd={()=>{setDrag('');setOver(-1);}}>
         <div className="card-meta"><button aria-label={o.number} title="查看订单" onClick={()=>open(o.id)}>{o.number}</button><span>{o.sale?.process}</span></div>
         <button className="card-party" onClick={()=>open(o.id)}>{o.party}</button>
-        {o.products&&<p className="card-product">{o.products}{o.sale&&'　× '+o.sale.quantity}</p>}
+        {(o.products||o.sale?.model)&&<p className="card-product">{o.products} {o.sale&&saleLines(o.sale).map(line=>line.model+' × '+line.quantity+line.unit).join(' / ')}</p>}
         <div className="card-value"><small>{o.currency}</small> {money(o.total)}</div>
         <div className="card-dates"><span>{laneFor(o.delivery)<3?'预计发货':'回款到期'}</span><b>{(laneFor(o.delivery)<3?o.sale?.shipBy:o.due)||'待填写'}</b></div>
         {o.balance>0&&o.due&&o.due<ymd()&&<small className="card-overdue">回款逾期　{money(o.balance)}</small>}

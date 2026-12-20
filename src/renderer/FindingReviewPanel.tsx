@@ -1,3 +1,4 @@
+import { EvidenceMark } from './BureauArt';
 import {PinList} from './CheckOverview';
 import {evidenceDependencies} from '../core/evidence-dependencies';
 import {auditFinding} from '../core/finding-audit';
@@ -13,7 +14,7 @@ export function FindingReviewPanel({report,entries,save,stale,jump,tasks,onCreat
   tasks?:CheckTask[];
   onCreate?:(id:string)=>void;
   onLocate:(id:string)=>void;
-  report:Report;stale:boolean;jump:(ref:string,quote:string,trigger:HTMLButtonElement)=>void
+  report:Report;stale:boolean;jump:(ref:string,quote:string,trigger:HTMLButtonElement,start?:number)=>void
 }) {
   const [draft,setDraft]=useState<FindingReview>();
   const [only,setOnly]=useState(false);
@@ -38,15 +39,15 @@ export function FindingReviewPanel({report,entries,save,stale,jump,tasks,onCreat
         {entry?.action==='驳回' && entry.text && <p>驳回原因 · {entry.text}</p>}
         {!!warnings.length && <p className="lg-warning">{warnings.join('；')}</p>}
         <div className="lg-finding-state">
-          <span>引文 · {row.evidence}</span>
-          <span>{followup.label}</span>
+          <span><EvidenceMark label={row.evidence}/>引文 · {row.evidence}</span>
+          <span><EvidenceMark label={followup.label}/>{followup.label}</span>
           {task && <span>任务 · {task.status}</span>}
         </div>
         <PinList pins={followup.pins} report={report}/>
         {followup.basis && <p>核查依据 · {followup.basis}</p>}
         {row.counter && <p>其他解释 · {row.counter}</p>}
         {[...row.citations,...(row.counterCitations??[])].map((c,i)=><button key={i} className="lg-link" type="button"
-          onClick={e=>jump(c.ref,c.quote,e.currentTarget)}>{i<row.citations.length?'依据':'反证'} {c.ref}</button>)}
+          onClick={e=>jump(c.ref,c.quote,e.currentTarget,c.start)}>{i<row.citations.length?'依据':'反证'} {c.ref}</button>)}
         {task && <div className="lg-followup" data-testid="finding-followup">
           <b>{task.currentText||task.text}</b>
           {task.findings.length>1 && <small> · {task.findings.length} 个视角共用</small>}

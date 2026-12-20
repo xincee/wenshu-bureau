@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import type {Company} from './company-form';
 import {contractDraft,type ContractDraft} from './contract-draft';
 import {listContracts,saveContract} from './contract-archive';
-import {cents,money,saleAmounts,type TradeOrder} from './trade-types';
+import {saleLines,lineGoods,cents,money,saleAmounts,type TradeOrder} from './trade-types';
 
 export function saleContractDraft(order:TradeOrder) {
   if(order.kind!=='销售') throw Error('请选择销售订单');
@@ -24,6 +24,16 @@ export function saleContractDraft(order:TradeOrder) {
       '规格':[sale.process,sale.renderNo&&'渲染图号 '+sale.renderNo].filter(Boolean).join('；'),
       '交付期限':sale.shipBy?'预计发货日 '+sale.shipBy:'',
     });
+    if(sale.additional?.length){
+      const lines=saleLines(sale);
+      fields['标的']=[order.products,...lines.map((line,i)=>
+        (i+1)+'. '+line.model+' '+line.spec+' × '+line.quantity+line.unit+' · 单价 '+price(cents(line.price,true))+' · 小计 '+price(lineGoods(line)))].filter(Boolean).join('\n');
+      fields['数量']=amounts.mixedUnits?'分单位列于标的':String(amounts.quantity);
+      fields['单价']='分项列于标的';
+    }else if(sale.model){
+      fields['标的']=[...new Set([order.products,sale.model].filter(Boolean))].join(' · ');
+      fields['规格']=[fields['规格'],sale.spec,sale.unit].filter(Boolean).join('；');
+    }
     goods.splice(goods.indexOf('合同总额'),0,'货款小计','运费');
     if(amounts.deposit>0) fields['付款方式']='约定预付款 '+price(amounts.deposit)+'；约定尾款 '+price(amounts.tail);
   }

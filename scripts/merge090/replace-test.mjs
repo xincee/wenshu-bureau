@@ -1,0 +1,64 @@
+import {desktopTest} from './desktop-fixture.mjs';
+import {writeFileSync,readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+
+await desktopTest('replace',async({page,root,button,call,snap})=>{
+ const names=['备料表','原订购单','最新确认','空白修订'];
+ const bodies=['12','14','15',''].map(q=>q?'订单号：DY-95132\n客户：远帆文具\n型号：TR-80\n数量：'+q+' 套\n单价：CNY 32.80':'');
+ const files=names.map((n,i)=>{const p=join(root,n+'.txt');writeFileSync(p,bodies[i]);return p});
+ const input=page.locator('.ws-auto input[type=file]');
+ const menu=page.locator('.ws-source-tools');
+ async function expand(){if(!await menu.evaluate(el=>el.open))await menu.locator('summary').click()}
+ async function replace(file){
+  await expand();
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button('替换本次文件').click()]);
+  assert.equal(chooser.isMultiple(),false);
+  await chooser.setFiles(file);
+ }
+ const select=page.getByLabel('选择原始单据');
+ await input.setInputFiles(files.slice(0,2));
+ await page.getByLabel('搜索单据').fill('远帆');
+ await page.locator('.ws-auto-list').getByText('数量不一致',{exact:true}).click();
+ await page.getByTestId('decision-send').click();
+ await button('确认加入看板').click();
+ await button('去看板处理').click();
+ await page.getByTestId('order-decision-card').waitFor();
+ const project=(await call('allProjects'))[0];
+ const readCard=async()=>(await call('getBoard',project.id)).items.find(x=>x.meta?.orderDecision).meta.orderDecision;
+ const record=await readCard();
+ await page.getByTestId('nav-workbench').click();
+ await button('查看 2 份资料').click();
+ assert.equal(await page.getByLabel('搜索单据').inputValue(),'远帆');
+ await button('返回单据').click();
+ const index=await select.locator('option').evaluateAll(options=>options.findIndex(o=>o.textContent.includes('原订购单')));
+ assert.ok(index>=0);await select.selectOption({index});
+ await replace(files[3]);
+ await page.getByText(/替换失败，旧版已保留/).waitFor();
+ assert.match(await select.innerText(),/原订购单/);
+ await replace(files[2]);
+ await page.getByText(/已替换本次核对文件/).waitFor();
+ assert.doesNotMatch(await select.innerText(),/原订购单/);
+ assert.match(await select.innerText(),/最新确认/);
+ await expand();await snap('source');
+ await menu.getByRole('button',{name:'移出本批'}).click();
+ const dialog=page.getByRole('dialog');
+ await dialog.getByRole('button',{name:'取消',exact:true}).click();
+ assert.equal(await select.locator('option').count(),2);
+ await menu.getByRole('button',{name:'移出本批'}).click();
+ await dialog.getByRole('button',{name:'移出本批'}).click();
+ await page.locator('.ws-file-title').getByText(/备料表/).waitFor();
+ await input.setInputFiles([files[1],files[2]]);
+ await page.getByText(/3 份/).first().waitFor();
+ await button('更多').click();await button('清空本次文件').click();
+ await dialog.getByRole('button',{name:'清空本批'}).click();
+ await page.getByText(/拖入单据或点击/).waitFor();
+ await page.getByTestId('nav-project').filter({hasText:project.name}).click();
+ await page.getByTestId('order-decision-card').waitFor();
+ await page.getByTestId('nav-workbench').click();
+ await button('查看与设置').waitFor();
+ assert.deepEqual(await readCard(),record);
+ assert.deepEqual(await call('tradeList'),[]);
+ assert.deepEqual(files.map(f=>readFileSync(f,'utf8')),bodies);
+ console.log('PASS review handoff, failed replacement, replace, cancel, remove, re-add, clear, original files and existing board remain intact');
+});

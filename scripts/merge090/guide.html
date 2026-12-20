@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<title>文枢 · 从一份订单到一个决定</title>
+<style>
+:root{color-scheme:light;--ink:#192b32;--mid:#50636e;--line:#d7e1e3;--accent:#155c50;--paper:#fff;--bg:#f3f6f5;--soft:#e6f2ed;--note:#875121;--tint:#fff4e5}
+*{box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;font-size:16px;line-height:1.75;color:var(--ink);background:var(--bg);margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+main,header,footer{max-width:1020px;margin:auto;padding:0 clamp(16px,4vw,44px)}
+header{padding-top:clamp(25px,5vw,60px);padding-bottom:26px}
+.kicker{font-size:13px;color:var(--accent);font-weight:650;letter-spacing:.12em}
+h1{font-size:clamp(28px,5vw,46px);line-height:1.23;letter-spacing:-.024em;margin:.38em 0 .4em}
+.lead{font-size:17px;max-width:41em;color:var(--mid);margin:0}
+h2{line-height:1.42;font-size:clamp(20px,3vw,27px);margin:5px 0 16px}
+h3{font-size:17px;line-height:1.55;margin:22px 0 6px}
+p{margin:8px 0 14px}
+a{color:var(--accent)}
+nav{display:flex;flex-wrap:wrap;gap:7px;margin-top:20px}
+nav a{display:inline-block;font-size:14px;font-weight:600;border:1px solid var(--line);border-radius:8px;background:var(--paper);text-decoration:none;padding:6px 14px}
+nav a:hover,summary:hover{color:var(--ink);background:var(--soft)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+section{scroll-margin-top:18px;padding:clamp(18px,4vw,36px);background:var(--paper);border:1px solid var(--line);border-radius:17px;margin:0 0 18px}
+section:target{border-color:var(--accent)}
+small,figcaption,.quiet{color:var(--mid);font-size:14px}
+strong{font-weight:650}
+ol{padding-left:1.45em}
+li{padding-left:5px;margin:9px 0}
+li::marker{font-weight:bold;color:var(--accent)}
+aside{background:var(--soft);border-radius:9px;padding:12px 16px;margin:15px 0}
+aside.caution{background:var(--tint);color:var(--note)}
+.kit{background:var(--paper);border:1px solid var(--line);border-radius:12px;margin-top:19px;padding:15px 18px}
+.kit a{display:inline-block;font-weight:650}
+.kit p{margin:4px 0 0;font-size:14px}
+.kit details{margin:9px 0 0}
+.kit ol{font-size:15px;margin:8px 0 0}
+figure{margin:14px 0 2px}
+img{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
+figcaption{padding:9px 0 0}
+details{border-top:1px solid var(--line);margin:12px 0 0;padding-top:8px}
+summary{color:var(--accent);cursor:pointer;font-weight:580;padding:6px 3px;border-radius:5px}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px;margin:16px 0}
+.nums div{padding:13px 17px;border-radius:10px;background:var(--bg)}
+.nums b{display:block;font-weight:620;font-size:23px;letter-spacing:-.01em}
+.nums div:last-child{background:var(--tint);color:var(--note)}
+.cols{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin:12px 0}
+pre{font:inherit;font-size:14px;padding:12px 15px;background:var(--bg);margin:0;border-radius:7px;white-space:pre-wrap;user-select:all}
+code{font-size:12px}
+footer{padding-bottom:38px;color:var(--mid);font-size:13px}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#e8f0f1;--mid:#adbec4;--line:#37494f;--accent:#91decb;--paper:#18262c;--bg:#101c20;--soft:#173f35;--tint:#402e1d;--note:#f3cd9c}}
+@media print{nav,.back{display:none}body{background:#fff;color:#111;font-size:11pt}section{padding:12px;border:none}h2,h3,summary{break-after:avoid}figure,aside,.nums{break-inside:avoid}img{max-height:44vh;object-fit:contain}details:not([open]){display:none}}
+</style>
+</head>
+<body>
+<header id="start">
+<div class="kicker">文枢　/　工作台与项目看板</div>
+<h1>从一份订单到一个决定</h1>
+<p class="lead">有文件就拖进来，有差异就对照原话。需要取舍时，在看板上试算、记录理由，等结果出来再复盘。</p>
+<nav aria-label="选择要做的事"><a href="#order">批量建单</a><a href="#posting">查回单和发货</a><a href="#difference">查订单差异</a><a href="#choice">对比方案</a><a href="#today">跟进与复盘</a><a href="#proof">验证范围</a></nav>
+<div class="kit">
+<a download="文枢演练单据.zip" href="{{sample}}">保存 4 份演练单据（ZIP）</a>
+<p class="quiet">全部是虚构资料。在空的核对列表里试用，预览后点“取消”，不要确认建单。</p>
+<details><summary>用这四份文件试一次</summary>
+<ol>
+<li>解压后，先拖入 01 销售明细。选 J1 对应的单价列，点“按所选列重新识别”。预览的两笔总额应为 853.20 元和 416.75 元。点“取消”。</li>
+<li>拖入 02 客户确认。点“单价不一致”，看看 Excel 中的 68.50 元与 Word 中的 69.80 元。12 套商品一共相差 15.60 元。点“返回单据”。</li>
+<li>分别拖入 03 回单节选和 04 发货记录。搜索 DEMO-QT-9137 看那张回单。由于刚才取消了建单，空台账下会提示找不到对应订单。</li>
+<li>确认列表里只有演练文件后，点“更多”里的“清空本次文件”。这个操作只清空临时核对列表。若混有工作文件，用“管理文件”逐份移出演练资料。</li>
+</ol>
+<figure><img alt="同一订单分别从 Word 和 Excel 读取的单价与原文位置" src="{{img:walkthrough-documents}}"></figure>
+</details>
+</div>
+</header>
+<main>
+<section id="order">
+<div class="kicker">01　工作台</div>
+<h2>已有订单文件，怎样少填一遍？</h2>
+<ol>
+<li>把截图、PDF、Word 或 Excel 拖到<strong>单据自动归纳</strong>。也可以粘贴截图。只有聊天内容时，用下面的<strong>快速记单</strong>。</li>
+<li>按客户或订单号筛选，点<strong>预览建单</strong>。只补缺失的公司、币种、计量单位和日期。查看来源，核对运费、首付和按币种汇总的金额。</li>
+<li>确认需要的订单。图片识别结果、多来源和多产品订单需单独勾选。报价单、已有同号和金额不符等情况留在待核对里。</li>
+</ol>
+<figure><img alt="批量预览显示订单、金额和 Excel 原表的单元格地址" src="{{img:batch-source}}"><figcaption>点“查看来源”核对表格行。保留本机原表关联后，能从订单详情再次核对原表。</figcaption></figure>
+<aside>确认建单只建立订单记录。约定首款不算实际回款，预计交期不算发货。后续有改动或关联时，文枢会阻止整批撤销。</aside>
+<details><summary>表里有两列单价，怎么选？</summary>
+<p>先看列地址和样例值。例如 D 列是原价，J 列是确认价，就选 J 列，再点“按所选列重新识别”。同一工作表只需选一次，下一份表会重新核对。确认前可以点“查看来源”核对每一行的单元格地址。</p>
+<figure><img alt="选列界面列出了两个单价字段的表头地址 D1 和 J1，并展示样例值" src="{{img:sheet-guard-choose}}"></figure>
+<p>标题提示报价、发票或有折扣等另计费用的资料会留在“暂不建单”里。不要用名义单价推算这类订单的最终成交额。</p>
+</details>
+<details><summary>单据很多，如何接着核对？</summary>
+<p>点“待核对”筛选，使用“看过，下一项”或“跳过”。看过只记进度。回到同一资料库可以接着看，刷新、退出或进入隐私模式会清空临时批次。</p>
+<figure><img alt="窗口底部可跳过当前差异，或标为已看并进入下一项" src="{{img:continuous-wide}}"></figure></details>
+<details><summary>文件怎么归档？</summary>
+<p>点“整理到文件夹”，确认归档位置、客户与单号。预览后复制原件，保留原文件。多单汇总和不确定项分开放。在当前页可撤销本次新增且未被改动的副本。</p>
+<figure><img alt="确认归档前核对每个文件的目标目录" src="{{img:archive-preview}}"></figure></details>
+</section>
+<section id="posting">
+<div class="kicker">02　财务 · 跟单</div>
+<h2>两笔回款金额一样，怎么查对了哪一笔？</h2>
+<p>把银行回单拖进工作台，搜索流水号或回单号。文枢按订单号、客户和这笔流水定位，单独比较币种和金额。分批发货时，搜运单号查看这一批的型号和数量。原件明确写了到账或发货日期时，也会核对日期。</p>
+<figure><img alt="一笔回款原件为 145.86 美元，台账登记为 145.68 美元，相差 0.18 美元" src="{{img:posting-receipt}}"><figcaption>两笔回款都登记了 145.68 美元。这张回单写着 145.86 美元。只有对应的那笔显示 0.18 美元的差额。</figcaption></figure>
+<p>点流水号可回看原句或 Excel 单元格。发现差异后，点<strong>生成核实消息</strong>，改好后再复制。打开订单核对记录，再回来点<strong>刷新核对</strong>。登记被冲销后，会重新提示核实。</p>
+<aside>“相符”只说明能对上这条台账记录。文枢不会登录银行、查询快递、登记收款或确认签收。含糊的编号、重复资料、缺少币种或单位、同号多家公司、多型号合发等情况需人工核对。</aside>
+<details><summary>一笔订单分几次发，哪些数字可以比较？</summary>
+<p>这张订单共 9 箱。第二批登记 4 箱，发货单写着 3 箱。文枢只提示本批少 1 箱。若同一运单有多项明细，请打开原件逐行核对。</p>
+<figure><img alt="在窄窗口按运单查第二批货，原件 3 箱，本批登记 4 箱" src="{{img:posting-parcel}}"></figure>
+<p>只改文件名的相同文件会去重。后加入的文件名写着“作废”或“退款”时，原记录旁会保留异常提示。请先查原件，再决定是否要更正台账。</p>
+</details>
+</section>
+<section id="difference">
+<div class="kicker">03　业务 · 跟单 · 财务</div>
+<h2>两张单据单价不同，回款会差多少？</h2>
+<p>以一笔虚构订单为例。两份文件对同一型号分别写了每卷 15.25 和 34.75 欧元。台账已有 10 卷、运费 4.50 欧元。按低价试算，整单是 157 欧元。若登记 160.75 欧元的回款，工作台会提醒核对。</p>
+<div class="nums"><div><small>低价方案</small><b>€157.00</b></div><div><small>高价方案</small><b>€352.00</b></div><div><small>登记回款</small><b>€160.75</b></div><div><small>比低价方案多</small><b>€3.75</b></div></div>
+<figure><img alt="履约核对显示当前已确认方案与另一个方案，提示已收金额比试算总额多 3.75 欧元" src="{{img:price-warning}}"><figcaption>点“查看对应订单”查流水。关闭订单即回到这次核对。演示中更正流水后提醒消失，原来的决定仍保留。</figcaption></figure>
+<ol>
+<li>点<strong>单价不一致</strong>，对照文件名、原句和单位。发货前核对会保留原单其他产品及运费。遇到同号多公司、型号不唯一或计价口径不清时，先核对归属。</li>
+<li>点<strong>加入决策看板</strong>，预览跟进人和日期。在<strong>就地处理</strong>里安排核实或选定来源并记录理由。核实消息可以编辑、复制，由你发送。</li>
+<li>看板决定和实际履约分开保存。文枢不会据此批准发货、核销或改动台账单价。</li>
+</ol>
+<details><summary>客户重新发了文件，旧决定怎么办？</summary>
+<p>关联目录里的原件变更后，点“核对最新原件”。需要时先重新扫描。仍有分歧就更新依据，已一致就人工确认，保留上次理由。只重读原来关联的几份文件。直接拖入的是临时快照，需要替换或重新导入，再预览更新。</p>
+<figure><img alt="演示另一笔数量变化，从 42 台改为 47 台，同时保留旧版摘录" src="{{img:linked-decision-revision}}"></figure></details>
+</section>
+<section id="choice">
+<div class="kicker">04　项目看板</div>
+<h2>两个方案都不达标，先谈哪项条件？</h2>
+<p>在普通看板上按住 Shift 选中 2 至 5 张方案卡，点<strong>对比方案</strong>，选择另一张卡作为<strong>关键依据</strong>。想试一遍，可把下面三段分别放在三张便签上，只选前两张。</p>
+<div class="cols">
+<pre>常规线
+优势：单位成本可控
+风险：验收时间紧
+交付周期：6天
+总成本：12600元</pre>
+<pre>加急线
+收益：现有工装可用
+风险：需要临时调度
+交付周期：3天
+总成本：13700元</pre>
+<pre>合同附件中的限制
+交付周期上限：4天
+总成本上限：13000元</pre>
+</div>
+<p><strong>先看原条件。</strong>没有一个方案达标时，文枢会找出只差一项的方案。常规线需要缩短 2 天，加急线需要降低 700 元。点“拟询问 B”可编辑一条给对方的消息，默认不写内部目标和其他报价。核对后自己复制、发送。</p>
+<figure><img alt="看板列出保持原条件时每个方案的差距，并起草一份不透露预算上限的询问" src="{{img:brain-ask}}"><figcaption>单位对不上、限制不明确或原文已变化时，请先补全依据。列出的差距只针对能明确识别的数字条件。</figcaption></figure>
+<p><strong>再试条件能否改变。</strong>点<strong>换个条件试算</strong>，只把预算换成 13,700 元，加急线就同时满足这两项限制。若预算不能动，可以改试交付周期。试算只在本次展开期间有效。</p>
+<figure><img alt="试算改变预算上限时，临时结果与下方原始条件分开显示" src="{{img:brain-trial}}"><figcaption>每行写一个同名、同单位的指标。只比较能对齐的便签数字，缺少的指标需要补充核对。点“核对数字出处”看原句。</figcaption></figure>
+<details><summary>怎么用思维格栅检验自己的判断？</summary>
+<p>点“用思维格栅找反例”，检查问题和选中的资料。核对本机或云端服务后再运行。只有通过引文核对的判断才会带回对比框，已驳回或过期的判断不参与。能找到原话，只说明这句话存在，不能证明推断就成立。</p>
+<figure><img alt="思维格栅展示原话、反例、待核实项和修改改选条件入口" src="{{img:brain-evidence}}"><figcaption>示例使用本机模拟的模型回复。可以从反向原话起草改选条件，独立依据和正式取舍仍需自己确认。</figcaption></figure></details>
+<details><summary>除了订单，还能比较什么？</summary>
+<p>例如比较两种培训时间。填入各自的收益与代价，选反馈便签作为依据，写清什么情况下改选，设置参与人数目标和复盘日期。保存后，方案和依据会连到同一张决定卡上。</p>
+<figure><img alt="培训安排的两张备选便签和反馈依据都用连线连接到决策卡" src="{{img:comparison-linked}}"></figure></details>
+</section>
+<section id="today">
+<div class="kicker">05　回到工作台</div>
+<h2>今天先处理哪件事？</h2>
+<p><strong>近期要处理</strong>先显示优先级最高的一件。点“查看全部”看其他事项。交付与回款同时到期时，在同一条订单提醒里查看。客户跟进和待复查的决定保留各自的处理入口。</p>
+<figure><img alt="工作台将一笔订单的交期和回款合为一项，同时保留客户跟进记录入口" src="{{img:agenda-today}}"></figure>
+<details><summary>客户只回了一句话，怎么记？</summary>
+<p>点“记结果”粘贴回复，选明天、3 天后或下周。保留原客户、关联订单和上次记录。选“暂不安排”会停止上次提醒，选“结束跟进”则结束这条跟进。</p>
+<figure><img alt="跟进结果输入框、下一步与提醒时间选择" src="{{img:agenda-follow}}"></figure></details>
+<details><summary>决定后来有没有奏效？</summary>
+<p>复盘时填实际结果。目标是至少 15 人、实际 14 人，文枢会显示还差 1 人。处理完后可以记录跟进结果，原来的“未达标”仍会留在记录里。依据再变化时可以重新评估。</p>
+<figure><img alt="当时预期、实际结果及未达标差距的对照" src="{{img:comparison-results}}"></figure></details>
+</section>
+<section id="proof">
+<div class="kicker">06　实测范围</div>
+<h2>哪些流程已经验证？</h2>
+<p>本次在 Apple 芯片的 Mac 上使用临时资料库和虚构数据，完成 <strong>{{units}} 项自动化测试</strong>和 <strong>{{desktop}} 组桌面与集成检查</strong>。截图来自这轮运行，未使用个人工作资料。</p>
+<aside class="caution">Mac 应用采用本机临时签名。Windows x64 包与 Mac 包共用同一份应用代码，压缩包和代码一致性可核对，尚未在 Windows 系统运行。AI 测试使用本机模拟服务，未实测外部模型的准确率。</aside>
+<details><summary>查看检查范围与应用代码校验值</summary>
+<ul><li>文件识别、表格原件定位、去重、批量预览与撤销、归档副本恢复。</li>
+<li>在运行时打乱 17 个表头，用两张工作表测试 4 种币种。检查 64 笔订单、5 笔异常、原表地址和整批撤销。</li>
+<li>同额多笔回款、部分发货、冲销后重查、重复文件修订提醒、状态和收支方向核对。</li>
+<li>单据差异、发货与付款试算、价格更改、原件重新核对、工作台提醒。</li>
+<li>方案对比、思维格栅、证据定位、草稿、复盘与重新跟进。</li>
+<li>项目画布、导航与窄窗口、考勤薪资、脱敏预览、导出及退出。</li></ul>
+<p class="quiet">应用代码 app.asar 的 SHA-256 校验值</p>
+<code>{{sha}}</code></details>
+<p class="quiet">请先完整备份资料并退出其他版本，再使用新版。不同设备各自保存在本机。识别、分析和试算结果都需要对照实际资料核实。</p>
+<a class="back" href="#start">返回顶部 ↑</a>
+</section>
+</main>
+<footer>文枢 · 离线上手指南　/　图文均内嵌，打开本页不需要网络。</footer>
+</body></html>

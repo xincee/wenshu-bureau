@@ -1,3 +1,4 @@
+import {orderId} from './commission';
 import type {Table} from './attendance-import';
 import type {Month} from './attendance';
 import {blankPayroll,lineAmount,money,type VariablePay} from './payroll';
@@ -42,7 +43,7 @@ export function previewVariable(data:Month,table:Table,header:number,map:number[
       !order||order.length>80?'业务单号缺失或过长':
       map[5]>=0&&!/^(人民币|人民币元|元|RMB|CNY)$/i.test(currency)?'币种待核实':
       label.length>60?'说明超过 60 字':amount===undefined?'数量、金额或比例无效':
-      existing.some(l=>l.kind===kind && l.source?.order===order)?'此单已导入':
+      existing.some(l=>l.kind===kind && orderId(l)===order)?'此单已导入':
       existing.some(l=>l.kind===kind && !l.source && l.label.trim()===order)?'疑似已有手填明细':'';
     return {code,key,entry,amount,issue};
   });
@@ -73,7 +74,7 @@ export function applyVariable(data:Month,preview:ReturnType<typeof previewVariab
     if(!list)return p;
     const pay=p.pay??blankPayroll();
     const lines=pay.lines??[];
-    if(list.some(l=>lines.some(old=>old.kind===l.kind&&old.source?.order===l.source?.order)))throw Error('工资明细已变化，请重新预览');
+    if(list.some(l=>lines.some(old=>old.kind===l.kind&&orderId(old)===orderId(l))))throw Error('工资明细已变化，请重新预览');
     return {...p,pay:{...pay,lines:[...lines,...list]}};
   });
   return {...data,people};

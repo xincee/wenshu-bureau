@@ -10,7 +10,7 @@ const sources: Material[] = [
 ];
 const passages = indexPassages(sources)!;
 it('preserves original source IDs, decimals, line breaks, conditions and negations', () => {
-  expect(passages).toEqual([
+  expect(passages.map(({id,ref,quote})=>({id,ref,quote}))).toEqual([
     { id: 'S3.1', ref: 'S3', quote: '报价为16,500.25元。' },
     { id: 'S3.2', ref: 'S3', quote: '若报告未到，\n不得提前开售。' },
     { id: 'S4.1', ref: 'S4', quote: '已经批准提前开售。' },
@@ -107,4 +107,30 @@ it('replays the local payment correction and verifies the other views stay intac
   expect(after.rows.slice(0,2)).toEqual(rows.slice(0,2));
   synthesisMessages(after.rows,models,materials,12000);
   expect(verifySynthesis(fixture.accepted,after.rows,models,materials)).toEqual(fixture.accepted);
+});
+
+import {readingChunks} from '../src/core/chunk-reading';
+import {citationStart,findingQuotes} from '../src/core/lattice-evidence';
+it('编号重复引文定位到实际选中的句子，拒绝过期位置',()=>{
+  const quote='验收后支付尾款。';
+  const text='[便签]  '+quote+'\n   '+quote;
+  const source={...sources[1],text};
+  for(const list of [indexPassages([source])!,readingChunks(source,500).flat()]){
+    const target=list.at(-1)!;
+    const result=resolvePassage(target.id,undefined,list,[source]);
+    expect(result.citations[0]).toEqual({ref:source.id,quote,start:text.lastIndexOf(quote)});
+    expect(citationStart(text,{quote})).toBeUndefined();
+    const saved=JSON.parse(JSON.stringify(result));
+    expect(findingQuotes(saved,source)[0].location?.start).toBe(text.lastIndexOf(quote));
+    expect(findingQuotes({citations:[{ref:source.id,quote}]},source)[0].reason).toContain('2 处匹配');
+    expect(findingQuotes(saved,{...source,text:'前言'+text})[0].location).toBeUndefined();
+    expect(resolvePassage(target.id,undefined,[{...target,start:2}],[source]).invalid).toBe(1);
+  }
+});
+it('重复引文不能借用另一处的肯定语境或完整数字通过校验',()=>{
+  for(const [prefix,quote] of [['不得','支付尾款。'],['1','200元。']]){
+    const source={...sources[1],text:quote+prefix+quote};
+    const passage={id:'S3.2',ref:source.id,quote,start:quote.length+prefix.length};
+    expect(resolvePassage(passage.id,undefined,[passage],[source]).citations).toEqual([]);
+  }
 });

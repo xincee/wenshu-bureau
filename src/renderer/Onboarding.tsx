@@ -1,3 +1,4 @@
+import { Folio, TemplatePreview } from './BureauArt';
 import React, { useEffect, useState } from 'react';
 import type {
   OnboardingResult,
@@ -163,7 +164,7 @@ export function OnboardingModal({
 
       {step === 1 && (
         <div className="v5-step-body" data-testid="onboarding-step-1">
-          <p className="muted">先挑 1～3 个最常用的工作或日常文件夹。全程只读扫描建索引，原文件不会搬动或改名。</p>
+          <div className="ws-welcome"><Folio/><p className="muted">先挑 1～3 个最常用的工作或日常文件夹。全程只读扫描建索引，原文件不会搬动或改名。</p></div>
 
           <div className="v5-subhead">常用位置快捷项</div>
           <div className="v5-quick-folders">
@@ -283,11 +284,7 @@ export function OnboardingModal({
                     />
                   </div>
                   <p className="muted small">{t.description}</p>
-                  <div className="v5-tpl-cats">
-                    {t.categories.map((c) => (
-                      <span key={c} className="chip">{c}</span>
-                    ))}
-                  </div>
+                  <TemplatePreview categories={t.categories}/>
                 </label>
               );
             })}

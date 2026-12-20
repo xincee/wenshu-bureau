@@ -1,12 +1,13 @@
+import { OfficeIcon } from './BureauArt';
 import React from 'react';
 import type { AppState } from './api';
 import { useLocale } from './i18n';
-import { Icon } from './ui';
 
 export type WorkbenchTarget =
   | 'projects'
   | 'knowledge'
   | 'worklog'
+  | 'business'
   | 'attendance'
   | 'payroll'
   | 'admin'
@@ -118,6 +119,8 @@ export function WorkbenchView({
           onClick: () => onGo('admin'),
         },
         ...(!privacyMode ? [
+          {id:'business' as const,icon:'book',title:bi('业务台账','Sales ledger'),
+            desc:bi('订单、客户跟进、发货与回款','Orders, customer follow-ups, shipping and payments'),onClick:()=>onGo('business')},
           {id:'attendance' as const,icon:'clock',title:bi('人事考勤','Attendance'),
             desc:bi('员工登记、大小周排班与打卡核对','Staff, rotating weeks and time records'),onClick:()=>onGo('attendance')},
           {id:'payroll' as const,icon:'list',title:bi('财务薪资','Payroll'),
@@ -235,7 +238,7 @@ export function WorkbenchView({
               >
                 <div className="v5-wb-card-top">
                   <span className="v5-wb-icon">
-                    <Icon name={c.icon} size={17} />
+                    <OfficeIcon id={c.id} fallback={c.icon} />
                   </span>
                   <b className="v5-wb-title">{c.title}</b>
                   <span className="spacer" />
