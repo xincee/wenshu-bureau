@@ -4,7 +4,7 @@
 
 **本地优先的智能办公工作台，支持 Windows 和 macOS。** 从一条客户消息开始，把订单、合同、发货和回款串起来。业务、跟单和财务可以围绕同一笔订单核对进度，减少重复录入。
 
-[整合版上手指南](#第一次使用) · [已发布的 Windows 版](https://github.com/xincee/wenshu-bureau/releases/latest) · [问题反馈](https://github.com/xincee/wenshu-bureau/issues) · [English](#english)
+**[下载 Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-win-x64.zip) · [下载 Mac（Apple 芯片）](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-mac-arm64.zip)** · [上手指南](#第一次使用) · [版本记录](https://github.com/xincee/wenshu-bureau/releases) · [问题反馈](https://github.com/xincee/wenshu-bureau/issues) · [English](#english)
 
 ![文枢销售跟单看板，示例订单按待确认、生产跟进、待发货和已出货分栏](docs/screenshots/sales-board.png)
 
@@ -72,20 +72,20 @@
 
 ## 第一次使用
 
-本文介绍合并后的桌面整合版。**GitHub Releases 目前提供的是 Windows v0.6.5，尚未发布下列两个整合包。**
+### 下载 v0.9.0 整合版
 
-| 已有整合包 | 打开方式 |
-| --- | --- |
-| macOS · Apple 芯片 | 解压 `文枢-整合版-mac-arm64.zip`，打开 `文枢-整合版.app`。 |
-| Windows · x64 | 将 `文枢-整合版-win-x64.zip` 完整解压到新目录，运行 `文枢.exe`。 |
+| 平台 | 下载 | 打开方式 |
+| --- | --- | --- |
+| Windows x64 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-win-x64.zip) | 完整解压到新目录，运行 `文枢.exe`。 |
+| macOS · Apple 芯片 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-mac-arm64.zip) | 解压后打开 `文枢-整合版.app`。 |
 
-升级前先完整备份并退出旧版。两个整合包都附有「文枢实测与上手.html」，可离线使用四份演练单据，试到「预览建单」后取消即可。
+[更新说明](https://github.com/xincee/wenshu-bureau/releases/tag/v0.9.0) · [SHA-256 校验文件](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/SHA256SUMS.txt)
 
-### 从 GitHub 下载公开版
+升级前先完整备份并退出旧版。Mac 版使用本地签名，未经 Apple 公证，首次打开时系统可能拦截。Windows 版已校验文件完整性，尚未实机测试。
 
-1. 在 [GitHub Releases](https://github.com/xincee/wenshu-bureau/releases/latest) 下载最新的 Windows x64 ZIP。
-2. 完整解压到本机文件夹，运行 `文枢.exe`。
-3. 要跟单、做合同或归档发票，可直接打开「行政台账」。要整理现有资料，可以先用只读模式添加文件夹。
+### 试用第一笔订单
+
+打开压缩包内的「文枢实测与上手.html」，保存并解压四份演练单据。按指南把单据拖进工作台，试到「预览建单」时点「取消」，就能熟悉流程而不写入正式订单。
 
 AI 默认关闭。文件整理、台账、制表、发票识别和规则化决策分析都可在本机运行。需要文字抽取或辅助分析时，可在「设置 → AI 模型」接入本机模型或兼容接口。使用远程接口时，参与该次 AI 处理的内容会发给你配置的服务。
 
@@ -115,4 +115,4 @@ npm start
 
 WenShu Bureau is a local-first desktop workspace for Windows x64 and Apple silicon Macs. Turn messages and documents into draft orders, reconcile shipments and payments, and manage procurement, expenses, attendance and payroll. Compare options on a decision board, check the evidence behind each assumption and schedule a review. AI is optional, with local and remote model support.
 
-[GitHub Releases](https://github.com/xincee/wenshu-bureau/releases/latest) currently offers the older Windows x64 release. The integrated builds described above are not yet published there. Source code is available under the [MIT License](LICENSE).
+Download v0.9.0 for [Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-win-x64.zip) or [macOS on Apple silicon](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-mac-arm64.zip). Back up your data and quit the previous version before upgrading. The Mac build is ad hoc signed and not notarized. The Windows archive has been verified but has not been tested on Windows hardware. Source code is available under the [MIT License](LICENSE).
