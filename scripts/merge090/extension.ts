@@ -1,9 +1,17 @@
+import {ensureProcurementSchema} from '../../src/core/procurement';
+import {ensureExpensesSchema} from '../../src/core/expenses';
+import {ensureCommitmentsSchema} from '../../src/core/commitments';
+import {ensureHrSchema} from '../../src/core/hr';
 import {Api} from '../../src/main/api';
 import {ContentIndex} from '../../src/core/content';
 export {sanitizeItemMeta,sanitizeEdgeMeta} from '../../src/core/projects';
 let ext:any;
 export function call(api:any,name:string,args:any[]){
- if(!ext||ext.store!==api.store)ext=new Api(api.store,api.paths,api.emit,api.reopen,null);
+ if(!ext||ext.store!==api.store){
+  ensureHrSchema(api.store);ensureCommitmentsSchema(api.store);
+  ensureExpensesSchema(api.store);ensureProcurementSchema(api.store);
+  ext=new Api(api.store,api.paths,api.emit,api.reopen,null);
+ }
  ext.hooks=api.hooks;
  Object.defineProperty(ext,'contentPaused',{configurable:true,get:()=>api.contentPaused});
  ext.contentRunning=api.contentRunning;

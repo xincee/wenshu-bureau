@@ -10,6 +10,59 @@ import type {Material} from '../core/lattice';
 import type {MetricLocation} from '../core/analysis-metrics';
 import {budgetLedger,templates,type Template,type LedgerChoices} from '../core/budget-ledger';
 
+type LedgerGroup = ReturnType<typeof budgetLedger>[number];
+
+function csvCell(v:string):string {
+  const s=String(v??'');
+  return /[",\r\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;
+}
+
+function formatLedgerMarkdown(ledger:LedgerGroup[],omissions:Omission[]):string {
+  const out:string[]=['# 预算明细试算汇总',''];
+  for (const p of ledger) {
+    out.push(`## ${p.project}（已计入 ${p.total} 元${p.pending>0?` · 待确认 ${p.pending} 项`:''}）`,'');
+    if (p.breakdown.length) {
+      out.push('### 分类汇总');
+      for (const b of p.breakdown) out.push(`- ${b.category}：${b.amount} 元`);
+      out.push('');
+    }
+    if (p.lines.length) {
+      out.push('### 明细项');
+      for (const line of p.lines) {
+        const refs=[...new Set(line.rows.map(r=>r.ref))].join('、');
+        const amt=line.subtotal===undefined?'未计入（待确认）':`${line.subtotal} 元`;
+        out.push(`- ${line.subject}：${amt}（${line.category}${refs?` · 来源：${refs}`:''}）`);
+      }
+      out.push('');
+    }
+  }
+  if (omissions.length) {
+    out.push('## 未纳入统计项','');
+    for (const o of omissions) out.push(`- ${o.ref}：${o.reason} —— ${o.text.slice(0,80)}`);
+    out.push('');
+  }
+  return out.join('\n');
+}
+
+function formatLedgerCsv(ledger:LedgerGroup[]):string {
+  const rows:string[][]=[['项目编号','费用分类','明细事项','已计入金额(元)','状态','来源文件']];
+  for (const p of ledger) {
+    for (const line of p.lines) {
+      const refs=[...new Set(line.rows.map(r=>r.ref))].join('; ');
+      rows.push([
+        p.project,
+        line.category,
+        line.subject,
+        line.subtotal===undefined?'':line.subtotal,
+        line.subtotal===undefined?'待确认':'已计入',
+        refs,
+      ]);
+    }
+    rows.push([p.project,'【项目合计】','',p.total,p.pending>0?`另有${p.pending}项待确认`:'完整','']);
+  }
+  return '\uFEFF'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
+}
+
 export function BudgetLedger({projectId,sources,jump}:{projectId:number;sources:Material[];jump:(id:string,trigger:HTMLButtonElement,location:MetricLocation)=>void}) {
   const [template,setTemplate]=useState<Template>('通用办公');
   const [custom,setCustom]=useState<string[]>([]);
@@ -66,6 +119,33 @@ export function BudgetLedger({projectId,sources,jump}:{projectId:number;sources:
     return <ProjectLimit aggregate key={scope} projectId={projectId} scope={scope}
       change={{subject:project+' '+(category??'项目总额'),amount,unit:'元'}}/>;
   }
+  const copySummary = async () => {
+    const md = formatLedgerMarkdown(ledger, omissions);
+    try {
+      await api.copyText(md);
+      setMessage('已复制 Markdown 汇总到剪贴板');
+    } catch {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(md);
+        setMessage('已复制 Markdown 汇总到剪贴板');
+      } else {
+        setMessage('复制汇总失败');
+      }
+    }
+  };
+  const exportCsv = () => {
+    const csv = formatLedgerCsv(ledger);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `预算明细试算-项目${projectId}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setMessage('已导出预算明细 CSV');
+  };
   return <details className="lg-conflicts lg-ledger" data-testid="budget-ledger">
     <summary>预算明细试算 · {ledger.length?ledger.length+' 个项目编号':'暂无可计入金额'}
       {pending>0 && ' · 待确认 '+pending+' 项'}{omissions.length>0 && ' · 未纳入 '+omissions.length+' 处'}</summary>
@@ -81,6 +161,8 @@ export function BudgetLedger({projectId,sources,jump}:{projectId:number;sources:
     {!ledger.length?null:editable===undefined?<p>正在读取项目设置…</p>:<fieldset style={{border:0,padding:0,margin:0,minWidth:0}} disabled={saving}
       onChange={e=>{if((e.target as HTMLElement).closest('[data-testid=cost-scenario]'))return;if(editable)setMessage('有未保存的修改');}}>
     {editable?<button type="button" className="lg-link" onClick={save}>保存试算设置</button>:<small>仅临时试算</small>}
+    <button type="button" className="lg-link" onClick={() => void copySummary()} data-testid="budget-copy-summary">复制汇总</button>
+    <button type="button" className="lg-link" onClick={exportCsv} data-testid="budget-export-csv">导出 CSV</button>
     <span role="status">{message}</span>
     <label>分类模板 <select value={template} onChange={e=>setTemplate(e.target.value as Template)}>
       {Object.keys(templates).map(t=><option key={t}>{t}</option>)}

@@ -261,6 +261,16 @@ export async function runDecision({ electron, require, appDir, runDir, check, sh
       await call('updateProject', themed.id, { boardSkin: 'clue' });
       await page.reload();
       await page.getByTestId('nav-project').filter({ hasText: themed.name }).click();
+      await page.getByTestId('board-canvas').waitFor({ timeout: 15000 });
+      await page.waitForFunction(
+        () => !!document.querySelector('[data-testid="clue-score-open"], [data-testid="empty-tools"]'),
+        null,
+        { timeout: 15000 },
+      );
+      const expandTools = page.getByTestId('empty-tools');
+      if (await expandTools.isVisible().catch(() => false)) {
+        await expandTools.click();
+      }
       await page.getByTestId('clue-score-open').click();
       await modal().getByTestId('decision-template-supplier').click();
       await modal().getByTestId('decision-criterion-name-0').waitFor();

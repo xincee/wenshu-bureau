@@ -38,8 +38,43 @@ if (app.isPackaged && fs.existsSync(portableDir)) {
 }
 if (process.env.SUKU_DATA_DIR) app.setPath('userData', process.env.SUKU_DATA_DIR);
 
-// Chinese UI everywhere (date pickers, context menus) regardless of the system locale.
-app.commandLine.appendSwitch('lang', 'zh-CN');
+function readBootLocale(userDataDir: string): Locale {
+  try {
+    const sidecar = path.join(userDataDir, 'locale.txt');
+    if (fs.existsSync(sidecar)) {
+      const raw = fs.readFileSync(sidecar, 'utf8').trim();
+      if (raw === 'en' || raw === 'zh') return raw;
+    }
+    const dbFile = path.join(userDataDir, 'suku.db');
+    if (fs.existsSync(dbFile)) {
+      const st = fs.statSync(dbFile);
+      if (st.size > 0 && st.size <= 64 * 1024 * 1024) {
+        const text = fs.readFileSync(dbFile).toString('latin1');
+        let last: Locale | null = null;
+        const re = /"locale"\s*:\s*"(en|zh)"/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(text)) !== null) last = m[1] as Locale;
+        if (last) return last;
+      }
+    }
+  } catch {
+    /* default to zh */
+  }
+  return 'zh';
+}
+
+function writeBootLocale(userDataDir: string, loc: Locale) {
+  try {
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.writeFileSync(path.join(userDataDir, 'locale.txt'), loc, 'utf8');
+  } catch {
+    /* ignore */
+  }
+}
+
+// Match native Chromium widgets (date/month pickers, context menus) to saved locale.
+const bootLocale = readBootLocale(app.getPath('userData'));
+app.commandLine.appendSwitch('lang', bootLocale === 'en' ? 'en-US' : 'zh-CN');
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'suku', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -140,12 +175,7 @@ function notify(title: string, body: string) {
   ensureNotifyShortcut();
   const n = new Notification({ title, body, silent: false });
   n.on('click', () => {
-    if (win && !win.isDestroyed()) {
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-      win.webContents.send('suku:event', { type: 'navigate', view: 'reminders' });
-    }
+    void showMainWindow({ type: 'navigate', view: 'reminders' });
   });
   n.show();
 }
@@ -252,9 +282,30 @@ function refreshTray() {
       { label: en ? `Quick Search${sc}` : `快捷搜索${scZh}`, click: () => void quickSearch?.show() },
       { type: 'separator' },
       { label: en ? `Inbox: ${inbox}` : `收件箱待理：${inbox} 个`, click: () => void showMainWindow({ type: 'navigate', view: 'inbox' }) },
+      { label: en ? 'Admin Workspace' : '行政工作台', click: () => void showMainWindow({ type: 'navigate', view: 'admin' }) },
       { label: en ? `Reminders: ${rem}` : `到期提醒：${rem} 项`, click: () => void showMainWindow({ type: 'navigate', view: 'reminders' }) },
       { label: en ? 'Work Log' : '工作日志', click: () => void showMainWindow({ type: 'navigate', view: 'worklog' }) },
       { type: 'separator' },
+      {
+        label: en ? 'Backup Now' : '立即备份',
+        click: () => {
+          try {
+            const file = api?.backupNow();
+            if (file) {
+              const msg = en ? `Backup saved: ${path.basename(file)}` : `已创建备份：${path.basename(file)}`;
+              if (win && !win.isDestroyed() && win.isVisible()) {
+                win.webContents.send('suku:event', { type: 'info', message: msg });
+              } else {
+                notify(en ? 'Bureau · Backup Complete' : '文枢 · 备份完成', msg);
+              }
+            }
+          } catch (e: any) {
+            const msg = en ? `Backup failed: ${e?.message ?? e}` : `立即备份失败：${e?.message ?? e}`;
+            if (win && !win.isDestroyed()) win.webContents.send('suku:event', { type: 'error', message: msg });
+            else notify(en ? 'Bureau · Backup Failed' : '文枢 · 备份失败', msg);
+          }
+        },
+      },
       { label: en ? 'Rescan Folders' : '立即扫描文件夹', click: () => void api?.rescan() },
       {
         label: en ? 'Quit Bureau' : '退出文枢',
@@ -306,8 +357,8 @@ function applyQuickShortcut(cfgRaw?: AppConfig) {
         shortcut: accel,
         registered: false,
         error: en
-          ? `Shortcut "${accel}" failed to register (invalid or in use by another app)`
-          : `快捷键「${accel}」注册失败，可能无效或已被其他程序占用`,
+          ? `Shortcut "${accel}" failed to register (invalid or in use by another app). Try Alt+K.`
+          : `快捷键「${accel}」注册失败，可能无效或已被其他程序占用，建议改用 Alt+K`,
       };
     }
   } catch (e: any) {
@@ -452,7 +503,10 @@ app.whenReady().then(async () => {
   };
   const reopen = async (bytes: Uint8Array) => {
     api!.store.close();
-    fs.writeFileSync(paths.db, bytes);
+    fs.mkdirSync(path.dirname(paths.db), { recursive: true });
+    const tmp = `${paths.db}.restore.tmp`;
+    fs.writeFileSync(tmp, bytes);
+    fs.renameSync(tmp, paths.db);
     return Store.open(paths.db, paths.wasm);
   };
   const content = await ContentIndex.open(paths.content, paths.wasm);
@@ -472,6 +526,7 @@ app.whenReady().then(async () => {
     themeChanged: applyWindowTheme,
     configChanged: (cfg) => {
       const loc = normalizeLocale(cfg.locale);
+      writeBootLocale(userData, loc);
       quickSearch?.setLocale(loc);
       if (win && !win.isDestroyed()) win.setTitle(loc === 'en' ? 'Bureau · Local Asset & Admin Workspace' : '文枢 · Bureau');
       applyQuickShortcut(cfg);
@@ -564,6 +619,7 @@ app.whenReady().then(async () => {
 
   const initTheme = store.getConfig().theme ?? 'standard';
   const initLocale = normalizeLocale(store.getConfig().locale);
+  writeBootLocale(userData, initLocale);
   quickSearch = new QuickSearchController(initTheme, initLocale);
   setupTray();
   applyQuickShortcut(store.getConfig());
@@ -572,6 +628,15 @@ app.whenReady().then(async () => {
   await createWindow(initTheme, initLocale, !startHidden);
   // Pre-warm hidden quick search bar after main window loads so global shortcut responds in <1s.
   quickSearch.ensure();
+
+  if (shortcutState.enabled && !shortcutState.registered && (!process.env.SUKU_E2E || process.env.SUKU_E2E_SHORTCUT_WARN === '1')) {
+    const warnMsg = initLocale === 'en'
+      ? `Global shortcut "${shortcutState.shortcut}" is unavailable. Try switching to Alt+K in Settings → General & Alerts.`
+      : `全局快捷键「${shortcutState.shortcut}」注册失败，建议在「设置 → 常规与提醒」改用 Alt+K`;
+    setTimeout(() => {
+      emit({ type: 'warn', code: 'shortcut-failed', shortcut: shortcutState.shortcut, fallback: 'Alt+K', message: warnMsg });
+    }, 1200);
+  }
 
   // Cold start `--inbox <path>`: index into inbox without moving or renaming the original file.
   const coldInbox = parseInboxArgs(process.argv);

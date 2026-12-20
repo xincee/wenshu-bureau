@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, fmtDate, type AiAnswer, type AppState, type AskResult, type ContextItem, type DraftResult, type DraftScope, type DraftScopeInfo, type FileRow, type KbEntry, type KbListResult, type KbOwner, type KbPrefill, type KbSort, type KbSource, type ReconcileProposal, type SourceDiff } from './api';
 import { setDragKb } from './dnd';
-import { KB_OWNERS, OWNER_LABEL, UNTYPED_LABEL } from '../core/knowledge';
+import { KB_OWNERS, OWNER_LABEL, parseTagInput, UNTYPED_LABEL } from '../core/knowledge';
 import { answerPlain, parseAnswer, type MdInline } from '../core/kbmark';
 import { attempt, confirmDialog, Icon, Modal, promptDialog, toast } from './ui';
 import { useLocale } from './i18n';
@@ -12,6 +12,8 @@ export type KbTab = 'entries' | 'ask' | 'drafts';
 export interface KbFocus { seq: number; tab?: KbTab; entryId?: number; state?: 'stale' }
 export interface KbEditInit {
   entry?: KbEntry; file?: { id: number; name: string }; activate?: boolean;
+  /** Default the restamp checkbox to checked (e.g. editing an AI reconcile proposal). */
+  restamp?: boolean;
   /** Content to start from (canvas cards, an AI answer). `from` is shown in the title. */
   prefill?: KbPrefill & { from?: string };
   /** Called with the saved entry (the canvas links its cards to it). */
@@ -161,10 +163,17 @@ export function KnowledgeView({
   const [tab, setTab] = useState<KbTab>(focus.tab ?? 'entries');
   const [f, setF] = useState<{ q: string; type: string; owner: '' | KbOwner; state: '' | 'stale' | 'missing' | 'attention'; tag: string; sort: KbSort }>({ q: '', type: '', owner: '', state: focus.state ?? '', tag: '', sort: 'updated_desc' });
   const [data, setData] = useState<KbListResult | null>(null);
+  const [personalEntries, setPersonalEntries] = useState<KbEntry[]>([]);
   const [drafts, setDrafts] = useState<KbEntry[]>([]);
   const [selId, setSelId] = useState<number | null>(focus.entryId ?? null);
   const [exporting, setExporting] = useState(false);
   const seq = useRef(0);
+
+  useEffect(() => {
+    if (privacyMode && f.owner === 'personal') {
+      setF((x) => (x.owner === 'personal' ? { ...x, owner: '' } : x));
+    }
+  }, [privacyMode, f.owner]);
 
   useEffect(() => {
     if (focus.tab) setTab(focus.tab);
@@ -181,20 +190,47 @@ export function KnowledgeView({
   useEffect(() => {
     const n = ++seq.current;
     const t = setTimeout(async () => {
-      const r = await api.kbList({ q: f.q, type: f.type || undefined, owner: f.owner || undefined, state: f.state || undefined, tags: f.tag ? [f.tag] : undefined, sort: f.sort });
-      const d = await api.kbList({ status: 'draft', sort: 'created_desc' });
+      const effectiveOwner = privacyMode && f.owner === 'personal' ? undefined : f.owner || undefined;
+      const [r, d, p] = await Promise.all([
+        api.kbList({
+          q: f.q,
+          type: f.type || undefined,
+          owner: effectiveOwner,
+          excludePersonal: privacyMode || undefined,
+          state: f.state || undefined,
+          tags: f.tag ? [f.tag] : undefined,
+          sort: f.sort,
+        }),
+        api.kbList({ status: 'draft', excludePersonal: privacyMode || undefined, sort: 'created_desc' }),
+        privacyMode ? api.kbList({ owner: 'personal' }) : Promise.resolve(null),
+      ]);
       if (n !== seq.current) return;
       setData(r);
-      setDrafts(d.entries);
+      setDrafts(privacyMode ? d.entries.filter((e) => e.owner !== 'personal') : d.entries);
+      setPersonalEntries(p?.entries ?? []);
     }, f.q ? 160 : 0);
     return () => clearTimeout(t);
-  }, [f, dataVersion]);
+  }, [f, dataVersion, privacyMode]);
 
   const entries = useMemo(() => {
     const raw = data?.entries ?? [];
     return privacyMode ? raw.filter((e) => e.owner !== 'personal') : raw;
   }, [data?.entries, privacyMode]);
-  const counts = data?.counts ?? state.kb;
+  const rawCounts = data?.counts ?? state.kb;
+  const counts = useMemo(() => {
+    if (!privacyMode) return rawCounts;
+    const pTotal = personalEntries.length;
+    const pStale = personalEntries.filter((e) => e.stale).length;
+    const pMissing = personalEntries.filter((e) => e.missing).length;
+    const pAttention = personalEntries.filter((e) => e.stale || e.missing).length;
+    return {
+      ...rawCounts,
+      total: Math.max(0, rawCounts.total - pTotal),
+      stale: Math.max(0, rawCounts.stale - pStale),
+      missing: Math.max(0, rawCounts.missing - pMissing),
+      attention: Math.max(0, rawCounts.attention - pAttention),
+    };
+  }, [rawCounts, privacyMode, personalEntries]);
   const types = data?.types ?? state.kbTypes;
   const sel = entries.find((e) => e.id === selId) ?? entries[0] ?? null;
   const filtered = !!(f.q || f.type || f.owner || f.state || f.tag);
@@ -303,7 +339,7 @@ export function KnowledgeView({
           )}
         </>
       )}
-      {tab === 'ask' && <AskTab state={state} act={act} onOpenEntry={(id) => { setF({ ...f, q: '', type: '', owner: '', state: '', tag: '' }); setSelId(id); setTab('entries'); }} />}
+      {tab === 'ask' && <AskTab state={state} act={act} privacyMode={privacyMode} onOpenEntry={(id) => { setF({ ...f, q: '', type: '', owner: '', state: '', tag: '' }); setSelId(id); setTab('entries'); }} />}
       {tab === 'drafts' && <DraftsTab state={state} drafts={drafts} act={act} onChanged={onChanged} />}
       {exporting && <ExportModal state={state} types={types} onClose={() => setExporting(false)} />}
     </div>
@@ -388,6 +424,34 @@ export function EntryView({ e, act, onChanged, dataVersion = 0, aiReady = false 
       onChanged();
     }
   };
+  const editReconcile = () => {
+    if (!reconcile) return;
+    const patchedSources: KbSource[] = e.sources.map((s, idx) => {
+      const nextFileId = s.latest?.id ?? s.fileId;
+      const patch = reconcile.updatedSnippets.find((u) => u.sourceIndex === idx + 1);
+      return {
+        ...s,
+        id: nextFileId === s.fileId ? s.id : 0,
+        fileId: nextFileId,
+        fileName: s.latest?.name ?? s.fileName,
+        snippet: patch?.snippet ?? s.snippet,
+        location: patch?.location || s.location,
+      };
+    });
+    act.edit({
+      entry: {
+        ...e,
+        answer: reconcile.updatedAnswer || e.answer,
+        sources: patchedSources,
+      },
+      restamp: true,
+      onSaved: () => {
+        setReconcile(null);
+        setDiffs(null);
+        onChanged();
+      },
+    });
+  };
   const canConfirm = e.sources.some((s) => s.state === 'changed' || s.state === 'newer');
   return (
     <div className="kb-detail" data-testid="kb-detail">
@@ -457,6 +521,7 @@ export function EntryView({ e, act, onChanged, dataVersion = 0, aiReady = false 
                 <b>AI 修订建议：{reconcile.changedSummary}</b>
                 <div className="row gap">
                   <button type="button" className="btn btn-xs btn-primary" onClick={() => void applyReconcile()} data-testid="kb-apply-reconcile">采纳修订并更新出处</button>
+                  <button type="button" className="btn btn-xs" onClick={editReconcile} data-testid="kb-edit-reconcile">编辑后再采纳</button>
                   <button type="button" className="btn btn-xs" onClick={() => setReconcile(null)}>放弃</button>
                 </div>
               </div>
@@ -502,26 +567,85 @@ function AiOff({ what, act }: { what: string; act: KbActions }) {
   );
 }
 
-function AskTab({ state, act, onOpenEntry }: { state: AppState; act: KbActions; onOpenEntry: (id: number) => void }) {
+function AskTab({ state, act, privacyMode = false, onOpenEntry }: { state: AppState; act: KbActions; privacyMode?: boolean; onOpenEntry: (id: number) => void }) {
   const [q, setQ] = useState('');
   const [res, setRes] = useState<AskResult | null>(null);
   const [ai, setAi] = useState<AiAnswer | null>(null);
   const [busy, setBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+
+  useEffect(() => {
+    if (privacyMode) {
+      setRes(null);
+      setAi(null);
+    }
+  }, [privacyMode]);
+
   const run = async () => {
     if (!q.trim()) return;
     setBusy(true);
     setAi(null);
-    const r = await attempt(() => api.kbAsk(q));
+    const askFn = api.kbAsk as (question: string, opts?: { excludePersonal?: boolean }) => Promise<AskResult>;
+    const r = await attempt(() => askFn(q, { excludePersonal: privacyMode }));
     setBusy(false);
-    if (r) setRes(r);
+    if (r) {
+      if (privacyMode) {
+        const entries = r.entries.filter((h) => h.entry.owner !== 'personal');
+        setRes({ ...r, entries, found: entries.length > 0 || r.passages.length > 0 });
+      } else {
+        setRes(r);
+      }
+    }
   };
   const askAi = async () => {
     if (!res) return;
     setAiBusy(true);
-    const a = await attempt(() => api.kbAiAnswer(res.question));
+    const aiFn = api.kbAiAnswer as (question: string, opts?: { excludePersonal?: boolean }) => Promise<AiAnswer>;
+    const a = await attempt(() => aiFn(res.question, { excludePersonal: privacyMode }));
     setAiBusy(false);
     if (a) setAi(a);
+  };
+  const saveAiAsKb = () => {
+    if (!res || !ai || !ai.found) return;
+    const sources: KbPrefill['sources'] = [];
+    const fileIndex = new Map<number, number>();
+    const nMap = new Map<number, number[]>();
+    const addSrc = (fileId: number, name: string, snippet: string, location: string): number => {
+      const existing = fileIndex.get(fileId);
+      if (existing !== undefined) return existing;
+      sources.push({ fileId, name, snippet: snippet.slice(0, 600), location });
+      const idx = sources.length;
+      fileIndex.set(fileId, idx);
+      return idx;
+    };
+    for (const n of ai.cited) {
+      const it = ai.items.find((x) => x.n === n);
+      if (!it) continue;
+      const mapped: number[] = [];
+      if (it.kind === 'passage' && it.fileId !== null) {
+        mapped.push(addSrc(it.fileId, it.title, it.text, it.location));
+      } else if (it.kind === 'entry') {
+        for (const f of it.files) {
+          if (f.fileId !== null) mapped.push(addSrc(f.fileId, f.fileName, it.text, ''));
+        }
+      }
+      nMap.set(n, [...new Set(mapped)]);
+    }
+    const remappedAnswer = ai.text
+      .replace(/\[(\d+)\]/g, (_m, raw) => {
+        const nums = nMap.get(Number(raw)) ?? [];
+        return nums.map((k) => `[${k}]`).join('');
+      })
+      .replace(/[ \t]+\n/g, '\n')
+      .trim();
+    act.edit({
+      prefill: {
+        question: res.question,
+        answer: remappedAnswer || ai.text,
+        sources,
+        from: 'AI 问答',
+      },
+    });
   };
   const openItem = (it: ContextItem) => {
     if (it.kind === 'entry' && it.entryId) onOpenEntry(it.entryId);
@@ -567,6 +691,10 @@ function AskTab({ state, act, onOpenEntry }: { state: AppState; act: KbActions; 
                         </button>
                       );
                     })}
+                    <span className="spacer" />
+                    <button type="button" className="btn btn-xs btn-primary" onClick={saveAiAsKb} data-testid="kb-ai-save">
+                      <Icon name="plus" size={13} /> 存为知识条目
+                    </button>
                   </div>
                 </>
               )}
@@ -659,11 +787,11 @@ export function KbEditor({ init, state, onClose, onSaved }: { init: KbEditInit; 
   const [tags, setTags] = useState<string[]>(e0?.tags ?? []);
   const [tagInput, setTagInput] = useState('');
   const [sources, setSources] = useState<SrcDraft[]>(() => [
-    ...(e0?.sources ?? []).map((s) => ({ key: `s${s.id}`, id: s.id, fileId: s.fileId, fileName: s.fileName, filePath: s.filePath, state: s.state, snippet: s.snippet, location: s.location })),
+    ...(e0?.sources ?? []).map((s, idx) => ({ key: s.id > 0 ? `s${s.id}` : `n${++srcSeq}-${idx}`, id: s.id > 0 ? s.id : undefined, fileId: s.fileId, fileName: s.fileName, filePath: s.filePath, state: s.state, snippet: s.snippet, location: s.location })),
     ...(init.file && !e0 ? [{ key: `n${++srcSeq}`, fileId: init.file.id, fileName: init.file.name, filePath: '', state: 'ok' as const, snippet: '', location: '' }] : []),
     ...(pre?.sources ?? []).filter((p) => p.fileId !== init.file?.id).map((p) => ({ key: `n${++srcSeq}`, fileId: p.fileId, fileName: p.name, filePath: '', state: 'ok' as const, snippet: p.snippet, location: p.location })),
   ]);
-  const [restamp, setRestamp] = useState(!!e0?.stale);
+  const [restamp, setRestamp] = useState(!!(init.restamp ?? e0?.stale));
   const [fq, setFq] = useState('');
   const [hits, setHits] = useState<FileRow[]>([]);
   const [texts, setTexts] = useState<Record<number, string>>({});
@@ -687,7 +815,7 @@ export function KbEditor({ init, state, onClose, onSaved }: { init: KbEditInit; 
 
   const patch = (key: string, p: Partial<SrcDraft>) => setSources((list) => list.map((s) => (s.key === key ? { ...s, ...p } : s)));
   const addTag = () => {
-    const names = tagInput.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean);
+    const names = parseTagInput(tagInput);
     if (names.length) setTags([...new Set([...tags, ...names])]);
     setTagInput('');
   };
@@ -701,13 +829,13 @@ export function KbEditor({ init, state, onClose, onSaved }: { init: KbEditInit; 
     }
   };
   const save = async () => {
-    const pending = tagInput.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean);
+    const pending = parseTagInput(tagInput);
     setSaving(true);
     const saved = await attempt(() => api.kbSave({
       id: e0?.id, question, answer, type, owner, tags: [...new Set([...tags, ...pending])],
       sources: sources.map((s) => ({ id: s.id, fileId: s.fileId, snippet: s.snippet, location: s.location })),
       ...(init.activate ? { status: 'active' as const } : {}),
-      restamp: e0?.stale ? restamp : undefined,
+      restamp: e0?.stale || init.restamp ? restamp : undefined,
     }), init.activate ? '已确认，进了知识库' : e0 ? '已保存' : '已新建知识');
     setSaving(false);
     if (saved) onSaved(saved);
@@ -786,7 +914,7 @@ export function KbEditor({ init, state, onClose, onSaved }: { init: KbEditInit; 
             </div>
           )}
         </div>
-        {e0?.stale && (
+        {(e0?.stale || init.restamp) && (
           <label className="form-row checkbox kb-restamp">
             <input type="checkbox" checked={restamp} onChange={(x) => setRestamp(x.target.checked)} data-testid="kb-f-restamp" />
             我已对照现在的文件核对过，保存后去掉「可能过期」
@@ -1011,7 +1139,38 @@ function ExportModal({ state, types, onClose }: { state: AppState; types: string
         <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} data-testid="kb-export-personal" />
         <span>包含归属为「个人」的条目{hiddenPersonal ? `（${hiddenPersonal} 条）` : ''}<span className="muted">　默认不包含：个人经验由你自己决定要不要写进交接手册</span></span>
       </label>
-      {done && <div className="result" data-testid="kb-export-done"><h3>已导出 {done.total} 条</h3><p className="path">{done.file}</p></div>}
+      {done && (
+        <div className="result" data-testid="kb-export-done">
+          <h3>已导出 {done.total} 条</h3>
+          <p className="path">{done.file}</p>
+          <div className="row gap" style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              data-testid="kb-export-open"
+              onClick={() => attempt(async () => {
+                const fn = (api as { openPath?: (p: string) => Promise<void> }).openPath;
+                if (typeof fn !== 'function') throw new Error('暂不支持直接打开路径，请按上方路径打开文件');
+                await fn(done.file);
+              })}
+            >
+              <Icon name="open" size={14} /> 打开文件
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              data-testid="kb-export-reveal"
+              onClick={() => attempt(async () => {
+                const fn = (api as { showPathInFolder?: (p: string) => Promise<void> }).showPathInFolder;
+                if (typeof fn !== 'function') throw new Error('暂不支持直接定位文件夹，请按上方路径查看');
+                await fn(done.file);
+              })}
+            >
+              <Icon name="folder" size={14} /> 在文件夹中显示
+            </button>
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }

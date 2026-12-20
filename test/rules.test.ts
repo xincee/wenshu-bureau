@@ -8,6 +8,7 @@ import {
   applyToExisting, conditionMatches, deleteRule, dryRun, evalContext, listQueue, listRuleLog, listRules, ruleTemplates, runSchedules, runTrigger,
   saveRule, setRuleEnabled, undoRuleLog, validateRule, type NewRule,
 } from '../src/core/rules';
+import { parseTagInput } from '../src/core/knowledge';
 import { listReminders } from '../src/core/reminders';
 import { listing, makeTree, tmpDir, WASM } from './helpers';
 
@@ -197,5 +198,33 @@ describe('rule organize action goes through preview → confirm → undo', () =>
     const plan = await buildPlan(store, r.id, { fromQueue: true });
     expect(plan.moves).toHaveLength(0);
     expect(plan.skipped.every((s) => s.reason.includes('只读'))).toBe(true);
+  });
+});
+
+describe('hierarchical tag input parsing', () => {
+  it('preserves > hierarchy without splitting on spaces and normalizes separators', () => {
+    expect(parseTagInput('中东 > 沙特')).toEqual(['中东 > 沙特']);
+    expect(parseTagInput('待确认，中东>沙特、客户  ＞  A , 中东 > 沙特')).toEqual(['待确认', '中东 > 沙特', '客户 > A']);
+    expect(parseTagInput('   , ， 、 ')).toEqual([]);
+  });
+
+  it('builds a real parent > child tag hierarchy when used in a rule addTags action', async () => {
+    const { store, r } = await setup();
+    const res = await scanRoot(store, r);
+    const tags = parseTagInput('待确认，中东 > 沙特、中东 > 阿联酋');
+    expect(tags).toEqual(['待确认', '中东 > 沙特', '中东 > 阿联酋']);
+    saveRule(store, {
+      name: '层级标签规则',
+      enabled: true,
+      trigger: { type: 'indexed' },
+      match: 'all',
+      conditions: [{ type: 'ext', exts: ['pdf'] }],
+      actions: [{ type: 'addTags', tags }],
+    });
+    runTrigger(store, 'indexed', res.newIds);
+    const tagList = store.listTags();
+    expect(tagList.find((t) => t.name === '沙特')?.path).toBe('中东 > 沙特');
+    expect(tagList.find((t) => t.name === '阿联酋')?.path).toBe('中东 > 阿联酋');
+    expect(tagList.some((t) => t.name === '>')).toBe(false);
   });
 });

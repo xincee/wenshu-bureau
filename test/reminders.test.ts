@@ -234,4 +234,66 @@ describe('reminders in the store', () => {
     expect(renewed[0].status).toBe('upcoming');
     store.close();
   });
+
+  it('unifies low-stock admin_items and office-agenda trade/invoice alerts into reminders with stable keys', async () => {
+    const store = await Store.open(null, WASM);
+    const lowItem = saveAdminItem(store, {
+      code: 'MAT-10',
+      name: '展会手提袋',
+      category: '宣传物料',
+      mode: 'consumable',
+      unit: '个',
+      totalQty: 5,
+      minStock: 10,
+      custodian: '王行政',
+    });
+    saveAdminItem(store, {
+      code: 'MAT-11',
+      name: '库存充足折页',
+      category: '宣传物料',
+      mode: 'consumable',
+      unit: '份',
+      totalQty: 50,
+      minStock: 10,
+    });
+    // Seed a trade sales order (overdue receivable + upcoming shipment) and an unverified invoice in kv.
+    store.setKv('trade:order:sale-1', JSON.stringify({
+      id: 'sale-1', revision: 1, kind: '销售', company: '文枢贸易', party: '迪拜客户A', number: 'SO-2601',
+      currency: 'USD', amount: '1000.00', date: '2026-11-01', due: '2026-12-01', owner: '小王',
+      products: '轮毂', delivery: '待发货', note: '', files: [], transfers: [], requests: [],
+      sale: { prefix: 'SO', platform: '', channel: '阿里', process: '铸造', purpose: '常规', renderNo: '', confirmed: '', shipBy: '2026-12-06', quantity: '1', price: '1000', freight: '0', deposit: '0' },
+    }));
+    store.setKv('invoice:record:inv-1', JSON.stringify({
+      id: 'inv-1', hash: 'abc', original: 'scan.pdf', file: '', root: '', orderIds: [], text: '',
+      ready: false, revision: 1, company: '文枢贸易', direction: '收票', party: '顺丰物流',
+      number: 'INV-9988', code: '', date: '2026-12-02', amount: '200.00',
+    }));
+
+    const items = listReminders(store, '2026-12-03');
+    const low = items.find((r) => r.key.startsWith(`admin-lowstock:${lowItem.id}:`));
+    expect(low).toBeDefined();
+    expect(low!.fieldName).toBe('低库存预警');
+    expect(low!.title).toContain('展会手提袋');
+    expect(items.some((r) => r.title.includes('库存充足折页'))).toBe(false);
+
+    const overdueSale = items.find((r) => r.key === 'trade-sale:sale-1:collect:2026-12-01');
+    expect(overdueSale).toBeDefined();
+    expect(overdueSale!.status).toBe('overdue');
+    expect(overdueSale!.fieldName).toBe('回款逾期');
+
+    const shipSale = items.find((r) => r.key === 'trade-sale:sale-1:ship:2026-12-06');
+    expect(shipSale).toBeDefined();
+    expect(shipSale!.status).toBe('active');
+    expect(shipSale!.fieldName).toBe('发货跟进');
+
+    const inv = items.find((r) => r.key === 'invoice:inv-1:2026-12-02');
+    expect(inv).toBeDefined();
+    expect(inv!.fieldName).toBe('发票核对');
+    expect(inv!.status).toBe('overdue');
+
+    // Done state persists on stable key
+    markDone(store, inv!.key);
+    expect(listReminders(store, '2026-12-03').find((r) => r.key === inv!.key)!.status).toBe('done');
+    store.close();
+  });
 });

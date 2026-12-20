@@ -27,7 +27,23 @@ export async function runV02({ app, page, check, shot, waitText, lib, runDir }) 
   await page.getByTestId('home').waitFor();
   await page.waitForTimeout(600);
   const homeText = await page.getByTestId('home').innerText();
-  check('v0.2 首页：收件箱/未整理完/提醒/社媒/磁盘/备份/规则卡片', ['收件箱', '未整理完', '待处理提醒', '社媒', '磁盘空间', '备份', '自动规则', '最近新素材'].every((t) => homeText.includes(t)));
+  const homeCardGroups = [
+    ['收件箱', 'Inbox'],
+    ['未整理完', 'Unfinished'],
+    ['待处理提醒', '到期提醒', 'Alerts'],
+    ['社媒', 'Social'],
+    ['行政与公章', '行政', 'Admin'],
+    ['磁盘空间', 'Storage'],
+    ['备份', 'Backup'],
+    ['自动规则', 'Auto Rules'],
+    ['最近新素材', 'Recent Media'],
+  ];
+  const hasHomeCards = (await page.getByTestId('dash-inbox').count()) > 0
+    && (await page.getByTestId('dash-reminders').count()) > 0
+    && (await page.getByTestId('dash-admin').count()) > 0
+    && (await page.getByTestId('dash-kb').count()) > 0
+    && homeCardGroups.every((alts) => alts.some((t) => homeText.includes(t)));
+  check('v0.2 首页：收件箱/未整理完/提醒/社媒/行政/磁盘/备份/规则卡片', hasHomeCards);
   const dash = await call('dashboard');
   check('v0.2 首页：各盘剩余空间', dash.drives.length >= 1 && dash.drives[0].online && dash.drives[0].free > 0, dash.drives.map((d) => `${d.drive} 剩 ${(d.free / 1e9).toFixed(1)}GB`).join(' '));
   check('v0.2 首页：上次备份时间', !!dash.lastBackup);
@@ -47,7 +63,7 @@ export async function runV02({ app, page, check, shot, waitText, lib, runDir }) 
 
   // ---------------------------------------------------------------- 5. tag hierarchy + aliases (Settings UI)
   await page.getByTestId('settings').click();
-  await page.locator('.settings-nav button', { hasText: '标签与快捷键' }).click();
+  await page.getByTestId('settings-tab-tags').click();
   await page.getByTestId('tag-new').click();
   await page.getByTestId('tag-name').fill('中东');
   await page.getByTestId('tag-save').click();

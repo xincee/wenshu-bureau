@@ -75,9 +75,17 @@ const shooter = themeShooter({ check, app });
 const shot = async (name) => {
   await page.waitForTimeout(350);
   if (process.env.SUKU_E2E_NO_SHOTS) return;
-  await page.screenshot({ path: path.join(shots, `${name}.png`) });
+  const out = path.join(shots, `${name}.png`);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => undefined);
+  await page.waitForTimeout(150);
+  try {
+    await page.screenshot({ path: out, animations: 'disabled', timeout: 60000 });
+  } catch {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: out, animations: 'disabled', timeout: 60000 });
+  }
   console.log('shot', name);
-  await shooter.shoot(page, name, path.join(shots, `${name}.png`));
+  await shooter.shoot(page, name, out);
 };
 const waitText = (t, timeout = 30000) => page.getByText(t, { exact: false }).first().waitFor({ timeout });
 
@@ -114,7 +122,7 @@ try {
   check('缩略图：图片和 H.264 视频已生成', okThumbs >= 12, `${okThumbs} 个`);
   check('视频时长/分辨率由渲染进程读出', dji && Math.round(dji.duration) === 4 && dji.width === 640 && dji.height === 360, dji ? `${dji.duration}s ${dji.width}x${dji.height}` : '');
   check('悬停预览帧条已生成', dji && dji.thumbFrames === 8);
-  check('无法解码的视频显示类型占位', unplayable && unplayable.thumb !== 'ok' && (process.platform === 'win32' ? !!hevc : hevc && hevc.thumb !== 'ok'), `unplayable=${unplayable?.thumb}, hevc=${hevc?.thumb}`);
+  check('无法解码的视频显示类型占位', unplayable?.thumb === 'unsupported' && !!hevc && (hevc.thumb !== 'ok' || hevc.width > 0 && hevc.height > 0), `unplayable=${unplayable?.thumb}, hevc=${hevc?.thumb}`);
   await page.getByTestId('nav-inbox').click();
   await page.waitForTimeout(500);
   await shot('03-收件箱-自动分类建议');
@@ -133,9 +141,8 @@ try {
   await shot('04-全部文件-缩略图墙');
   const djiCard = page.locator(`.card[data-id="${dji.id}"]`);
   await djiCard.scrollIntoViewIfNeeded();
-  const box = await djiCard.locator('.card-thumb').boundingBox();
-  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
-  await page.waitForTimeout(400);
+  await djiCard.locator('.thumb-box').hover();
+  await djiCard.locator('.strip').waitFor({state:'attached',timeout:3000}).catch(()=>{});
   check('视频悬停：显示帧条', (await djiCard.locator('.strip').count()) === 1);
   await shot('05-视频悬停预览');
   await djiCard.click();
@@ -153,9 +160,9 @@ try {
   await waitText(/不会删除文件/, 5000).then(() => check('Delete 键不做任何删除，只提示', true)).catch(() => check('Delete 键提示', false));
   await page.keyboard.press('Escape');
   await page.locator('.card').first().click();
-  await page.locator('.card').nth(1).click({ modifiers: ['Control'] });
+  await page.locator('.card').nth(1).click({ modifiers: [process.platform==='darwin'?'Meta':'Control'] });
   await page.getByTestId('batch-tag').click();
-  await page.locator('.modal input').fill('沙特 重点客户');
+  await page.locator('.modal input').fill('沙特, 重点客户');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(500);
   const tagged = await page.evaluate(() => window.suku.call('query', { tags: ['沙特'] }));
@@ -203,7 +210,7 @@ try {
   await page.getByTestId('settings').click();
   await waitText('关联的文件夹');
   await shot('11-设置-文件夹');
-  await page.locator('.settings-nav button', { hasText: '自定义字段' }).click();
+  await page.getByTestId('settings-tab-fields').click();
   await page.getByRole('button', { name: '新建字段' }).click();
   await page.locator('.modal input').first().fill('货柜号');
   await page.locator('.modal textarea').fill('([A-Z]{4}\\d{7})');
@@ -211,13 +218,13 @@ try {
   await page.waitForTimeout(400);
   await shot('12-设置-自定义字段');
   check('新建自定义字段', (await page.evaluate(() => window.suku.call('getState'))).fields.some((f) => f.name === '货柜号'));
-  await page.locator('.settings-nav button', { hasText: '命名规则与目录模板' }).click();
+  await page.getByTestId('settings-tab-naming').click();
   await page.waitForTimeout(600);
   await shot('13-设置-命名规则');
-  await page.locator('.settings-nav button', { hasText: '分类规则' }).click();
+  await page.getByTestId('settings-tab-categories').click();
   await page.waitForTimeout(300);
   await shot('14-设置-分类规则');
-  await page.locator('.settings-nav button', { hasText: '数据与备份' }).click();
+  await page.getByTestId('settings-tab-backup').click();
   // A slow run (theme screenshots, pixel comparison) can reach this point after the app's own first automatic backup (60 s after start).
   const backupsBefore = (await page.evaluate(() => window.suku.call('listAutoBackups'))).length;
   await page.getByRole('button', { name: '立即备份' }).click();

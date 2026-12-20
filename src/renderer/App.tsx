@@ -1,6 +1,7 @@
 import {TradeDesk} from './TradeDesk';
 import {Attendance} from './Attendance';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { parseTagInput } from '../core/knowledge';
 import { api, type AppState, type ContentStatus, type FileRow, type KbEntry, type ProjectHit, type ProjectRec, type QueryFilter, type FieldDef, type UnfinishedKind } from './api';
 import { Detail } from './Detail';
 import { HomeView, UNFINISHED_LABEL, type HomeGo } from './Home';
@@ -9,7 +10,7 @@ import { QuickLook } from './QuickLook';
 import { RemindersView } from './Reminders';
 import { RulesView } from './Rules';
 import { SocialView } from './Social';
-import { AdminView } from './Admin';
+import { AdminView, type AdminTab } from './Admin';
 import { SealStudioModal } from './SealStudioModal';
 import { WorkbenchView, type WorkbenchTarget } from './Workbench';
 import { TriageOverlay } from './Triage';
@@ -81,7 +82,7 @@ function sectionForNav(nav: Nav): SideSectionKey | null {
 type Nav =
   | { kind: 'all' } | { kind: 'inbox' } | { kind: 'category'; value: string } | { kind: 'uncategorized' } | { kind: 'favorites' } | { kind: 'recent' }
   | { kind: 'smart'; id: number } | { kind: 'root'; id: number } | { kind: 'versions' } | { kind: 'dupes' } | { kind: 'batches' }
-  | { kind: 'home' } | { kind: 'workbench' } | { kind: 'unfinished'; value: UnfinishedKind } | { kind: 'reminders' } | { kind: 'rules' } | { kind: 'social' } | { kind: 'admin' } | { kind: 'vault' }
+  | { kind: 'home' } | { kind: 'workbench' } | { kind: 'unfinished'; value: UnfinishedKind } | { kind: 'reminders' } | { kind: 'rules' } | { kind: 'social' } | { kind: 'admin'; tab?: AdminTab; recordId?: string } | { kind: 'vault' }
   | { kind: 'projects' } | { kind: 'project'; id: number; item?: string } | { kind: 'knowledge' } | { kind: 'worklog' };
 
 interface Filters {
@@ -174,8 +175,15 @@ export function App() {
       if (target === prev) return prev;
       if (target) {
         void api.vaultLock().catch(() => undefined);
-        setNav((cur) => (cur.kind === 'vault' ? { kind: 'home' } : cur));
-        toast(biText('已开启投屏保护（已锁定保险箱并隐藏个人知识）', 'Screen-Share Mode ON (Vault locked, personal KB hidden)'), 'info');
+        setModal((m) => (m && (m.type === 'attendance' || m.type === 'payroll') ? null : m));
+        setNav((cur) => (cur.kind === 'vault' ? { kind: 'home' } : cur.kind === 'admin' && (cur.tab === 'hr' || cur.tab === 'expenses') ? { kind: 'admin', tab: 'agenda' } : cur));
+        toast(
+          biText(
+            '已开启投屏保护（已锁定保险箱，隐藏个人知识、花名册、考勤薪资及报销）',
+            'Screen-Share Mode ON (Vault locked; personal KB, HR, attendance, payroll & expenses hidden)',
+          ),
+          'info',
+        );
       } else {
         toast(biText('已关闭投屏保护', 'Screen-Share Mode OFF'), 'ok');
       }
@@ -307,6 +315,7 @@ export function App() {
       }
       if (e.type === 'roots-changed') later();
       if (e.type === 'error') toast(e.message, 'error');
+      if ((e.type === 'warn' || e.type === 'info') && e.message) toast(String(e.message), 'info');
       if (e.type === 'rules-ran') {
         toast(biText(`自动规则处理了 ${e.files} 个文件${e.queued ? `，${e.queued} 个等你确认整理` : ''}（可在「自动规则 → 执行记录」撤销）`, `Auto rules processed ${e.files} file(s)${e.queued ? `, ${e.queued} queued for review` : ''}`), 'info');
         later();
@@ -542,6 +551,7 @@ export function App() {
   navEvtRef.current = (e: any) => {
     setModal(null);
     if (e.view === 'reminders') setNav({ kind: 'reminders' });
+    else if (e.view === 'admin') go({ kind: 'admin', tab: e.tab, recordId: e.recordId });
     else if (e.view === 'inbox') go({ kind: 'inbox' });
     else if (e.view === 'worklog') go({ kind: 'worklog' });
     else if (e.view === 'all') go({ kind: 'all' });
@@ -605,6 +615,7 @@ export function App() {
   };
   const onWorkbenchGo = (target: WorkbenchTarget) => {
     if(target==='business'||target==='attendance'||target==='payroll')setModal({type:target});
+    else if (target === 'hr' || target === 'commitments' || target === 'expenses' || target === 'procurement') go({ kind: 'admin', tab: target });
     else if (target === 'projects') openProjectsNav();
     else if (target === 'knowledge') openKb();
     else go({ kind: target });
@@ -658,6 +669,12 @@ export function App() {
   const isFileView = !!query;
   const scanText = Object.values(scanning)[0];
   const managedCount = state.roots.filter((r) => r.mode === 'managed').length;
+  const contentErrors = content ? (content.errors ?? content.roots.reduce((a, b) => a + b.errors, 0)) : 0;
+  const opsAlerts =
+    (state.admin.openLoanCount + state.admin.lowStockCount + (state.admin.expiringSoonCount ?? 0)) +
+    (state.ops?.agendaTotal ?? 0) +
+    (state.ops?.commitOverdue ?? 0) +
+    (privacyMode ? 0 : (state.ops?.hrAlerts ?? 0) + (state.ops?.expPending ?? 0));
 
   const saveSmart = async () => {
     const name = await promptDialog(bi('存为智能文件夹', 'Save as Smart Folder'), bi('名称', 'Name'), filters.q || navTitle(nav, state, locale));
@@ -699,7 +716,28 @@ export function App() {
             {content && content.total > content.done && (
               <span className="scan-status" title={content.current ? bi(`正在处理：${content.current}`, `Processing: ${content.current}`) : ''} data-testid="content-progress">
                 {!content.paused && <span className="spinner" />} {bi('文字识别', 'OCR')} {content.done}/{content.total}
+                {contentErrors > 0 && <span className="warn-text"> ({bi(`失败 ${contentErrors}`, `${contentErrors} err`)})</span>}
                 <button className="link" onClick={() => api.pauseContent(!content.paused)}>{content.paused ? bi('继续', 'Resume') : bi('暂停', 'Pause')}</button>
+              </span>
+            )}
+            {content && content.total <= content.done && contentErrors > 0 && (
+              <span
+                className="scan-status warn-text"
+                title={content.lastError ? bi(`最近失败原因：${content.lastError}`, `Last error: ${content.lastError}`) : bi('部分文件文字提取或 OCR 失败', 'Some files failed text extraction / OCR')}
+                data-testid="content-errors"
+              >
+                {bi(`识别失败 ${contentErrors} 个`, `${contentErrors} OCR failed`)}
+                <button
+                  className="link"
+                  onClick={() => void attempt(async () => {
+                    const n = await api.retryFailedContent();
+                    if (n > 0) toast(bi(`已重新排队 ${n} 个失败文件`, `Re-queued ${n} failed file(s)`), 'info');
+                    setContent(await api.contentStatus());
+                  })}
+                  data-testid="content-retry-failed"
+                >
+                  {bi('重试失败项', 'Retry Failed')}
+                </button>
               </span>
             )}
             {c.inbox > 0 && <button className="btn" onClick={() => setTriage(true)} data-testid="triage-open" title={bi('全屏、用键盘快速给收件箱的文件分类和打标签', 'Fullscreen keyboard triage for Inbox files')}><Icon name="inbox" size={15} /> {bi('快速整理', 'Triage')}</button>}
@@ -722,7 +760,7 @@ export function App() {
               type="button"
               className={`btn privacy-pill ${privacyMode ? 'on' : ''}`}
               onClick={() => togglePrivacyMode()}
-              title={bi('投屏保护模式 (Ctrl+Shift+P)：锁定保险箱并隐藏个人知识', 'Screen-Share Privacy Mode (Ctrl+Shift+P)')}
+              title={bi('投屏保护模式 (Ctrl+Shift+P)：锁定保险箱并隐藏个人知识、花名册、考勤薪资与报销', 'Screen-Share Privacy Mode (Ctrl+Shift+P): locks Vault and hides personal KB, HR, attendance, payroll & expenses')}
               data-testid="privacy-toggle"
             >
               <Icon name="eye" size={14} /> {privacyMode ? bi('投屏中', 'Private') : ''}
@@ -794,10 +832,10 @@ export function App() {
               label={bi('行政与运营', 'Admin & Ops')}
               open={sideOpen.ops}
               onToggle={() => toggleSideSection('ops')}
-              count={(state.admin.openLoanCount + state.admin.lowStockCount + (state.admin.expiringSoonCount ?? 0)) + state.reminderBadge}
-              badge={state.admin.lowStockCount > 0 || (state.admin.expiringSoonCount ?? 0) > 0 || state.reminderBadge > 0}
+              count={opsAlerts + state.reminderBadge}
+              badge={opsAlerts > 0 || state.reminderBadge > 0}
             >
-              <SideItem icon="box" label={bi('行政台账', 'Admin Registry')} count={(state.admin.openLoanCount + state.admin.lowStockCount + (state.admin.expiringSoonCount ?? 0)) || undefined} badge={state.admin.lowStockCount > 0 || (state.admin.expiringSoonCount ?? 0) > 0} on={nav.kind === 'admin'} onClick={() => go({ kind: 'admin' })} testid="nav-admin" title={bi('公章软件盖章、物料登记领用、工作手机号及名下社媒账号矩阵', 'In-app seal stamping, supplies ledger, work SIMs & social account matrix')} />
+              <SideItem icon="box" label={bi('行政台账', 'Admin Registry')} count={opsAlerts || undefined} badge={opsAlerts > 0} on={nav.kind === 'admin'} onClick={() => go({ kind: 'admin' })} testid="nav-admin" title={bi('公章软件盖章、物料登记领用、工作手机号及名下社媒账号矩阵', 'In-app seal stamping, supplies ledger, work SIMs & social account matrix')} />
               {!privacyMode && <>
                 <SideItem icon="book" label={bi('业务台账','Sales ledger')} on={modal?.type==='business'} onClick={()=>onWorkbenchGo('business')} testid="nav-business"/>
                 <SideItem icon="clock" label={bi('人事考勤','Attendance')} on={modal?.type==='attendance'} onClick={()=>onWorkbenchGo('attendance')} testid="nav-attendance"/>
@@ -961,7 +999,7 @@ export function App() {
                       <option value="__none">{bi('未分类（回收件箱）', 'Uncategorized (back to Inbox)')}</option>
                     </select>
                     <button className="btn btn-sm" onClick={() => attempt(async () => { await api.acceptSuggestedCategory(batchIds); await api.acceptSuggestions(batchIds); await refreshAll(); }, bi('已接受建议', 'Suggestions accepted'))}>{bi('接受建议', 'Accept Suggestions')}</button>
-                    <button className="btn btn-sm" onClick={async () => { const t = await promptDialog(bi(`给 ${batchIds.length} 个文件打标签`, `Tag ${batchIds.length} Files`), bi('标签（多个用逗号或空格分开）', 'Tags (comma or space separated)')); if (t) await attempt(async () => { await api.addTags(batchIds, t.split(/[,，\s]+/)); await refreshAll(); }, bi('已打标签', 'Tagged')); }} data-testid="batch-tag"><Icon name="tag" size={14} /> {bi('打标签', 'Tag')}</button>
+                    <button className="btn btn-sm" onClick={async () => { const t = await promptDialog(bi(`给 ${batchIds.length} 个文件打标签`, `Tag ${batchIds.length} Files`), bi('标签（多个用逗号或顿号分开，「中东 > 沙特」可建层级）', 'Tags (comma or Chinese comma separated; use "Parent > Child" for hierarchy)')); if (t) { const tags = parseTagInput(t); if (tags.length) await attempt(async () => { await api.addTags(batchIds, tags); await refreshAll(); }, bi('已打标签', 'Tagged')); } }} data-testid="batch-tag"><Icon name="tag" size={14} /> {bi('打标签', 'Tag')}</button>
                     <button className="btn btn-sm" onClick={() => setModal({ type: 'batchField' })}>{bi('填字段', 'Set Fields')}</button>
                     <button className="btn btn-sm" onClick={() => attempt(async () => { await api.setFavorite(batchIds, true); await refreshAll(); }, bi('已收藏', 'Favorited'))}><Icon name="star" size={14} /> {bi('收藏', 'Favorite')}</button>
                     <button className="btn btn-sm" onClick={() => attempt(async () => { await api.createVersionGroup(batchIds); await refreshAll(); }, bi('已组成版本组（最新修改的为当前版）', 'Grouped versions (newest set as current)'))}><Icon name="layers" size={14} /> {bi('组成版本组', 'Group Versions')}</button>
@@ -998,19 +1036,28 @@ export function App() {
             ) : nav.kind === 'home' && !state.roots.length ? (
               <EmptyState nav={nav} state={state} filtered={false} onAdd={() => setModal({ type: 'add' })} onOnboarding={() => setModal({ type: 'onboarding' })} />
             ) : nav.kind === 'home' ? (
-              <HomeView state={state} dataVersion={dataVersion} go={handleHomeGo} onSelect={(id) => setFocusId(id)} onOrganizeQueue={() => setModal({ type: 'organize', fromQueue: true })} onTriage={() => setTriage(true)} onNewProject={() => newProject()} />
+              <HomeView state={state} dataVersion={dataVersion} privacyMode={privacyMode} go={handleHomeGo} onSelect={(id) => setFocusId(id)} onOrganizeQueue={() => setModal({ type: 'organize', fromQueue: true })} onTriage={() => setTriage(true)} onNewProject={() => newProject()} />
             ) : nav.kind === 'workbench' ? (
               <WorkbenchView state={state} onGo={onWorkbenchGo} onNewProject={() => void newProject()} onOpenSealStudio={() => setModal({ type: 'seal' })} privacyMode={privacyMode} />
             ) : nav.kind === 'worklog' ? (
               <WorkLogView state={state} dataVersion={dataVersion} onSelectFile={(id) => setFocusId(id)} onJumpToFile={jumpToFile} />
             ) : nav.kind === 'reminders' ? (
-              <RemindersView dataVersion={dataVersion} onSelect={(id) => setFocusId(id)} onChanged={refreshAll} />
+              <RemindersView
+                dataVersion={dataVersion}
+                onSelect={(id) => setFocusId(id)}
+                onNavigate={(route) => {
+                  if (route.kind === 'admin') go({ kind: 'admin', tab: route.tab, recordId: route.recordId });
+                  else if (route.kind === 'social') go({ kind: 'social' });
+                  else if (route.kind === 'project') go({ kind: 'project', id: route.projectId, item: route.itemId });
+                }}
+                onChanged={refreshAll}
+              />
             ) : nav.kind === 'rules' ? (
               <RulesView state={state} dataVersion={dataVersion} onChanged={refreshAll} onSelect={(id) => setFocusId(id)} onOrganizeQueue={() => setModal({ type: 'organize', fromQueue: true })} />
             ) : nav.kind === 'social' ? (
               <SocialView state={state} dataVersion={dataVersion} onSelect={(id) => setFocusId(id)} onChanged={refreshAll} />
             ) : nav.kind === 'admin' ? (
-              <AdminView state={state} dataVersion={dataVersion} onSelectFile={(id) => setFocusId(id)} onOpenSocial={() => go({ kind: 'social' })} onOpenVault={() => privacyMode ? toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info') : go({ kind: 'vault' })} onOpenSealStudio={(sealId) => setModal({ type: 'seal', sealId })} onChanged={refreshAll} />
+              <AdminView state={state} dataVersion={dataVersion} initialTab={nav.tab} initialRecordId={nav.recordId} privacyMode={privacyMode} onSelectFile={(id) => setFocusId(id)} onOpenSocial={() => go({ kind: 'social' })} onOpenVault={() => privacyMode ? toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info') : go({ kind: 'vault' })} onOpenSealStudio={(sealId) => setModal({ type: 'seal', sealId })} onChanged={refreshAll} />
             ) : nav.kind === 'projects' ? (
               <div className="page" data-testid="projects-empty">
                 <div className="title-row">
@@ -1065,9 +1112,21 @@ export function App() {
               { id: 'go-kb', group: bi('页面导航', 'Navigation'), icon: 'book', label: bi('知识库', 'Knowledge Base'), hint: `${state.kb.total}`, keywords: '知识库 knowledge wiki qa', run: () => openKb() },
               { id: 'go-worklog', group: bi('页面导航', 'Navigation'), icon: 'clock', label: bi('工作日志', 'Work Log'), keywords: '工作日志 worklog report', run: () => go({ kind: 'worklog' }) },
               ...(!privacyMode?[
+                {id:'go-hr',group:bi('页面导航','Navigation'),icon:'clipboard',label:bi('员工花名册','HR Roster'),keywords:'员工 花名册 入职 转正 离职 合同 社保 hr roster',run:()=>go({kind:'admin',tab:'hr'})},
                 {id:'go-attendance',group:bi('页面导航','Navigation'),icon:'clock',label:bi('人事考勤','Attendance'),keywords:'人事 考勤 排班 大小周 打卡 attendance',run:()=>onWorkbenchGo('attendance')},
                 {id:'go-payroll',group:bi('页面导航','Navigation'),icon:'list',label:bi('财务薪资','Payroll'),keywords:'工资 财务 薪酬 绩效 提成 计件 payroll',run:()=>onWorkbenchGo('payroll')},
+                {id:'go-expenses',group:bi('页面导航','Navigation'),icon:'file',label:bi('报销与备用金','Expenses & Advances'),keywords:'报销 费用 差旅 备用金 借款 发票查重 expenses advances',run:()=>go({kind:'admin',tab:'expenses'})},
               ]:[]),
+              { id: 'go-commitments', group: bi('页面导航', 'Navigation'), icon: 'bell', label: bi('周期与车辆台账', 'Commitments & Fleet'), keywords: '房租 物业 车辆 年检 保险 订阅 续费 合规 commitments fleet', run: () => go({ kind: 'admin', tab: 'commitments' }) },
+              { id: 'go-procurement', group: bi('页面导航', 'Navigation'), icon: 'layers', label: bi('请购与比价', 'Procurement'), keywords: '请购 采购 比价 报价 验收 入库 procurement requisition', run: () => go({ kind: 'admin', tab: 'procurement' }) },
+              { id: 'go-agenda', group: bi('页面导航', 'Navigation'), icon: 'clipboard', label: bi('办公待办', 'Work Queue'), hint: state.ops?.agendaTotal ? String(state.ops.agendaTotal) : undefined, keywords: '办公 待办 回款 发货 签批 发票 agenda queue', run: () => go({ kind: 'admin', tab: 'agenda' }) },
+              { id: 'go-sales', group: bi('页面导航', 'Navigation'), icon: 'file', label: bi('销售台账', 'Sales Ledger'), keywords: '销售 订单 回款 发货 客户 sales trade', run: () => go({ kind: 'admin', tab: 'sales' }) },
+              { id: 'go-purchases', group: bi('页面导航', 'Navigation'), icon: 'file', label: bi('供应商付款', 'Supplier Purchases'), keywords: '供应商 采购 付款 签批 purchases supplier', run: () => go({ kind: 'admin', tab: 'purchases' }) },
+              { id: 'go-invoices', group: bi('页面导航', 'Navigation'), icon: 'file', label: bi('发票档案', 'Invoices'), keywords: '发票 票据 收票 开票 invoices tax', run: () => go({ kind: 'admin', tab: 'invoices' }) },
+              { id: 'go-forms', group: bi('页面导航', 'Navigation'), icon: 'file', label: bi('自动制表与归档', 'Forms & Archive'), keywords: '制表 表单 签字 归档 报销单 请购单 forms archive', run: () => go({ kind: 'admin', tab: 'forms' }) },
+              { id: 'go-skills', group: bi('页面导航', 'Navigation'), icon: 'wand', label: bi('办公技能', 'Office Skills'), keywords: '技能 合同 生成 报告 skills contract', run: () => go({ kind: 'admin', tab: 'skills' }) },
+              { id: 'go-seals', group: bi('页面导航', 'Navigation'), icon: 'review', label: bi('公章与用印台账', 'Seals & Stamping'), keywords: '公章 印章 用印 台账 seals ledger', run: () => go({ kind: 'admin', tab: 'seals' }) },
+              { id: 'go-handover', group: bi('页面导航', 'Navigation'), icon: 'clipboard', label: bi('按人交接清单', 'Person Handover'), keywords: '交接 离职 清单 资产 handover checklist', run: () => go({ kind: 'admin', tab: 'handover' }) },
               { id: 'go-admin', group: bi('页面导航', 'Navigation'), icon: 'box', label: bi('行政台账', 'Admin Registry'), keywords: '行政 物料 手机 社媒 admin supplies phone', run: () => go({ kind: 'admin' }) },
               { id: 'open-seal', group: bi('页面导航', 'Navigation'), icon: 'review', label: bi('软件内盖章工作室', 'In-App Seal Studio'), keywords: '公章 盖章 seal stamp pdf', run: () => setModal({ type: 'seal' }) },
               { id: 'go-social', group: bi('页面导航', 'Navigation'), icon: 'share', label: bi('社媒素材', 'Social Media'), keywords: '社媒 social media publish', run: () => go({ kind: 'social' }) },
@@ -1157,7 +1216,7 @@ export function App() {
             }
           }} />
         )}
-        {kbPeek !== null && <KbPeek id={kbPeek} dataVersion={dataVersion} act={kbAct} onChanged={refreshAll} onClose={() => setKbPeek(null)} onOpenInKb={() => { const id = kbPeek; setKbPeek(null); openKb({ entryId: id }); }} />}
+        {kbPeek !== null && <KbPeek id={kbPeek} dataVersion={dataVersion} aiReady={state.ai.ready} act={kbAct} onChanged={refreshAll} onClose={() => setKbPeek(null)} onOpenInKb={() => { const id = kbPeek; setKbPeek(null); openKb({ entryId: id }); }} />}
         {kbEdit && <KbEditor init={kbEdit} state={state} onClose={() => setKbEdit(null)} onSaved={(e) => {
           const init = kbEdit;
           setKbEdit(null);
@@ -1294,7 +1353,7 @@ function EmptyState({ nav, state, filtered, onAdd, onOnboarding }: { nav: Nav; s
 }
 
 /** A knowledge entry shown over the current page (a click on a knowledge card on a canvas): the same detail view as in the knowledge base. */
-function KbPeek({ id, dataVersion, act, onChanged, onClose, onOpenInKb }: { id: number; dataVersion: number; act: React.ComponentProps<typeof EntryView>['act']; onChanged: () => void; onClose: () => void; onOpenInKb: () => void }) {
+function KbPeek({ id, dataVersion, aiReady, act, onChanged, onClose, onOpenInKb }: { id: number; dataVersion: number; aiReady: boolean; act: React.ComponentProps<typeof EntryView>['act']; onChanged: () => void; onClose: () => void; onOpenInKb: () => void }) {
   const { bi } = useLocale();
   const [e, setE] = useState<KbEntry | null | undefined>(undefined);
   useEffect(() => {
@@ -1306,7 +1365,7 @@ function KbPeek({ id, dataVersion, act, onChanged, onClose, onOpenInKb }: { id: 
     <Modal title={<><Icon name="book" /> {bi('知识', 'Knowledge')}</>} onClose={onClose} width={720} className="kb-peek"
       footer={<><span className="spacer" /><button className="btn" onClick={onClose}>{bi('关闭', 'Close')}</button>{e && <button className="btn btn-primary" onClick={onOpenInKb} data-testid="kb-peek-open">{bi('在知识库中打开', 'Open in Knowledge Base')}</button>}</>}>
       <div data-testid="kb-peek">
-        {e === undefined ? <div className="muted">{bi('加载中…', 'Loading…')}</div> : e === null ? <div className="muted">{bi('这条知识已经从知识库删除了。', 'This knowledge entry has been deleted.')}</div> : <EntryView e={e} act={act} dataVersion={dataVersion} onChanged={() => { onChanged(); }} />}
+        {e === undefined ? <div className="muted">{bi('加载中…', 'Loading…')}</div> : e === null ? <div className="muted">{bi('这条知识已经从知识库删除了。', 'This knowledge entry has been deleted.')}</div> : <EntryView e={e} act={act} dataVersion={dataVersion} aiReady={aiReady} onChanged={() => { onChanged(); }} />}
       </div>
     </Modal>
   );

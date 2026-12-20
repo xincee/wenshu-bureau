@@ -5,6 +5,7 @@ import { useLocale } from './i18n';
 import { attempt, Icon } from './ui';
 
 const TEXT_EXT = new Set(['txt', 'md', 'json', 'log', 'xml', 'ini', 'srt', 'yaml', 'yml', 'htm', 'html']);
+const DOC_FALLBACK_EXT = new Set(['docx', 'pptx']);
 const TABLE_EXT = new Set(['csv', 'tsv', 'xlsx', 'xlsm']);
 const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'svg', 'ico']);
 const STAMPABLE_EXT = new Set(['pdf', 'png', 'jpg', 'jpeg', 'webp']);
@@ -15,10 +16,15 @@ let pdfjsPromise: Promise<any> | null = null;
 export function loadPdfjs() {
   if (!pdfjsPromise) {
     const url = ['suku://app', 'vendor/pdfjs/pdf.min.mjs'].join('/');
-    pdfjsPromise = import(url).then((m: any) => {
-      m.GlobalWorkerOptions.workerSrc = 'suku://app/vendor/pdfjs/pdf.worker.min.mjs';
-      return m;
-    });
+    pdfjsPromise = import(url)
+      .then((m: any) => {
+        m.GlobalWorkerOptions.workerSrc = 'suku://app/vendor/pdfjs/pdf.worker.min.mjs';
+        return m;
+      })
+      .catch((e) => {
+        pdfjsPromise = null;
+        throw e;
+      });
   }
   return pdfjsPromise;
 }
@@ -52,7 +58,9 @@ function PdfView({ f }: { f: FileRow }) {
       try {
         const lib = await loadPdfjs();
         if (f.size > 200 * 1024 * 1024) throw new Error(bi('文件太大，请用默认程序打开', 'File too large — open in default app'));
-        const data = new Uint8Array(await (await fetch(mediaUrl(f.id))).arrayBuffer());
+        const res = await fetch(mediaUrl(f.id));
+        if (!res.ok) throw new Error(bi(`无法读取文件（HTTP ${res.status}）`, `Failed to load file (HTTP ${res.status})`));
+        const data = new Uint8Array(await res.arrayBuffer());
         if (cancelled) return;
         task = lib.getDocument({
           data, isEvalSupported: false, cMapUrl: 'suku://app/vendor/pdfjs/cmaps/', cMapPacked: true,
@@ -200,10 +208,15 @@ function SpreadsheetView({ f }: { f: FileRow }) {
   const [err, setErr] = useState('');
   const [idx, setIdx] = useState(0);
   useEffect(() => {
+    let cancelled = false;
     setData(null);
     setErr('');
     setIdx(0);
-    void api.previewTable(f.id).then(setData, (e: any) => setErr(String(e?.message ?? e)));
+    void api.previewTable(f.id).then(
+      (res) => { if (!cancelled) setData(res); },
+      (e: any) => { if (!cancelled) setErr(String(e?.message ?? e)); },
+    );
+    return () => { cancelled = true; };
   }, [f.id]);
   if (err) return <div className="ql-info">{err}</div>;
   if (!data) return <div className="ql-info">{bi('正在解析表格…', 'Loading spreadsheet…')}</div>;
@@ -241,27 +254,83 @@ function SpreadsheetView({ f }: { f: FileRow }) {
   );
 }
 
-function TextView({ f }: { f: FileRow }) {
+function TextView({ f, onHasText }: { f: FileRow; onHasText?: (hasText: boolean) => void }) {
   const { bi } = useLocale();
   const [t, setT] = useState<{ text: string; note: string } | null>(null);
   useEffect(() => {
+    let cancelled = false;
     setT(null);
     (async () => {
-      if (TEXT_EXT.has(f.ext.toLowerCase())) {
-        const r = await attempt(() => api.previewText(f.id));
-        setT(r ? { text: r.text, note: r.truncated ? bi('只显示开头 256 KB', 'Showing first 256 KB') : '' } : { text: '', note: bi('无法读取', 'Unreadable') });
-      } else {
-        const r = await api.getFileText(f.id);
-        setT({ text: r.text, note: r.text ? bi(`提取的文字（${r.method === 'ocr' ? 'OCR 识别' : '文档文字'}）`, `Extracted text (${r.method === 'ocr' ? 'OCR' : 'Document'})`) : '' });
+      const ext = f.ext.toLowerCase();
+      try {
+        if (TEXT_EXT.has(ext)) {
+          const r = await api.previewText(f.id);
+          if (cancelled) return;
+          const next = r
+            ? { text: r.text, note: r.truncated ? bi('只显示开头 256 KB', 'Showing first 256 KB') : '' }
+            : { text: '', note: bi('无法读取', 'Unreadable') };
+          setT(next);
+          onHasText?.(!!next.text);
+          return;
+        }
+        let text = '';
+        let method = '';
+        try {
+          const r = await api.getFileText(f.id);
+          text = r?.text ?? '';
+          method = r?.method ?? '';
+        } catch {
+          text = '';
+        }
+        if (!text && DOC_FALLBACK_EXT.has(ext)) {
+          const previewDocText = (api as { previewDocText?: (id: number) => Promise<{ text: string; truncated?: boolean }> }).previewDocText;
+          if (typeof previewDocText === 'function') {
+            const docRes = await previewDocText(f.id);
+            if (cancelled) return;
+            text = docRes?.text ?? '';
+            method = 'text';
+          }
+        }
+        if (cancelled) return;
+        const note = text
+          ? bi(`提取的文字（${method === 'ocr' ? 'OCR 识别' : '文档文字'}）`, `Extracted text (${method === 'ocr' ? 'OCR' : 'Document'})`)
+          : '';
+        setT({ text, note });
+        onHasText?.(!!text);
+      } catch (e: any) {
+        if (cancelled) return;
+        const msg = TEXT_EXT.has(ext) ? bi(`无法读取：${e?.message ?? e}`, `Unreadable: ${e?.message ?? e}`) : '';
+        setT({ text: '', note: msg });
+        onHasText?.(false);
       }
     })();
+    return () => { cancelled = true; };
   }, [f.id]);
   if (!t) return <div className="ql-info">{bi('加载中…', 'Loading…')}</div>;
-  if (!t.text) return null;
+  if (!t.text) return t.note ? <div className="ql-info">{t.note}</div> : null;
   return (
     <div className="ql-text-wrap">
       {t.note && <div className="ql-info">{t.note}</div>}
       <pre className="ql-text" data-testid="ql-text">{t.text}</pre>
+    </div>
+  );
+}
+
+function DocFallbackView({ f }: { f: FileRow }) {
+  const { bi } = useLocale();
+  const [hasText, setHasText] = useState<boolean | null>(null);
+  useEffect(() => {
+    setHasText(null);
+  }, [f.id]);
+  return (
+    <div className="ql-docs">
+      <TextView f={f} onHasText={setHasText} />
+      {hasText === false && (
+        <div className="ql-fallback small-thumb" data-testid="ql-fallback">
+          <Thumb f={f} hover={false} />
+          <div className="ql-info">{bi('这种格式不能直接预览，按 Enter 用默认程序打开', 'Inline preview unavailable — press Enter to open with default app')}</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -310,12 +379,7 @@ export function QuickLook({ f, onClose, onStep, onStamp }: { f: FileRow; onClose
   else if (ext === 'pdf') body = <PdfView f={f} />;
   else if (TABLE_EXT.has(ext)) body = <SpreadsheetView f={f} />;
   else
-    body = (
-      <div className="ql-docs">
-        <TextView f={f} />
-        <div className="ql-fallback small-thumb"><Thumb f={f} hover={false} /><div className="ql-info">{bi('这种格式不能直接预览，按 Enter 用默认程序打开', 'Inline preview unavailable — press Enter to open with default app')}</div></div>
-      </div>
-    );
+    body = <DocFallbackView f={f} />;
   return (
     <div className="quicklook" data-testid="quicklook" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="ql-box">

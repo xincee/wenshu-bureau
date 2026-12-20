@@ -5,9 +5,12 @@ import {
   adjustAdminItem, adminSummary, batchCheckoutAdminItems, batchReturnAdminLoans, buildPersonHandover,
   checkoutAdminItem, csvCell, deleteAdminItem, deleteAdminPhone, exportAdminItemsCsv, exportSealLedgerCsv,
   exportSealLedgerMarkdown, listAdminItems, listAdminLogs, listAdminPeople, listAdminPhones,
-  listSocialAccountSuggestions, recordSealUsage, restockAdminItem, returnAdminLoan, saveAdminItem,
-  saveAdminPhone, saveAdminSocialAccount,
+  listCounterpartyDossiers, listSocialAccountSuggestions, recordSealUsage, restockAdminItem, returnAdminLoan,
+  saveAdminItem, saveAdminPhone, saveAdminSocialAccount,
 } from '../src/core/admin';
+import { ensureCommitmentsSchema, saveCommitment } from '../src/core/commitments';
+import { ensureHrSchema, saveHrEmployee } from '../src/core/hr';
+import { ensureProcurementSchema, saveRequisition, saveRequisitionQuote } from '../src/core/procurement';
 import { savePublish } from '../src/core/publish';
 import { addDays, listReminders, ymd } from '../src/core/reminders';
 import { Store } from '../src/core/store';
@@ -334,6 +337,51 @@ describe('admin supplies check-out & phone/social registry', () => {
     expect(onlySeal2Csv).toContain('财务专用章');
     expect(onlySeal2Csv).not.toContain('公司公章');
     expect(onlySeal2Csv).not.toContain('营业执照');
+    s.close();
+  });
+
+  it('merges HR employees into listAdminPeople and unions trade/invoice/commitment/quote vendors in listCounterpartyDossiers', async () => {
+    const s = await Store.open(null, WASM);
+    // Safe before hr_employees exists
+    expect(listAdminPeople(s)).toEqual([]);
+
+    ensureHrSchema(s);
+    saveHrEmployee(s, { empCode: 'HR-01', name: '林人事', department: '人事部' });
+    saveHrEmployee(s, { empCode: 'HR-02', name: '张财务', department: '财务部' });
+    saveAdminItem(s, { name: '工作电脑', custodian: '王行政' });
+
+    const people = listAdminPeople(s);
+    expect(people).toContain('林人事');
+    expect(people).toContain('张财务');
+    expect(people).toContain('王行政');
+
+    // Seed counterparties across trade orders, invoices, commitments, and procurement quotes (no admin_logs)
+    s.setKv('trade:order:ord-1', JSON.stringify({ id: 'ord-1', kind: '销售', party: 'KS Global LLC', date: '2026-11-01', amount: '1000.00' }));
+    s.setKv('invoice:record:inv-1', JSON.stringify({ id: 'inv-1', party: 'KS Global LLC', date: '2026-11-05', amount: '1000.00' }));
+    ensureCommitmentsSchema(s);
+    saveCommitment(s, { title: '园区房租', vendor: '星光物业', cycle: 'monthly', amountCents: 100000, nextDueDate: '2026-12-01' });
+    ensureProcurementSchema(s);
+    const req = saveRequisition(s, { title: '办公纸采购', items: [{ name: 'A4纸', qty: 5 }] });
+    saveRequisitionQuote(s, { reqId: req.id, vendor: '星光物业', totalCents: 50000 });
+    saveRequisitionQuote(s, { reqId: req.id, vendor: '得力直供', totalCents: 45000 });
+
+    const allDossiers = listCounterpartyDossiers(s);
+    const ks = allDossiers.find((d) => d.name === 'KS Global LLC')!;
+    expect(ks).toBeDefined();
+    expect(ks.tradeOrders).toBe(1);
+    expect(ks.invoices).toBe(1);
+    expect(ks.commitments).toBe(0);
+    expect(ks.quotes).toBe(0);
+
+    const xg = allDossiers.find((d) => d.name === '星光物业')!;
+    expect(xg).toBeDefined();
+    expect(xg.commitments).toBe(1);
+    expect(xg.quotes).toBe(1);
+
+    const deli = listCounterpartyDossiers(s, '得力');
+    expect(deli).toHaveLength(1);
+    expect(deli[0].quotes).toBe(1);
+
     s.close();
   });
 });

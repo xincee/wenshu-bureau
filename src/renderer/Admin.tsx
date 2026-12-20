@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ADMIN_ITEM_CATEGORIES, ADMIN_ITEM_STATUS_LABEL, ADMIN_PHONE_STATUS_LABEL, ADMIN_SOCIAL_PLATFORMS,
-  ADMIN_SOCIAL_STATUS_LABEL, SAMPLE_STATUS_LABEL, api, fmtDate, formatAdminLogAction, today,
+  ADMIN_ITEM_CATEGORIES, ADMIN_ITEM_STATUS_LABEL, ADMIN_ITEM_STATUS_LABEL_EN,
+  ADMIN_PHONE_STATUS_LABEL, ADMIN_PHONE_STATUS_LABEL_EN, ADMIN_SOCIAL_PLATFORMS,
+  ADMIN_SOCIAL_STATUS_LABEL, ADMIN_SOCIAL_STATUS_LABEL_EN, SAMPLE_STATUS_LABEL, SAMPLE_STATUS_LABEL_EN,
+  adminCategoryLabel, adminPlatformLabel, adminStatusLabel, api, fmtDate, formatAdminLogAction, today,
   type AdminItem, type AdminItemInput, type AdminLog, type AdminPhone, type AdminPhoneInput,
   type AdminPhoneStatus, type AdminSocialAccountInput, type AppState, type CounterpartyDossier,
   type NewPublishRecord, type PersonHandover, type SampleStatus,
@@ -19,8 +21,27 @@ import {OfficeAgenda} from './OfficeAgenda';
 import {InvoiceDesk} from './InvoiceDesk';
 import {TradeDesk} from './TradeDesk';
 import { OfficeForms } from './OfficeForms';
+import { HrRosterView } from './HrRoster';
+import { CommitmentsDesk } from './CommitmentsDesk';
+import { ExpenseDesk } from './ExpenseDesk';
+import { ProcurementDesk } from './ProcurementDesk';
 
-type AdminTab = 'skills'|'agenda'|'invoices'|'sales'|'purchases'|'forms' | 'phones' | 'seals' | 'items' | 'counterparties' | 'handover';
+export type AdminTab =
+  | 'skills'
+  | 'agenda'
+  | 'invoices'
+  | 'sales'
+  | 'purchases'
+  | 'forms'
+  | 'expenses'
+  | 'hr'
+  | 'commitments'
+  | 'procurement'
+  | 'phones'
+  | 'seals'
+  | 'items'
+  | 'counterparties'
+  | 'handover';
 
 function expireDaysLeft(expireDate: string, todayStr: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(expireDate)) return null;
@@ -33,6 +54,9 @@ function expireDaysLeft(expireDate: string, todayStr: string): number | null {
 export function AdminView({
   state,
   dataVersion,
+  initialTab,
+  initialRecordId,
+  privacyMode = false,
   onSelectFile,
   onOpenSocial,
   onOpenVault,
@@ -41,17 +65,40 @@ export function AdminView({
 }: {
   state: AppState;
   dataVersion: number;
+  initialTab?: AdminTab;
+  initialRecordId?: string;
+  privacyMode?: boolean;
   onSelectFile: (id: number) => void;
   onOpenSocial: () => void;
   onOpenVault: () => void;
   onOpenSealStudio: (sealId?: number) => void;
   onChanged: () => void;
 }) {
-  const { bi } = useLocale();
+  const { isEn, bi } = useLocale();
   const [formKey,setFormKey]=useState('');
-  const [tab, setActiveTab] = useState<AdminTab>('agenda');
-  const [recordId,setRecordId] = useState('');
-  function setTab(next:AdminTab) {setRecordId('');setActiveTab(next);}
+  const [procPrefillItem, setProcPrefillItem] = useState<AdminItem | null>(null);
+  const sanitizeTab = useCallback(
+    (next?: AdminTab): AdminTab => {
+      const target = next ?? 'agenda';
+      if (privacyMode && (target === 'hr' || target === 'expenses')) return 'agenda';
+      return target;
+    },
+    [privacyMode],
+  );
+  const [tab, setActiveTab] = useState<AdminTab>(() => sanitizeTab(initialTab));
+  const [recordId,setRecordId] = useState(initialRecordId ?? '');
+  function setTab(next:AdminTab) {setRecordId('');setActiveTab(sanitizeTab(next));}
+  useEffect(() => {
+    if (initialTab) {
+      setRecordId(initialRecordId ?? '');
+      setActiveTab(sanitizeTab(initialTab));
+    }
+  }, [initialTab, initialRecordId, sanitizeTab]);
+  useEffect(() => {
+    if (privacyMode && (tab === 'hr' || tab === 'expenses')) {
+      setActiveTab('agenda');
+    }
+  }, [privacyMode, tab]);
 
   // Phones & nested social accounts
   const [phones, setPhones] = useState<AdminPhone[]>([]);
@@ -196,7 +243,7 @@ export function AdminView({
   ) =>
     attempt(async () => {
       const res = await api.adminSaveCsv(kind, opts);
-      if (res) toast(`已导出 ${res.rows} 条记录到 ${res.file}`, 'ok');
+      if (res) toast(bi(`已导出 ${res.rows} 条记录到 ${res.file}`, `Exported ${res.rows} record(s) to ${res.file}`), 'ok');
       return res;
     });
 
@@ -205,10 +252,16 @@ export function AdminView({
     if (!it.expireDate) return null;
     const daysLeft = expireDaysLeft(it.expireDate, todayStr);
     const isWarn = it.status !== 'retired' && daysLeft !== null && daysLeft <= 30;
-    const warnText = daysLeft === null ? '' : daysLeft < 0 ? `已过期 ${-daysLeft} 天` : daysLeft === 0 ? '今天到期' : `${daysLeft} 天后到期`;
+    const warnText = daysLeft === null
+      ? ''
+      : daysLeft < 0
+        ? bi(`已过期 ${-daysLeft} 天`, `Overdue ${-daysLeft}d`)
+        : daysLeft === 0
+          ? bi('今天到期', 'Due today')
+          : bi(`${daysLeft} 天后到期`, `Due in ${daysLeft}d`);
     return (
       <span>
-        到期日：<b className="mono">{it.expireDate}</b>
+        {bi('到期日：', 'Expires: ')}<b className="mono">{it.expireDate}</b>
         {isWarn && <span className="v5-status-pill is-warn" style={{ marginLeft: 4 }}>{warnText}</span>}
       </span>
     );
@@ -220,11 +273,14 @@ export function AdminView({
   const batchReturnAll = async (batchId: string) => {
     const openBatchLoans = allLogs.filter((l) => l.batchId === batchId && l.action === 'checkout' && l.remainingQty > 0);
     if (!openBatchLoans.length) return;
-    const ok = await confirmDialog('整批核对归还', `将归还批号 ${batchId} 下的 ${openBatchLoans.length} 项未还物料全部剩余数量。`);
+    const ok = await confirmDialog(
+      bi('整批核对归还', 'Return Whole Batch'),
+      bi(`将归还批号 ${batchId} 下的 ${openBatchLoans.length} 项未还物料全部剩余数量。`, `Return all remaining quantities for ${openBatchLoans.length} open item(s) in batch ${batchId}.`),
+    );
     if (!ok) return;
     await attempt(
       () => api.adminBatchReturn({ items: openBatchLoans.map((l) => ({ logId: l.id })), note: `整批归还 (${batchId})` }),
-      `已归还批号 ${batchId} 全部物料`,
+      bi(`已归还批号 ${batchId} 全部物料`, `Returned all items in batch ${batchId}`),
     );
     await refreshAfterMutation();
   };
@@ -233,32 +289,54 @@ export function AdminView({
     <div className="page v5-admin" data-testid="admin">
       <div className="office-mast">
         <h2>{bi('行政与业务工作台', 'Office Workspace')}</h2>
-        <nav className="office-nav" aria-label="办公模块">
-          <button data-testid="admin-tab-agenda" className={tab==='agenda'?'on':''} onClick={()=>setTab('agenda')}>{bi('办公待办','Work Queue')}</button>
-          <button data-testid="admin-tab-skills" className={tab==='skills'?'on':''} onClick={()=>setTab('skills')}>{bi('办公技能','Office Skills')}</button>
-          <button data-testid="admin-tab-invoices" className={tab==='invoices'?'on':''} onClick={()=>setTab('invoices')}>发票档案</button>
-          <button data-testid="admin-tab-sales" className={tab==='sales'?'on':''} onClick={()=>setTab('sales')}>销售台账</button>
-          <button data-testid="admin-tab-purchases" className={tab==='purchases'?'on':''} onClick={()=>setTab('purchases')}>供应商付款</button>
-          <button data-testid="admin-tab-forms" className={tab === 'forms' ? 'on' : ''} onClick={() => setTab('forms')}>{bi('自动制表与归档','Forms & Archive')}</button>
-          <button className={tab === 'phones' ? 'on' : ''} onClick={() => setTab('phones')} data-testid="admin-tab-phones">
-            {bi('手机号与社媒', 'Phones & Social')} ({state.admin.phoneCount})
-          </button>
-          <button className={tab === 'seals' ? 'on' : ''} onClick={() => setTab('seals')} data-testid="admin-tab-seals">
-            {bi('公章与用印', 'Seals & Stamping')} ({state.admin.sealCount})
-          </button>
-          <button className={tab === 'items' ? 'on' : ''} onClick={() => setTab('items')} data-testid="admin-tab-items">
-            {bi('物料登记与领用', 'Supplies & Assets')} ({state.admin.itemCount})
-          </button>
-          <button className={tab === 'counterparties' ? 'on' : ''} onClick={() => setTab('counterparties')} data-testid="admin-tab-counterparties">
-            {bi('客户/达人往来', 'Counterparties')}
-          </button>
-          <button className={tab === 'handover' ? 'on' : ''} onClick={() => setTab('handover')} data-testid="admin-tab-handover">
-            {bi('按人交接清单', 'Handover')}
-          </button>
+        <nav className="office-nav v5-office-nav-groups" aria-label={bi('办公模块', 'Office Modules')}>
+          <div className="v5-office-nav-row">
+            <span className="v5-office-nav-label">{bi('业务与财务', 'Business & Finance')}</span>
+            <button data-testid="admin-tab-agenda" className={tab==='agenda'?'on':''} onClick={()=>setTab('agenda')}>{bi('办公待办','Work Queue')}</button>
+            <button data-testid="admin-tab-skills" className={tab==='skills'?'on':''} onClick={()=>setTab('skills')}>{bi('办公技能','Office Skills')}</button>
+            <button data-testid="admin-tab-invoices" className={tab==='invoices'?'on':''} onClick={()=>setTab('invoices')}>{bi('发票档案','Invoices')}</button>
+            <button data-testid="admin-tab-sales" className={tab==='sales'?'on':''} onClick={()=>setTab('sales')}>{bi('销售台账','Sales')}</button>
+            <button data-testid="admin-tab-purchases" className={tab==='purchases'?'on':''} onClick={()=>setTab('purchases')}>{bi('供应商付款','Purchases')}</button>
+            <button data-testid="admin-tab-forms" className={tab === 'forms' ? 'on' : ''} onClick={() => setTab('forms')}>{bi('自动制表与归档','Forms & Archive')}</button>
+            {!privacyMode && (
+              <button data-testid="admin-tab-expenses" className={tab === 'expenses' ? 'on' : ''} onClick={() => setTab('expenses')}>
+                {bi('报销与备用金', 'Expenses & Advances')}
+              </button>
+            )}
+          </div>
+          <div className="v5-office-nav-row">
+            <span className="v5-office-nav-label">{bi('人事与行政', 'HR & Admin')}</span>
+            {!privacyMode && (
+              <button data-testid="admin-tab-hr" className={tab === 'hr' ? 'on' : ''} onClick={() => setTab('hr')}>
+                {bi('员工花名册', 'HR Roster')}
+              </button>
+            )}
+            <button data-testid="admin-tab-commitments" className={tab === 'commitments' ? 'on' : ''} onClick={() => setTab('commitments')}>
+              {bi('周期与车辆台账', 'Commitments & Fleet')}
+            </button>
+            <button data-testid="admin-tab-procurement" className={tab === 'procurement' ? 'on' : ''} onClick={() => setTab('procurement')}>
+              {bi('请购与比价', 'Procurement')}
+            </button>
+            <button className={tab === 'phones' ? 'on' : ''} onClick={() => setTab('phones')} data-testid="admin-tab-phones">
+              {bi('手机号与社媒', 'Phones & Social')} ({state.admin.phoneCount})
+            </button>
+            <button className={tab === 'seals' ? 'on' : ''} onClick={() => setTab('seals')} data-testid="admin-tab-seals">
+              {bi('公章与用印', 'Seals & Stamping')} ({state.admin.sealCount})
+            </button>
+            <button className={tab === 'items' ? 'on' : ''} onClick={() => setTab('items')} data-testid="admin-tab-items">
+              {bi('物料登记与领用', 'Supplies & Assets')} ({state.admin.itemCount})
+            </button>
+            <button className={tab === 'counterparties' ? 'on' : ''} onClick={() => setTab('counterparties')} data-testid="admin-tab-counterparties">
+              {bi('客户/达人往来', 'Counterparties')}
+            </button>
+            <button className={tab === 'handover' ? 'on' : ''} onClick={() => setTab('handover')} data-testid="admin-tab-handover">
+              {bi('按人交接清单', 'Handover')}
+            </button>
+          </div>
         </nav>
       </div>
 
-      {!['skills','agenda','forms','sales','purchases','invoices'].includes(tab) && <div className="v5-admin-kpis">
+      {!['skills','agenda','forms','sales','purchases','invoices','hr','commitments','expenses','procurement'].includes(tab) && <div className="v5-admin-kpis">
         <div className="v5-stat-card">
           <span className="muted small">{bi('在用工作手机号', 'Work SIM Cards')}</span>
           <b data-testid="admin-kpi-phones">{bi(`${state.admin.phoneCount} 张`, `${state.admin.phoneCount} SIMs`)}</b>
@@ -277,18 +355,18 @@ export function AdminView({
         </div>
       </div>}
 
-      {tab==='skills'?<OfficeSkills ai={state.ai.ready} openForm={key=>{setFormKey(key);setTab('forms');}} openInvoice={id=>{setRecordId(id);setActiveTab('invoices');}}/>:tab==='agenda'?<OfficeAgenda ai={state.ai.ready} version={dataVersion} open={task=>{setRecordId(task.recordId);setActiveTab(task.source);}}/>:tab==='invoices'?<InvoiceDesk initialId={recordId}/>:tab==='sales'||tab==='purchases'?<TradeDesk initialId={recordId} key={tab} kind={tab==='sales'?'销售':'采购'} ai={state.ai.ready} onOpen={key=>{setFormKey(key);setTab('forms');}}/>:tab === 'forms' ? <OfficeForms aiReady={state.ai.ready} initialKey={formKey}/> : tab === 'phones' ? (
+      {tab==='skills'?<OfficeSkills ai={state.ai.ready} openForm={key=>{setFormKey(key);setTab('forms');}} openInvoice={id=>{setRecordId(id);setActiveTab('invoices');}}/>:tab==='agenda'?<OfficeAgenda ai={state.ai.ready} version={dataVersion} open={task=>{setRecordId(task.recordId);setActiveTab(task.source);}}/>:tab==='invoices'?<InvoiceDesk initialId={recordId} onOpenExpense={() => setTab('expenses')} onOpenOrder={(kind, id) => { setRecordId(id); setActiveTab(kind === 'sale' ? 'sales' : 'purchases'); }}/>:tab==='sales'||tab==='purchases'?<TradeDesk initialId={recordId} key={tab} kind={tab==='sales'?'销售':'采购'} ai={state.ai.ready} onOpen={key=>{setFormKey(key);setTab('forms');}}/>:tab === 'forms' ? <OfficeForms aiReady={state.ai.ready} initialKey={formKey}/> : tab === 'hr' && !privacyMode ? <HrRosterView dataVersion={dataVersion} onSelectFile={onSelectFile} onOpenTab={(nextTab) => setTab(nextTab as AdminTab)} onChanged={refreshAfterMutation} /> : tab === 'commitments' ? <CommitmentsDesk dataVersion={dataVersion} onSelectFile={onSelectFile} onChanged={refreshAfterMutation} /> : tab === 'expenses' && !privacyMode ? <ExpenseDesk dataVersion={dataVersion} onSelectFile={onSelectFile} onOpenForms={(key) => { setFormKey(key ?? ''); setTab('forms'); }} onChanged={refreshAfterMutation} /> : tab === 'procurement' ? <ProcurementDesk dataVersion={dataVersion} prefillItem={procPrefillItem} onClearPrefill={() => setProcPrefillItem(null)} onSelectFile={onSelectFile} onOpenForms={(key) => { setFormKey(key ?? ''); setTab('forms'); }} onChanged={refreshAfterMutation} /> : tab === 'phones' ? (
         <div className="v5-admin-section" data-testid="admin-phones-pane">
           <div className="v5-admin-toolbar">
             <input className="input input-sm" value={phoneQ} onChange={(e) => setPhoneQ(e.target.value)} placeholder={bi('搜手机号、别名、保管人、社媒账号或品牌…', 'Search phone, label, holder, or social handle…')} data-testid="admin-phone-q" />
             <select className="input input-sm" value={phonePlatform} onChange={(e) => setPhonePlatform(e.target.value)}>
               <option value="">{bi('全部社媒平台', 'All Platforms')}</option>
-              {allPlatforms.map((p) => <option key={p} value={p}>{p}</option>)}
+              {allPlatforms.map((p) => <option key={p} value={p}>{adminPlatformLabel(p, isEn)}</option>)}
             </select>
             <select className="input input-sm" value={phoneStatus} onChange={(e) => setPhoneStatus(e.target.value)}>
               <option value="">{bi('全部卡状态', 'All Statuses')}</option>
               {(Object.keys(ADMIN_PHONE_STATUS_LABEL) as AdminPhoneStatus[]).map((k) => (
-                <option key={k} value={k}>{ADMIN_PHONE_STATUS_LABEL[k]}</option>
+                <option key={k} value={k}>{adminStatusLabel(ADMIN_PHONE_STATUS_LABEL, ADMIN_PHONE_STATUS_LABEL_EN, k, isEn)}</option>
               ))}
             </select>
             <div className="spacer" />
@@ -326,8 +404,8 @@ export function AdminView({
                       <Icon name="phone" size={16} />
                       <b className="mono">{p.phoneNumber}</b>
                       {p.label && <span className="pill">{p.label}</span>}
-                      <span className={`v5-status-pill st-${p.status}`}>{ADMIN_PHONE_STATUS_LABEL[p.status]}</span>
-                      <span className="muted small">名下 {p.accounts.length} 个社媒账号</span>
+                      <span className={`v5-status-pill st-${p.status}`}>{adminStatusLabel(ADMIN_PHONE_STATUS_LABEL, ADMIN_PHONE_STATUS_LABEL_EN, p.status, isEn)}</span>
+                      <span className="muted small">{bi(`名下 ${p.accounts.length} 个社媒账号`, `${p.accounts.length} bound account(s)`)}</span>
                     </div>
                     <div className="row gap">
                       <button
@@ -335,59 +413,64 @@ export function AdminView({
                         onClick={() => setEditSocial({ phoneId: p.id, phoneLabel: p.label ? `${p.phoneNumber}（${p.label}）` : p.phoneNumber, platform: 'TikTok', accountName: '', operator: p.holder, status: 'active' })}
                         data-testid="admin-social-new"
                       >
-                        <Icon name="plus" size={13} /> 挂社媒账号
+                        <Icon name="plus" size={13} /> {bi('挂社媒账号', 'Bind Account')}
                       </button>
-                      <button className="btn btn-sm" onClick={() => setEditPhone({ ...p })} data-testid="admin-phone-edit">编辑</button>
+                      <button className="btn btn-sm" onClick={() => setEditPhone({ ...p })} data-testid="admin-phone-edit">{bi('编辑', 'Edit')}</button>
                       <button
                         className="btn btn-sm"
                         onClick={async () => {
-                          if (!await confirmDialog('删除手机号', `将删除 ${p.phoneNumber} 及其名下 ${p.accounts.length} 个社媒账号记录。`, '删除', true)) return;
-                          await attempt(() => api.adminDeletePhone(p.id), '已删除手机号');
+                          if (!await confirmDialog(
+                            bi('删除手机号', 'Delete Phone Line'),
+                            bi(`将删除 ${p.phoneNumber} 及其名下 ${p.accounts.length} 个社媒账号记录。`, `Delete ${p.phoneNumber} and its ${p.accounts.length} bound social account(s)?`),
+                            bi('删除', 'Delete'),
+                            true,
+                          )) return;
+                          await attempt(() => api.adminDeletePhone(p.id), bi('已删除手机号', 'Phone deleted'));
                           await refreshAfterMutation();
                         }}
                       >
-                        删除
+                        {bi('删除', 'Delete')}
                       </button>
                     </div>
                   </div>
 
                   <div className="v5-phone-meta">
-                    {p.carrier && <span>运营商：<b>{p.carrier}</b>{p.region ? `（${p.region}）` : ''}</span>}
-                    {p.planInfo && <span>套餐：<b>{p.planInfo}</b></span>}
-                    {p.holder && <span>保管人：<b>{p.holder}</b></span>}
-                    {p.realName && <span>实名主体：<b>{p.realName}</b></span>}
-                    {p.deviceLabel && <span className="v5-device-chip" title="关联的实体手机物料"><Icon name="box" size={12} /> 所在设备：{p.deviceLabel}</span>}
-                    {p.renewDate && <span>续费日：<b className="mono">{p.renewDate}</b></span>}
-                    {p.fileId && <button className="link small" onClick={() => onSelectFile(p.fileId!)}>凭证：{p.fileName}</button>}
+                    {p.carrier && <span>{bi('运营商：', 'Carrier: ')}<b>{p.carrier}</b>{p.region ? `（${p.region}）` : ''}</span>}
+                    {p.planInfo && <span>{bi('套餐：', 'Plan: ')}<b>{p.planInfo}</b></span>}
+                    {p.holder && <span>{bi('保管人：', 'Holder: ')}<b>{p.holder}</b></span>}
+                    {p.realName && <span>{bi('实名主体：', 'Registered To: ')}<b>{p.realName}</b></span>}
+                    {p.deviceLabel && <span className="v5-device-chip" title={bi('关联的实体手机物料', 'Linked hardware device')}><Icon name="box" size={12} /> {bi('所在设备：', 'Device: ')}{p.deviceLabel}</span>}
+                    {p.renewDate && <span>{bi('续费日：', 'Renewal: ')}<b className="mono">{p.renewDate}</b></span>}
+                    {p.fileId && <button className="link small" onClick={() => onSelectFile(p.fileId!)}>{bi('凭证：', 'Voucher: ')}{p.fileName}</button>}
                   </div>
                   {p.note && <div className="muted small">{p.note}</div>}
 
                   <div className="v5-social-nested">
                     <div className="v5-social-nested-head">
-                      <span className="small muted">名下关联社媒 / 运营账号</span>
+                      <span className="small muted">{bi('名下关联社媒 / 运营账号', 'Bound Social & Operations Accounts')}</span>
                     </div>
                     {!p.accounts.length ? (
-                      <div className="muted small">暂未挂载社媒账号，点右上角「+ 挂社媒账号」添加。</div>
+                      <div className="muted small">{bi('暂未挂载社媒账号，点右上角「+ 挂社媒账号」添加。', 'No social accounts bound yet. Click "+ Bind Account" to add one.')}</div>
                     ) : (
                       <div className="v5-social-grid">
                         {p.accounts.map((a) => (
                           <div key={a.id} className="v5-social-row" data-testid="admin-social-row">
                             <div className="row between center">
                               <div className="row gap center">
-                                <span className="pill">{a.platform}</span>
+                                <span className="pill">{adminPlatformLabel(a.platform, isEn)}</span>
                                 <b>{a.accountName}</b>
                                 {a.handle && <span className="mono small muted">{a.handle}</span>}
-                                <span className={`v5-status-pill st-${a.status}`}>{ADMIN_SOCIAL_STATUS_LABEL[a.status]}</span>
+                                <span className={`v5-status-pill st-${a.status}`}>{adminStatusLabel(ADMIN_SOCIAL_STATUS_LABEL, ADMIN_SOCIAL_STATUS_LABEL_EN, a.status, isEn)}</span>
                               </div>
                               <div className="row gap">
                                 {a.publishCount > 0 && (
-                                  <button className="btn btn-xs" onClick={onOpenSocial} title="在社媒素材看该账号排期">
-                                    社媒排期 {a.publishCount}
+                                  <button className="btn btn-xs" onClick={onOpenSocial} title={bi('在社媒素材看该账号排期', 'View schedule in Social Media')}>
+                                    {bi(`社媒排期 ${a.publishCount}`, `Posts ${a.publishCount}`)}
                                   </button>
                                 )}
                                 {a.vaultHint && (
-                                  <button className="btn btn-xs" onClick={onOpenVault} title={`密码保险箱条目提示：${a.vaultHint}`}>
-                                    <Icon name="lock" size={11} /> 保险箱
+                                  <button className="btn btn-xs" onClick={onOpenVault} title={bi(`密码保险箱条目提示：${a.vaultHint}`, `Vault entry hint: ${a.vaultHint}`)}>
+                                    <Icon name="lock" size={11} /> {bi('保险箱', 'Vault')}
                                   </button>
                                 )}
                                 <button
@@ -395,26 +478,31 @@ export function AdminView({
                                   onClick={() => setEditSocial({ ...a, phoneLabel: p.label ? `${p.phoneNumber}（${p.label}）` : p.phoneNumber })}
                                   data-testid="admin-social-edit"
                                 >
-                                  编辑
+                                  {bi('编辑', 'Edit')}
                                 </button>
                                 <button
                                   className="btn btn-xs"
                                   onClick={async () => {
-                                    if (!await confirmDialog('删除社媒账号', `确认从 ${p.phoneNumber} 名下移除【${a.platform}】${a.accountName}？`, '删除', true)) return;
-                                    await attempt(() => api.adminDeleteSocialAccount(a.id), '已移除账号');
+                                    if (!await confirmDialog(
+                                      bi('删除社媒账号', 'Remove Social Account'),
+                                      bi(`确认从 ${p.phoneNumber} 名下移除【${a.platform}】${a.accountName}？`, `Remove [${adminPlatformLabel(a.platform, isEn)}] ${a.accountName} from ${p.phoneNumber}?`),
+                                      bi('删除', 'Delete'),
+                                      true,
+                                    )) return;
+                                    await attempt(() => api.adminDeleteSocialAccount(a.id), bi('已移除账号', 'Account removed'));
                                     await refreshAfterMutation();
                                   }}
                                 >
-                                  删除
+                                  {bi('删除', 'Delete')}
                                 </button>
                               </div>
                             </div>
                             <div className="v5-social-sub">
-                              {a.brand && <span>品牌/业务：<b>{a.brand}</b></span>}
-                              {a.operator && <span>运营人：<b>{a.operator}</b></span>}
-                              {a.boundEmail && <span>绑定邮箱：<b className="mono">{a.boundEmail}</b></span>}
-                              {a.followers && <span>体量：<b>{a.followers}</b></span>}
-                              {a.vaultHint && <span>保险箱对应条目：<b>{a.vaultHint}</b></span>}
+                              {a.brand && <span>{bi('品牌/业务：', 'Brand: ')}<b>{a.brand}</b></span>}
+                              {a.operator && <span>{bi('运营人：', 'Operator: ')}<b>{a.operator}</b></span>}
+                              {a.boundEmail && <span>{bi('绑定邮箱：', 'Email: ')}<b className="mono">{a.boundEmail}</b></span>}
+                              {a.followers && <span>{bi('体量：', 'Followers: ')}<b>{a.followers}</b></span>}
+                              {a.vaultHint && <span>{bi('保险箱对应条目：', 'Vault Entry: ')}<b>{a.vaultHint}</b></span>}
                               {a.profileUrl && <span className="mono small muted">{a.profileUrl}</span>}
                             </div>
                             {a.note && <div className="small muted">{a.note}</div>}
@@ -431,14 +519,14 @@ export function AdminView({
       ) : tab === 'seals' ? (
         <div className="v5-admin-section" data-testid="admin-seals-pane">
           <div className="v5-admin-toolbar">
-            <input className="input input-sm" value={sealQ} onChange={(e) => setSealQ(e.target.value)} placeholder="搜印章名称、编号、保管人、格口位置…" />
+            <input className="input input-sm" value={sealQ} onChange={(e) => setSealQ(e.target.value)} placeholder={bi('搜印章名称、编号、保管人、格口位置…', 'Search seal name, code, custodian, locker…')} />
             <select
               className="input input-sm"
               value={sealFilterId}
               onChange={(e) => setSealFilterId(Number(e.target.value))}
               data-testid="admin-seal-filter"
             >
-              <option value={0}>全部印章</option>
+              <option value={0}>{bi('全部印章', 'All Seals')}</option>
               {allSealItems.map((s) => (
                 <option key={s.id} value={s.id}>{s.code ? `${s.code} · ${s.name}` : s.name}</option>
               ))}
@@ -456,7 +544,7 @@ export function AdminView({
             </button>
             <button
               className="btn btn-sm"
-              onClick={() => attempt(async () => { const md = await api.adminExportSealLedger({ itemId: sealFilterId || undefined }); await api.copyText(md); }, '已复制《用印审计台账》Markdown')}
+              onClick={() => attempt(async () => { const md = await api.adminExportSealLedger({ itemId: sealFilterId || undefined }); await api.copyText(md); }, bi('已复制《用印审计台账》Markdown', 'Copied Seal Audit Ledger Markdown'))}
               data-testid="admin-seal-ledger-copy"
             >
               <Icon name="copy" size={14} /> {bi('复制《用印台账》', 'Copy Seal Ledger')}
@@ -517,45 +605,45 @@ export function AdminView({
               {sealItems.map((seal) => (
                 <div key={seal.id} className="v5-seal-card" data-testid="admin-seal-card">
                   <div className="v5-seal-thumb">
-                    {seal.sealImage ? <img src={seal.sealImage} alt={seal.name} /> : <span className="muted small">无章图</span>}
+                    {seal.sealImage ? <img src={seal.sealImage} alt={seal.name} /> : <span className="muted small">{bi('无章图', 'No Image')}</span>}
                   </div>
                   <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
                     <div className="row between center wrap gap">
                       <div className="row gap center wrap">
                         {seal.code && <span className="pill mono">{seal.code}</span>}
                         <b>{seal.name}</b>
-                        {seal.hasSealPin && <span className="pill" title="已启用用印口令保护"><Icon name="lock" size={11} /> 口令保护</span>}
+                        {seal.hasSealPin && <span className="pill" title={bi('已启用用印口令保护', 'PIN-protected seal')}><Icon name="lock" size={11} /> {bi('口令保护', 'PIN Lock')}</span>}
                         {seal.openLoanQty > 0 ? (
-                          <span className="v5-status-pill is-warn">外带未还 ({seal.openLoanQty}{seal.unit})</span>
+                          <span className="v5-status-pill is-warn">{bi(`外带未还 (${seal.openLoanQty}${seal.unit})`, `Checked Out (${seal.openLoanQty})`)}</span>
                         ) : (
-                          <span className="v5-status-pill st-active">在柜可调用</span>
+                          <span className="v5-status-pill st-active">{bi('在柜可调用', 'In Cabinet')}</span>
                         )}
                       </div>
                       <div className="row gap wrap">
                         <button
                           className="btn btn-xs btn-primary"
                           disabled={seal.status === 'retired' || !seal.sealImage}
-                          title={seal.sealImage ? '在 PDF / 图片上视觉盖章' : '请先点「编辑」上传或抠图印章 PNG'}
+                          title={seal.sealImage ? bi('在 PDF / 图片上视觉盖章', 'Stamp onto PDF or image') : bi('请先点「编辑」上传或抠图印章 PNG', 'Click Edit to upload or cut out a seal PNG first')}
                           onClick={() => onOpenSealStudio(seal.id)}
                           data-testid="seal-apply-btn"
                         >
-                          软件盖章
+                          {bi('软件盖章', 'Digital Stamp')}
                         </button>
                         <button className="btn btn-xs" disabled={seal.status === 'retired'} onClick={() => setCabinetSealTarget(seal)} data-testid="seal-cabinet-btn">
-                          在柜用印
+                          {bi('在柜用印', 'Physical Seal')}
                         </button>
                         <button className="btn btn-xs" disabled={seal.availableQty <= 0 || seal.status === 'retired'} onClick={() => setCheckoutTarget(seal)} data-testid="seal-checkout-btn">
-                          外带借出
+                          {bi('外带借出', 'Check Out')}
                         </button>
-                        <button className="btn btn-xs" onClick={() => setEditItem({ ...seal })} data-testid="seal-edit-btn">编辑</button>
+                        <button className="btn btn-xs" onClick={() => setEditItem({ ...seal })} data-testid="seal-edit-btn">{bi('编辑', 'Edit')}</button>
                       </div>
                     </div>
                     <div className="v5-item-meta">
-                      <span>尺寸：<b className="mono">{seal.sealMm} mm</b></span>
-                      {seal.custodian && <span>保管人：<b>{seal.custodian}</b></span>}
-                      {seal.location && <span>存放格口：<b>{seal.location}</b></span>}
+                      <span>{bi('尺寸：', 'Size: ')}<b className="mono">{seal.sealMm} mm</b></span>
+                      {seal.custodian && <span>{bi('保管人：', 'Custodian: ')}<b>{seal.custodian}</b></span>}
+                      {seal.location && <span>{bi('存放格口：', 'Cabinet Slot: ')}<b>{seal.location}</b></span>}
                       {renderExpireMeta(seal)}
-                      {seal.fileId && <button className="link small" onClick={() => onSelectFile(seal.fileId!)}>备案件：{seal.fileName}</button>}
+                      {seal.fileId && <button className="link small" onClick={() => onSelectFile(seal.fileId!)}>{bi('备案件：', 'Record: ')}{seal.fileName}</button>}
                     </div>
                     {seal.note && <div className="muted small">{seal.note}</div>}
                   </div>
@@ -589,7 +677,7 @@ export function AdminView({
                       <td className="mono small muted">{fmtDate(l.createdAt, true)}</td>
                       <td>
                         <span className={`v5-status-pill log-${l.action}`}>
-                          {formatAdminLogAction(l.action, l.itemMode, l.sealMeta?.mode)}
+                          {formatAdminLogAction(l.action, l.itemMode, l.sealMeta?.mode, isEn)}
                         </span>
                       </td>
                       <td>
@@ -600,27 +688,27 @@ export function AdminView({
                       <td>{l.counterparty || <span className="muted">—</span>}</td>
                       <td className="small">
                         {l.purpose || '—'}
-                        {l.sealMeta?.approver && <span className="muted"> · 批：{l.sealMeta.approver}</span>}
+                        {l.sealMeta?.approver && <span className="muted">{bi(` · 批：${l.sealMeta.approver}`, ` · Approver: ${l.sealMeta.approver}`)}</span>}
                         {l.sealMeta?.auditCode && <span className="pill mono" style={{ marginLeft: 4 }}>{l.sealMeta.auditCode}</span>}
-                        {l.sealMeta?.watermarkText && <div className="muted small">水印：{l.sealMeta.watermarkText}</div>}
+                        {l.sealMeta?.watermarkText && <div className="muted small">{bi('水印：', 'Watermark: ')}{l.sealMeta.watermarkText}</div>}
                       </td>
                       <td className="small">
                         {l.action === 'seal'
-                          ? `${l.sealMeta?.copies ?? l.qty} 份${l.sealMeta?.crossPage ? ' · 含骑缝' : ''}`
-                          : `${l.qty}${l.itemUnit}${l.remainingQty > 0 ? `（未还 ${l.remainingQty}）` : ''}`}
+                          ? bi(`${l.sealMeta?.copies ?? l.qty} 份${l.sealMeta?.crossPage ? ' · 含骑缝' : ''}`, `${l.sealMeta?.copies ?? l.qty} cop.${l.sealMeta?.crossPage ? ' · Split' : ''}`)
+                          : bi(`${l.qty}${l.itemUnit}${l.remainingQty > 0 ? `（未还 ${l.remainingQty}）` : ''}`, `${l.qty} ${l.itemUnit}${l.remainingQty > 0 ? ` (${l.remainingQty} open)` : ''}`)}
                       </td>
                       <td className="small">
                         {l.fileId ? (
                           <button className="link small" onClick={() => onSelectFile(l.fileId!)} data-testid="seal-log-file-link">{l.fileName}</button>
                         ) : l.fileName ? (
-                          <span className="muted">{l.fileName}（已移出索引）</span>
+                          <span className="muted">{l.fileName}{bi('（已移出索引）', ' (unindexed)')}</span>
                         ) : (
                           <span className="muted">—</span>
                         )}
                       </td>
                       <td>
                         {l.remainingQty > 0 && (
-                          <button className="btn btn-xs btn-primary" onClick={() => setReturnTarget(l)}>归还</button>
+                          <button className="btn btn-xs btn-primary" onClick={() => setReturnTarget(l)}>{bi('归还', 'Return')}</button>
                         )}
                       </td>
                     </tr>
@@ -636,7 +724,7 @@ export function AdminView({
             <input className="input input-sm" value={itemQ} onChange={(e) => setItemQ(e.target.value)} placeholder={bi('搜编号、名称、规格、位置、供应商…', 'Search code, name, spec, location, supplier…')} data-testid="admin-item-q" />
             <select className="input input-sm" value={itemCat} onChange={(e) => setItemCat(e.target.value)}>
               <option value="">{bi('全部分类', 'All Categories')}</option>
-              {ADMIN_ITEM_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {ADMIN_ITEM_CATEGORIES.map((c) => <option key={c} value={c}>{adminCategoryLabel(c, isEn)}</option>)}
             </select>
             <select className="input input-sm" value={itemMode} onChange={(e) => setItemMode(e.target.value)}>
               <option value="">{bi('全部类型', 'All Modes')}</option>
@@ -659,17 +747,17 @@ export function AdminView({
               onClick={() => setEditItem({ name: '', category: '工作手机', mode: 'reusable', unit: '台', totalQty: 1, minStock: 0, status: 'normal' })}
               data-testid="admin-item-new"
             >
-              <Icon name="plus" size={14} /> 登记物料 / 资产
+              <Icon name="plus" size={14} /> {bi('登记物料 / 资产', 'Register Item / Asset')}
             </button>
           </div>
 
           {!items.length ? (
             <div className="empty-state">
               <Icon name="box" size={32} />
-              <h3>还没有登记物料或设备</h3>
-              <p>可以登记工作手机、拍摄器材、样品展品、宣传折页、印章证照与办公耗材，记录领用、借出归还、盘点核销和补货流水。</p>
+              <h3>{bi('还没有登记物料或设备', 'No Supplies or Assets Registered')}</h3>
+              <p>{bi('可以登记工作手机、拍摄器材、样品展品、宣传折页、印章证照与办公耗材，记录领用、借出归还、盘点核销和补货流水。', 'Track work phones, camera gear, samples, brochures, seals, and consumables with full check-out, return, stock adjust, and restock logs.')}</p>
               <button className="btn btn-primary" onClick={() => setEditItem({ name: '', category: '工作手机', mode: 'reusable', unit: '台', totalQty: 1, minStock: 0, status: 'normal' })}>
-                登记第一件物料
+                {bi('登记第一件物料', 'Register First Item')}
               </button>
             </div>
           ) : (
@@ -680,10 +768,10 @@ export function AdminView({
                     <div className="row gap center wrap">
                       {it.code && <span className="pill mono">{it.code}</span>}
                       <b>{it.name}</b>
-                      <span className="pill">{it.category}</span>
-                      <span className={`v5-status-pill mode-${it.mode}`}>{it.mode === 'reusable' ? '可借还' : '消耗品'}</span>
-                      {it.status !== 'normal' && <span className={`v5-status-pill st-${it.status}`}>{ADMIN_ITEM_STATUS_LABEL[it.status]}</span>}
-                      {it.lowStock && <span className="v5-status-pill is-warn">库存低于预警线 ({it.minStock}{it.unit})</span>}
+                      <span className="pill">{adminCategoryLabel(it.category, isEn)}</span>
+                      <span className={`v5-status-pill mode-${it.mode}`}>{it.mode === 'reusable' ? bi('可借还', 'Reusable') : bi('消耗品', 'Consumable')}</span>
+                      {it.status !== 'normal' && <span className={`v5-status-pill st-${it.status}`}>{adminStatusLabel(ADMIN_ITEM_STATUS_LABEL, ADMIN_ITEM_STATUS_LABEL_EN, it.status, isEn)}</span>}
+                      {it.lowStock && <span className="v5-status-pill is-warn">{bi(`库存低于预警线 (${it.minStock}${it.unit})`, `Low Stock (min ${it.minStock})`)}</span>}
                     </div>
                     <div className="row gap wrap">
                       <button
@@ -692,37 +780,54 @@ export function AdminView({
                         onClick={() => setCheckoutTarget(it)}
                         data-testid="admin-item-checkout"
                       >
-                        {it.mode === 'reusable' ? '借出登记' : '领用出库'}
+                        {it.mode === 'reusable' ? bi('借出登记', 'Check Out') : bi('领用出库', 'Issue')}
                       </button>
-                      <button className="btn btn-sm" onClick={() => setRestockTarget(it)} data-testid="admin-item-restock">补货入库</button>
-                      <button className="btn btn-sm" onClick={() => setAdjustTarget(it)} data-testid="admin-item-adjust">盘点/核销</button>
-                      <button className="btn btn-sm" onClick={() => setEditItem({ ...it })}>编辑</button>
+                      {it.lowStock && (
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setProcPrefillItem(it);
+                            setTab('procurement');
+                          }}
+                          data-testid="admin-item-req"
+                        >
+                          {bi('发起请购', 'Requisition')}
+                        </button>
+                      )}
+                      <button className="btn btn-sm" onClick={() => setRestockTarget(it)} data-testid="admin-item-restock">{bi('补货入库', 'Restock')}</button>
+                      <button className="btn btn-sm" onClick={() => setAdjustTarget(it)} data-testid="admin-item-adjust">{bi('盘点/核销', 'Adjust')}</button>
+                      <button className="btn btn-sm" onClick={() => setEditItem({ ...it })}>{bi('编辑', 'Edit')}</button>
                       <button
                         className="btn btn-sm"
                         onClick={async () => {
-                          if (!await confirmDialog('删除物料台账', `确认删除「${it.name}」及其所有领用流水？`, '删除', true)) return;
-                          await attempt(() => api.adminDeleteItem(it.id), '已删除物料');
+                          if (!await confirmDialog(
+                            bi('删除物料台账', 'Delete Item'),
+                            bi(`确认删除「${it.name}」及其所有领用流水？`, `Delete "${it.name}" and all its transaction logs?`),
+                            bi('删除', 'Delete'),
+                            true,
+                          )) return;
+                          await attempt(() => api.adminDeleteItem(it.id), bi('已删除物料', 'Item deleted'));
                           await refreshAfterMutation();
                         }}
                       >
-                        删除
+                        {bi('删除', 'Delete')}
                       </button>
                     </div>
                   </div>
                   <div className="v5-item-meta">
-                    <span>库存：<b>{it.availableQty}</b> / {it.totalQty} {it.unit}{it.openLoanQty > 0 ? `（借出未还 ${it.openLoanQty}${it.unit}）` : ''}</span>
-                    {it.spec && <span>规格：<b>{it.spec}</b></span>}
-                    {it.location && <span>存放点：<b>{it.location}</b></span>}
-                    {it.custodian && <span>默认保管人：<b>{it.custodian}</b></span>}
+                    <span>{bi('库存：', 'Stock: ')}<b>{it.availableQty}</b> / {it.totalQty} {it.unit}{it.openLoanQty > 0 ? bi(`（借出未还 ${it.openLoanQty}${it.unit}）`, ` (${it.openLoanQty} out)`) : ''}</span>
+                    {it.spec && <span>{bi('规格：', 'Spec: ')}<b>{it.spec}</b></span>}
+                    {it.location && <span>{bi('存放点：', 'Location: ')}<b>{it.location}</b></span>}
+                    {it.custodian && <span>{bi('默认保管人：', 'Custodian: ')}<b>{it.custodian}</b></span>}
                     {renderExpireMeta(it)}
-                    {it.supplier && <span>供应商：<b>{it.supplier}</b></span>}
-                    {it.unitPrice && <span>单价/MOQ：<b>{it.unitPrice}</b></span>}
+                    {it.supplier && <span>{bi('供应商：', 'Supplier: ')}<b>{it.supplier}</b></span>}
+                    {it.unitPrice && <span>{bi('单价/MOQ：', 'Price/MOQ: ')}<b>{it.unitPrice}</b></span>}
                     {it.linkedPhones.map((ph) => (
                       <span key={ph.id} className="v5-device-chip" onClick={() => setTab('phones')} style={{ cursor: 'pointer' }}>
-                        <Icon name="phone" size={12} /> 绑定手机号：{ph.phoneNumber}{ph.label ? `（${ph.label}）` : ''}
+                        <Icon name="phone" size={12} /> {bi('绑定手机号：', 'Linked SIM: ')}{ph.phoneNumber}{ph.label ? `（${ph.label}）` : ''}
                       </span>
                     ))}
-                    {it.fileId && <button className="link small" onClick={() => onSelectFile(it.fileId!)}>关联文件：{it.fileName}</button>}
+                    {it.fileId && <button className="link small" onClick={() => onSelectFile(it.fileId!)}>{bi('关联文件：', 'File: ')}{it.fileName}</button>}
                   </div>
                   {it.note && <div className="muted small">{it.note}</div>}
                 </div>
@@ -732,7 +837,7 @@ export function AdminView({
 
           <div className="v5-admin-logs-panel">
             <div className="row between center wrap gap">
-              <h3>领用 / 借还 / 盘点 / 用印全流水</h3>
+              <h3>{bi('领用 / 借还 / 盘点 / 用印全流水', 'Full Transaction & Seal Audit Log')}</h3>
               <div className="row center gap wrap">
                 <input
                   className="input input-sm"
@@ -744,27 +849,27 @@ export function AdminView({
                 />
                 <label className="checkbox small">
                   <input type="checkbox" checked={onlySamples} onChange={(e) => setOnlySamples(e.target.checked)} data-testid="admin-only-samples" />
-                  仅看寄样/外部往来
+                  {bi('仅看寄样/外部往来', 'Samples / External Only')}
                 </label>
                 <label className="checkbox small">
                   <input type="checkbox" checked={onlyOpenLoans} onChange={(e) => setOnlyOpenLoans(e.target.checked)} data-testid="admin-only-open-loans" />
-                  仅看待归还借用
+                  {bi('仅看待归还借用', 'Open Loans Only')}
                 </label>
               </div>
             </div>
             {!logs.length ? (
-              <div className="muted small" style={{ padding: '8px 0' }}>暂无登记流水。</div>
+              <div className="muted small" style={{ padding: '8px 0' }}>{bi('暂无登记流水。', 'No transactions logged yet.')}</div>
             ) : (
               <table className="table v5-admin-log-table" data-testid="admin-log-table">
                 <thead>
                   <tr>
-                    <th>时间</th>
-                    <th>动作</th>
-                    <th>物料</th>
-                    <th>数量</th>
-                    <th>经办/领用人</th>
-                    <th>用途 / 对方 / 快递</th>
-                    <th>状态 / 留档文件</th>
+                    <th>{bi('时间', 'Time')}</th>
+                    <th>{bi('动作', 'Action')}</th>
+                    <th>{bi('物料', 'Item')}</th>
+                    <th>{bi('数量', 'Qty')}</th>
+                    <th>{bi('经办/领用人', 'Person')}</th>
+                    <th>{bi('用途 / 对方 / 快递', 'Purpose / Party / Tracking')}</th>
+                    <th>{bi('状态 / 留档文件', 'Status / File')}</th>
                     <th />
                   </tr>
                 </thead>
@@ -774,24 +879,29 @@ export function AdminView({
                       <td className="mono small muted">{fmtDate(l.createdAt, true)}</td>
                       <td>
                         <span className={`v5-status-pill log-${l.action}`}>
-                          {formatAdminLogAction(l.action, l.itemMode, l.sealMeta?.mode)}
+                          {formatAdminLogAction(l.action, l.itemMode, l.sealMeta?.mode, isEn)}
                         </span>
                       </td>
                       <td>
                         <b>{l.itemName}</b>
-                        {l.batchId && <span className="pill mono" style={{ marginLeft: 4 }}>批 {l.batchId.slice(0, 8)}</span>}
+                        {l.batchId && <span className="pill mono" style={{ marginLeft: 4 }}>{bi('批 ', 'Batch ')}{l.batchId.slice(0, 8)}</span>}
                       </td>
                       <td className="mono">{l.qty} {l.itemUnit}</td>
                       <td>{l.person}</td>
                       <td className="small muted">
-                        {[l.department, l.purpose, l.counterparty ? `对象:${l.counterparty}` : '', l.trackingNo ? `快递:${l.trackingNo}` : ''].filter(Boolean).join(' · ') || '—'}
+                        {[
+                          l.department,
+                          l.purpose,
+                          l.counterparty ? `${bi('对象:', 'Party:')}${l.counterparty}` : '',
+                          l.trackingNo ? `${bi('快递:', 'Tracking:')}${l.trackingNo}` : '',
+                        ].filter(Boolean).join(' · ') || '—'}
                       </td>
                       <td className="small">
                         {l.action === 'checkout' && l.itemMode === 'reusable' ? (
                           l.remainingQty > 0 ? (
-                            <span className="v5-loan-open">未还 {l.remainingQty}{l.itemUnit}{l.dueDate ? ` · 应还 ${l.dueDate}` : ''}</span>
+                            <span className="v5-loan-open">{bi(`未还 ${l.remainingQty}${l.itemUnit}${l.dueDate ? ` · 应还 ${l.dueDate}` : ''}`, `${l.remainingQty} open${l.dueDate ? ` · due ${l.dueDate}` : ''}`)}</span>
                           ) : (
-                            <span className="muted">已全部归还/平账</span>
+                            <span className="muted">{bi('已全部归还/平账', 'Returned / Settled')}</span>
                           )
                         ) : (
                           <span className="muted">{l.note || '—'}</span>
@@ -802,16 +912,16 @@ export function AdminView({
                               className="input input-xs"
                               value={l.sampleStatus}
                               onChange={async (e) => {
-                                await attempt(() => api.adminUpdateSample(l.id, { sampleStatus: e.target.value as SampleStatus }), '已更新寄样状态');
+                                await attempt(() => api.adminUpdateSample(l.id, { sampleStatus: e.target.value as SampleStatus }), bi('已更新寄样状态', 'Sample status updated'));
                                 await refreshAfterMutation();
                               }}
                               data-testid="admin-log-sample-status"
                             >
                               {(Object.keys(SAMPLE_STATUS_LABEL) as SampleStatus[]).map((k) => (
-                                <option key={k || 'none'} value={k}>{SAMPLE_STATUS_LABEL[k]}</option>
+                                <option key={k || 'none'} value={k}>{adminStatusLabel(SAMPLE_STATUS_LABEL, SAMPLE_STATUS_LABEL_EN, k, isEn)}</option>
                               ))}
                             </select>
-                            {l.followUpDate && <span className="v5-status-pill">跟进 {l.followUpDate}</span>}
+                            {l.followUpDate && <span className="v5-status-pill">{bi(`跟进 ${l.followUpDate}`, `Follow-up ${l.followUpDate}`)}</span>}
                           </span>
                         )}
                         {l.fileId && (
@@ -825,11 +935,11 @@ export function AdminView({
                         {l.remainingQty > 0 && (
                           <>
                             <button className="btn btn-xs btn-primary" onClick={() => setReturnTarget(l)} data-testid="admin-loan-return">
-                              归还
+                              {bi('归还', 'Return')}
                             </button>
                             {l.batchId && (
                               <button className="btn btn-xs" onClick={() => void batchReturnAll(l.batchId)} data-testid="admin-batch-return">
-                                整批还
+                                {bi('整批还', 'Return Batch')}
                               </button>
                             )}
                           </>
@@ -870,10 +980,33 @@ export function AdminView({
                   <div className="v5-cp-head">
                     <div className="row center gap wrap">
                       <b>{d.name}</b>
-                      {d.activeSampleCount > 0 && <span className="v5-status-pill is-warn">{d.activeSampleCount} 笔跟进中</span>}
+                      {d.activeSampleCount > 0 && <span className="v5-status-pill is-warn">{bi(`${d.activeSampleCount} 笔跟进中`, `${d.activeSampleCount} active`)}</span>}
                       <span className="muted small">
-                        寄样/领用 {d.sampleLogs.length} · 用印 {d.sealLogs.length} · 关联文件 {d.files.length} · 社媒排期 {d.publishRecords.length}
+                        {bi(
+                          `寄样/领用 ${d.sampleLogs.length} · 用印 ${d.sealLogs.length} · 关联文件 ${d.files.length} · 社媒排期 ${d.publishRecords.length}`,
+                          `Samples ${d.sampleLogs.length} · Seals ${d.sealLogs.length} · Files ${d.files.length} · Social ${d.publishRecords.length}`,
+                        )}
                       </span>
+                      {(d.tradeOrders ?? 0) > 0 && (
+                        <button type="button" className="link small" onClick={() => setTab('sales')} data-testid="admin-cp-jump-trade">
+                          {bi(`台账订单 ${d.tradeOrders}`, `Orders ${d.tradeOrders}`)}
+                        </button>
+                      )}
+                      {(d.invoices ?? 0) > 0 && (
+                        <button type="button" className="link small" onClick={() => setTab('invoices')} data-testid="admin-cp-jump-invoices">
+                          {bi(`发票 ${d.invoices}`, `Invoices ${d.invoices}`)}
+                        </button>
+                      )}
+                      {(d.commitments ?? 0) > 0 && (
+                        <button type="button" className="link small" onClick={() => setTab('commitments')} data-testid="admin-cp-jump-commitments">
+                          {bi(`周期事项 ${d.commitments}`, `Commitments ${d.commitments}`)}
+                        </button>
+                      )}
+                      {(d.quotes ?? 0) > 0 && (
+                        <button type="button" className="link small" onClick={() => setTab('procurement')} data-testid="admin-cp-jump-quotes">
+                          {bi(`比价报价 ${d.quotes}`, `Quotes ${d.quotes}`)}
+                        </button>
+                      )}
                     </div>
                     <button
                       className="btn btn-sm btn-primary"
@@ -895,13 +1028,13 @@ export function AdminView({
 
                   {d.sampleLogs.length > 0 && (
                     <div className="v5-cp-section">
-                      <span className="small muted">寄样 / 物料往来</span>
+                      <span className="small muted">{bi('寄样 / 物料往来', 'Samples & Item Transfers')}</span>
                       <div className="v5-cp-rows">
                         {d.sampleLogs.map((l) => (
                           <div key={l.id} className="v5-cp-row">
                             <span>
                               <b>{l.itemName}</b> × {l.qty}{l.itemUnit}
-                              {l.trackingNo && <span className="pill mono" style={{ marginLeft: 6 }}>单号 {l.trackingNo}</span>}
+                              {l.trackingNo && <span className="pill mono" style={{ marginLeft: 6 }}>{bi('单号 ', 'Track ')}{l.trackingNo}</span>}
                               {l.purpose && <span className="muted small"> · {l.purpose}</span>}
                             </span>
                             <div className="row center gap wrap">
@@ -909,22 +1042,22 @@ export function AdminView({
                                 className="input input-xs"
                                 value={l.sampleStatus}
                                 onChange={async (e) => {
-                                  await attempt(() => api.adminUpdateSample(l.id, { sampleStatus: e.target.value as SampleStatus }), '已更新寄样状态');
+                                  await attempt(() => api.adminUpdateSample(l.id, { sampleStatus: e.target.value as SampleStatus }), bi('已更新寄样状态', 'Sample status updated'));
                                   await refreshAfterMutation();
                                 }}
                                 data-testid="admin-cp-sample-status"
                               >
                                 {(Object.keys(SAMPLE_STATUS_LABEL) as SampleStatus[]).map((k) => (
-                                  <option key={k || 'none'} value={k}>{SAMPLE_STATUS_LABEL[k]}</option>
+                                  <option key={k || 'none'} value={k}>{adminStatusLabel(SAMPLE_STATUS_LABEL, SAMPLE_STATUS_LABEL_EN, k, isEn)}</option>
                                 ))}
                               </select>
                               <input
                                 className="input input-xs"
                                 type="date"
                                 value={l.followUpDate}
-                                title="寄样跟进 / 催片提醒日"
+                                title={bi('寄样跟进 / 催片提醒日', 'Sample follow-up reminder date')}
                                 onChange={async (e) => {
-                                  await attempt(() => api.adminUpdateSample(l.id, { followUpDate: e.target.value }), '已更新跟进日');
+                                  await attempt(() => api.adminUpdateSample(l.id, { followUpDate: e.target.value }), bi('已更新跟进日', 'Follow-up date updated'));
                                   await refreshAfterMutation();
                                 }}
                                 data-testid="admin-cp-followup"
@@ -938,7 +1071,7 @@ export function AdminView({
 
                   {d.sealLogs.length > 0 && (
                     <div className="v5-cp-section">
-                      <span className="small muted">用印记录</span>
+                      <span className="small muted">{bi('用印记录', 'Seal History')}</span>
                       <div className="row gap wrap">
                         {d.sealLogs.map((s) => (
                           <span key={s.id} className="pill">
@@ -953,7 +1086,7 @@ export function AdminView({
 
                   {d.files.length > 0 && (
                     <div className="v5-cp-section">
-                      <span className="small muted">关联文件</span>
+                      <span className="small muted">{bi('关联文件', 'Linked Files')}</span>
                       <div className="row gap wrap">
                         {d.files.map((f) => (
                           <button key={f.id} className="link small" onClick={() => onSelectFile(f.id)}>{f.name}</button>
@@ -965,13 +1098,13 @@ export function AdminView({
                   {d.publishRecords.length > 0 && (
                     <div className="v5-cp-section">
                       <div className="row between center">
-                        <span className="small muted">关联社媒排期</span>
+                        <span className="small muted">{bi('关联社媒排期', 'Linked Social Schedules')}</span>
                         <button className="link small" onClick={onOpenSocial}>{bi('前往社媒看板', 'Open Social Board')}</button>
                       </div>
                       <div className="row gap wrap">
                         {d.publishRecords.map((p) => (
                           <span key={p.id} className="pill">
-                            【{p.platform}】{p.account || p.brand || '未指定账号'} · {p.status}{p.date ? ` · ${p.date}` : ''}
+                            【{adminPlatformLabel(p.platform, isEn)}】{p.account || p.brand || bi('未指定账号', 'Unassigned')} · {p.status}{p.date ? ` · ${p.date}` : ''}
                           </span>
                         ))}
                       </div>
@@ -1021,16 +1154,16 @@ export function AdminView({
             <div className="v5-handover-grid">
               <div className="v5-result-panel">
                 <div className="row between center">
-                  <b>一、未归还借用物料（{handover.openLoans.length} 笔）</b>
+                  <b>{bi(`一、未归还借用物料（${handover.openLoans.length} 笔）`, `1. Unreturned Equipment Loans (${handover.openLoans.length})`)}</b>
                 </div>
                 {!handover.openLoans.length ? (
-                  <p className="muted small">无未归还借用。</p>
+                  <p className="muted small">{bi('无未归还借用。', 'No unreturned loans.')}</p>
                 ) : (
                   <div className="v5-handover-list">
                     {handover.openLoans.map((l) => (
                       <div key={l.id} className="row between center v5-handover-item">
-                        <span><b>{l.itemName}</b> · 未还 {l.remainingQty}{l.itemUnit}{l.dueDate ? `（应还 ${l.dueDate}）` : ''}</span>
-                        <button className="btn btn-xs btn-primary" onClick={() => setReturnTarget(l)}>办理归还</button>
+                        <span><b>{l.itemName}</b> · {bi(`未还 ${l.remainingQty}${l.itemUnit}${l.dueDate ? `（应还 ${l.dueDate}）` : ''}`, `${l.remainingQty} open${l.dueDate ? ` (due ${l.dueDate})` : ''}`)}</span>
+                        <button className="btn btn-xs btn-primary" onClick={() => setReturnTarget(l)}>{bi('办理归还', 'Return')}</button>
                       </div>
                     ))}
                   </div>
@@ -1038,9 +1171,9 @@ export function AdminView({
               </div>
 
               <div className="v5-result-panel">
-                <b>二、保管工作手机号及绑定社媒账号（{handover.phones.length} 张卡）</b>
+                <b>{bi(`二、保管工作手机号及绑定社媒账号（${handover.phones.length} 张卡）`, `2. Held Work SIMs & Bound Accounts (${handover.phones.length})`)}</b>
                 {!handover.phones.length ? (
-                  <p className="muted small">名下暂无保管的工作手机号。</p>
+                  <p className="muted small">{bi('名下暂无保管的工作手机号。', 'No work SIM cards held.')}</p>
                 ) : (
                   <div className="v5-handover-list">
                     {handover.phones.map((p) => (
@@ -1048,8 +1181,8 @@ export function AdminView({
                         <div><b className="mono">{p.phoneNumber}</b> {p.label && <span className="pill">{p.label}</span>} {p.deviceLabel && <span className="muted small">· {p.deviceLabel}</span>}</div>
                         <div className="v5-handover-sub">
                           {p.accounts.length ? p.accounts.map((a) => (
-                            <span key={a.id} className="pill">【{a.platform}】{a.accountName}{a.handle ? ` (${a.handle})` : ''}</span>
-                          )) : <span className="muted small">暂无挂载社媒账号</span>}
+                            <span key={a.id} className="pill">【{adminPlatformLabel(a.platform, isEn)}】{a.accountName}{a.handle ? ` (${a.handle})` : ''}</span>
+                          )) : <span className="muted small">{bi('暂无挂载社媒账号', 'No bound social accounts')}</span>}
                         </div>
                       </div>
                     ))}
@@ -1058,14 +1191,14 @@ export function AdminView({
               </div>
 
               <div className="v5-result-panel">
-                <b>三、参与运营的其它社媒账号（{handover.operatedAccounts.length} 个）</b>
+                <b>{bi(`三、参与运营的其它社媒账号（${handover.operatedAccounts.length} 个）`, `3. Other Operated Social Accounts (${handover.operatedAccounts.length})`)}</b>
                 {!handover.operatedAccounts.length ? (
-                  <p className="muted small">无。</p>
+                  <p className="muted small">{bi('无。', 'None.')}</p>
                 ) : (
                   <div className="v5-handover-list">
                     {handover.operatedAccounts.map((a) => (
                       <div key={a.id} className="v5-handover-item">
-                        <b>【{a.platform}】{a.accountName}</b> · 绑卡 <span className="mono">{a.phoneNumber}</span>（保管人：{a.phoneHolder || '未填'}）
+                        <b>【{adminPlatformLabel(a.platform, isEn)}】{a.accountName}</b> · {bi('绑卡 ', 'SIM ')}<span className="mono">{a.phoneNumber}</span>{bi(`（保管人：${a.phoneHolder || '未填'}）`, ` (Holder: ${a.phoneHolder || 'Unset'})`)}
                       </div>
                     ))}
                   </div>
@@ -1073,14 +1206,14 @@ export function AdminView({
               </div>
 
               <div className="v5-result-panel" data-testid="admin-handover-custodians">
-                <b>四、作为默认责任人保管的资产 / 印章（{handover.custodianItems.length} 项）</b>
+                <b>{bi(`四、作为默认责任人保管的资产 / 印章（${handover.custodianItems.length} 项）`, `4. Custodian Assets & Seals (${handover.custodianItems.length})`)}</b>
                 {!handover.custodianItems.length ? (
-                  <p className="muted small">无默认保管资产。</p>
+                  <p className="muted small">{bi('无默认保管资产。', 'No custodian items.')}</p>
                 ) : (
                   <div className="v5-handover-list">
                     {handover.custodianItems.map((i) => (
                       <div key={i.id} className="v5-handover-item">
-                        <b>{i.name}</b>{i.code ? `（${i.code}）` : ''} · {i.category} · 在库 {i.availableQty}/{i.totalQty}{i.unit}{i.location ? ` · 位置：${i.location}` : ''}
+                        <b>{i.name}</b>{i.code ? `（${i.code}）` : ''} · {adminCategoryLabel(i.category, isEn)} · {bi(`在库 ${i.availableQty}/${i.totalQty}${i.unit}`, `In Stock ${i.availableQty}/${i.totalQty}`)}{i.location ? bi(` · 位置：${i.location}`, ` · Loc: ${i.location}`) : ''}
                       </div>
                     ))}
                   </div>
@@ -1088,7 +1221,7 @@ export function AdminView({
               </div>
 
               <div className="v5-result-panel" style={{ gridColumn: '1 / -1' }}>
-                <b>五、Markdown 交接单预览</b>
+                <b>{bi('五、Markdown 交接单预览', '5. Handover Markdown Preview')}</b>
                 <pre className="v5-handover-md" data-testid="admin-handover-preview">{handover.markdown}</pre>
               </div>
             </div>

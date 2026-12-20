@@ -1,3 +1,7 @@
+import {ProcurementDesk} from '../../src/renderer/ProcurementDesk';
+import {ExpenseDesk} from '../../src/renderer/ExpenseDesk';
+import {CommitmentsDesk} from '../../src/renderer/CommitmentsDesk';
+import {HrRosterView} from '../../src/renderer/HrRoster';
 import React,{useState,useEffect} from 'react';
 import {WorkbenchView} from '../../src/renderer/Workbench';
 import {ProjectView} from '../../src/renderer/Projects';
@@ -10,8 +14,15 @@ import {api} from '../../src/renderer/api';
 const Orders=(window as any).wsOrders,MA=(window as any).wsTools;
 export function Hosts(){return <><ConfirmHost/><PromptHost/><ContextMenuHost/><Toasts/></>}
 export function Home(p:any){
+ const [tab,choose]=useState(''),[revision,bump]=useState(0);
+ const pages:Record<string,[string,React.ComponentType<any>]>={hr:['员工花名册',HrRosterView],commitments:['到期事项与车辆',CommitmentsDesk],expenses:['报销与备用金',ExpenseDesk],procurement:['请购与比价',ProcurementDesk]};
+ const [label,Page]=pages[tab]||[];
+ useEffect(()=>{if(p.privacyMode)choose('')},[p.privacyMode]);
  return <OrderLink.Provider value={p.privacyMode?undefined:id=>p.open('business',id)}>
-  <WorkbenchView {...p} onGo={(k:any)=>['business','attendance','payroll'].includes(k)?p.open(k):p.onGo(k)}/>
+  <WorkbenchView {...p} onGo={(k:any)=>pages[k]?choose(k):['business','attendance','payroll'].includes(k)?p.open(k):p.onGo(k)}/>
+  {Page&&!p.privacyMode&&<Modal title={label} width={1200} onClose={()=>choose('')}>
+   <div style={{maxHeight:'74vh',overflow:'auto'}}><Page dataVersion={revision} onSelectFile={(id:number)=>api.openFile(id)} onChanged={()=>bump(x=>x+1)}/></div>
+  </Modal>}
  </OrderLink.Provider>
 }
 export function Project(p:any){

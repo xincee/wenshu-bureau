@@ -1154,7 +1154,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       setBoard(before);
     } else {
       const value = next.edges.find((edge) => edge.id === bend.id)?.meta?.clueBend;
-      if (value?.x !== bend.initial?.x || value?.y !== bend.initial?.y) commit(next, before);
+      if (value?.x !== bend.initial?.x || value?.y !== bend.initial?.y) commit(next, before, false);
     }
   };
   useEffect(() => {
@@ -1244,7 +1244,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
       window.removeEventListener('mouseup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [projectId]);
+  }, [projectId, loaded, readOnly, archived, layoutMode]);
 
   const openKbCard = useRef<(itemId: string) => void>(() => undefined);
   openKbCard.current = (itemId) => {

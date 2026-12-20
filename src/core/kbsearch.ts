@@ -142,6 +142,8 @@ export interface AskOptions {
   maxEntries?: number;
   maxPassages?: number;
   perFile?: number;
+  /** Exclude knowledge entries with owner === 'personal' (e.g. screen-share privacy mode). */
+  excludePersonal?: boolean;
 }
 
 /** Find the knowledge entries and file passages that best match a question. Never invents anything. */
@@ -150,7 +152,7 @@ export function ask(store: Store, content: TextIndex | null, question: string, o
   const res: AskResult = { question: question.trim(), terms, entries: [], passages: [], found: false };
   if (!terms.length) return res;
   const phrases = queryPhrases(question);
-  const entries = listEntries(store, { status: 'active' });
+  const entries = listEntries(store, { status: 'active', excludePersonal: opts.excludePersonal });
   const hays = entries.map((e) => ({ e, hay: entryHaystack(e), q: norm(e.question), meta: norm(`${e.type} ${e.tags.join(' ')}`) }));
 
   // Rarity of each term over everything searchable: knowledge entries + files with extracted text.

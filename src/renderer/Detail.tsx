@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { api, daysText, fmtDate, fmtDuration, fmtSize, mediaUrl, type AppState, type FieldDef, type FileDetail, type FileRow, type ReminderItem, type VaultEntrySummary } from './api';
+import { parseTagInput } from '../core/knowledge';
+import { api, daysText, fmtDate, fmtDuration, fmtSize, mediaUrl, type AppState, type FieldDef, type FileDetail, type FileRow, type PublishRecord, type ReminderItem, type VaultEntrySummary } from './api';
 import { Thumb } from './Grid';
 import { AddReminderModal } from './Reminders';
 import { PublishModal } from './Social';
@@ -188,9 +189,9 @@ export function Detail({ id, state, onChanged, onSelect, dataVersion = 0, onClos
               onChange={(e) => setTagInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && tagInput.trim()) {
-                  const names = tagInput.split(/[,，\s]+/).filter(Boolean);
+                  const names = parseTagInput(tagInput);
                   setTagInput('');
-                  void attempt(async () => { await api.addTags([f.id], names); await changed(); });
+                  if (names.length) void attempt(async () => { await api.addTags([f.id], names); await changed(); });
                 }
               }}
             />
@@ -271,25 +272,34 @@ export function Detail({ id, state, onChanged, onSelect, dataVersion = 0, onClos
 }
 
 const TEXT_STATUS: Record<string, string> = { ok: '已提取', empty: '没有识别到文字', error: '提取失败', skipped: '跳过（扫描件需要开 OCR，或文件太大）', unsupported: '不支持' };
+const TEXT_ELIGIBLE_EXT = new Set(['docx', 'xlsx', 'xlsm', 'pptx', 'txt', 'csv', 'md', 'json', 'xml', 'htm', 'html', 'log', 'eml', 'tsv', 'pdf', 'jpg', 'jpeg', 'png', 'bmp', 'webp', 'gif']);
 
 /** v0.2 sections: reminders, social publish records, document text, linked vault accounts. */
 function DetailExtras({ f, state, dataVersion, onChanged }: { f: FileRow; state: AppState; dataVersion: number; onChanged: () => void }) {
   const [rems, setRems] = useState<ReminderItem[]>([]);
+  const [pubRecords, setPubRecords] = useState<PublishRecord[]>([]);
   const [text, setText] = useState<{ status: string | null; text: string; method: string } | null>(null);
   const [accounts, setAccounts] = useState<VaultEntrySummary[]>([]);
   const [addRem, setAddRem] = useState(false);
   const [pub, setPub] = useState<any>(null);
   const [full, setFull] = useState(false);
   const load = async () => {
-    setRems(await api.remindersForFile(f.id));
-    setText(f.textStatus ? await api.getFileText(f.id) : null);
-    setAccounts(state.vault.unlocked ? await api.vaultForFile(f.id).catch(() => []) : []);
+    const [nextRems, nextPubs, nextText, nextAccs] = await Promise.all([
+      api.remindersForFile(f.id),
+      api.listPublish({ fileId: f.id }).catch(() => [] as PublishRecord[]),
+      f.textStatus ? api.getFileText(f.id).catch(() => null) : Promise.resolve(null),
+      state.vault.unlocked ? api.vaultForFile(f.id).catch(() => []) : Promise.resolve([]),
+    ]);
+    setRems(nextRems);
+    setPubRecords(nextPubs);
+    setText(nextText);
+    setAccounts(nextAccs);
   };
   useEffect(() => {
     setFull(false);
     void load();
   }, [f.id, f.textStatus, dataVersion, state.vault.unlocked]);
-  const records = f.publish ?? [];
+  const eligibleForText = TEXT_ELIGIBLE_EXT.has(f.ext.toLowerCase());
   return (
     <>
       <section data-testid="detail-reminders">
@@ -312,18 +322,46 @@ function DetailExtras({ f, state, dataVersion, onChanged }: { f: FileRow; state:
       </section>
       <section data-testid="detail-publish">
         <h4><Icon name="share" size={14} /> 社媒发布 <button className="link" onClick={() => setPub({ fileId: f.id, fileName: f.name, platform: state.platforms[0] ?? 'TikTok', status: '待发', date: '' })} data-testid="detail-publish-add">+ 加记录</button></h4>
-        {records.length === 0 ? <div className="muted small">还没有发布记录。</div> : (
-          <div className="tags">{records.map((p, i) => <span key={i} className={`chip pub-${p.status}`}>{p.platform} · {p.status}{p.date ? ` ${p.date.slice(5)}` : ''}</span>)}</div>
+        {pubRecords.length === 0 ? <div className="muted small">还没有发布记录。</div> : (
+          <div className="tags">
+            {pubRecords.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`chip pub-${p.status}`}
+                onClick={() => setPub({ ...p, fileName: p.fileName || f.name })}
+                title="点击编辑这条发布记录"
+                data-testid="detail-publish-pill"
+              >
+                {p.platform} · {p.status}{p.date ? ` ${p.date.slice(5)}` : ''}
+              </button>
+            ))}
+          </div>
         )}
       </section>
-      {text && (
+      {(text || eligibleForText) && (
         <section data-testid="detail-text">
           <h4><Icon name="scan" size={14} /> 文档文字
-            {text.status !== 'ok' && <button className="link" onClick={() => attempt(async () => { await api.redoContent(f.id); toast('已重新排队识别', 'ok'); })}>重新识别</button>}
+            {eligibleForText && (
+              <button
+                type="button"
+                className="link"
+                data-testid="detail-redo-content"
+                onClick={() => attempt(async () => { await api.redoContent(f.id); toast('已重新排队识别', 'ok'); onChanged(); })}
+              >
+                {text?.status ? '重新识别' : '提取文字'}
+              </button>
+            )}
           </h4>
-          <div className="muted small">{TEXT_STATUS[text.status ?? ''] ?? ''}{text.method === 'ocr' ? '（OCR 识别）' : text.method === 'pdf-text' ? '（PDF 文字层）' : ''}</div>
-          {text.text && <div className={`doc-text ${full ? 'full' : ''}`}>{full ? text.text : text.text.slice(0, 280)}{!full && text.text.length > 280 && '…'}</div>}
-          {text.text.length > 280 && <button className="link" onClick={() => setFull(!full)}>{full ? '收起' : '展开全文'}</button>}
+          {text ? (
+            <>
+              <div className="muted small">{TEXT_STATUS[text.status ?? ''] ?? ''}{text.method === 'ocr' ? '（OCR 识别）' : text.method === 'pdf-text' ? '（PDF 文字层）' : ''}</div>
+              {text.text && <div className={`doc-text ${full ? 'full' : ''}`}>{full ? text.text : text.text.slice(0, 280)}{!full && text.text.length > 280 && '…'}</div>}
+              {text.text.length > 280 && <button className="link" onClick={() => setFull(!full)}>{full ? '收起' : '展开全文'}</button>}
+            </>
+          ) : (
+            <div className="muted small">尚未提取文字，点上方「提取文字」可立即排队识别。</div>
+          )}
         </section>
       )}
       {accounts.length > 0 && (

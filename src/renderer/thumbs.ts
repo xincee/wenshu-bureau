@@ -120,14 +120,22 @@ async function pdfThumb(id: number, size: number) {
     await page.render({ canvasContext: ctx, canvas: c, viewport: vp }).promise;
     return { thumb: c.toDataURL('image/jpeg', 0.82), width: Math.round(vp1.width), height: Math.round(vp1.height) };
   })();
+  let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     return await Promise.race([
       run,
-      new Promise<{ status: string }>((resolve) => setTimeout(() => resolve({ status: 'unsupported' }), 15000)),
+      new Promise<{ status: string }>((resolve) => {
+        timer = setTimeout(() => resolve({ status: 'error' }), 15000);
+      }),
     ]);
-  } catch {
-    return { status: 'unsupported' };
+  } catch (e: any) {
+    const name = String(e?.name ?? '');
+    if (name === 'InvalidPDFException' || name === 'PasswordException') {
+      return { status: 'unsupported' };
+    }
+    return { status: 'error' };
   } finally {
+    if (timer) clearTimeout(timer);
     void task?.destroy?.().catch(() => undefined);
   }
 }
@@ -152,7 +160,7 @@ export async function runThumbWorker(onBatch: (ids: number[]) => void) {
           if (j.ext?.toLowerCase() === 'pdf') data = await pdfThumb(j.id, j.size ?? 0);
           else data = j.kind === 'image' ? await imageThumb(j.id) : await videoThumb(j.id);
         } catch {
-          data = { status: 'unsupported' };
+          data = { status: j.ext?.toLowerCase() === 'pdf' ? 'error' : 'unsupported' };
         }
         await api.saveThumb(j.id, data);
         done.push(j.id);

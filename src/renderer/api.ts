@@ -2,8 +2,11 @@ import type {OrderPost,OrderPreview} from '../core/order-decision-board';
 import type { ShareChoice, SharePreview } from '../core/project-share';
 import type {Selection as GridSelection,Run as GridRun,Preview as GridPreview,Report as GridReport,Finding,Lens,Synthesis,SynthesisIssue} from '../core/lattice';
 import type {SkillInput,SkillOutput} from '../core/office-skills';
-import type {OfficeTask} from '../core/office-agenda';
-import type {InvoiceFields,InvoiceRecord,InvoiceDirection} from '../core/invoices';
+import { routeForReminder, reminderSourceLabel, type OfficeTask, type OpsSummary, type ReminderRoute, type ReminderAdminTab } from '../core/office-agenda';
+import type { DbIntegrityResult } from '../core/backup';
+import type { InvoiceClaimInfo, InvoiceDirection, InvoiceFields, InvoiceRecord } from '../core/invoices';
+import type { AttendanceLoadOptions, CarryFixedPayResult } from '../core/attendance-store';
+import type { OfficeSheetFile } from '../core/office-sheets';
 import type { TradeKind, FileKind, TradeView, OrderInput } from '../core/trade-types';
 import type {ExtractedSale} from '../core/trade-ai';
 import type { ArchiveEntry, Company, FormDraft } from '../core/company-form';
@@ -40,8 +43,10 @@ import type { DailySummary, DailyDriveStat, DailyReminderBrief } from '../core/d
 import type { OnboardingTemplate, OnboardingTemplateId, OwnerGuess, QuickFolderOption, OnboardingSummary, OnboardingResult } from '../core/onboarding';
 import type { WorkLogRange, WorkLogAction, WorkLogOptions, WorkLogItem, WorkLogProjectGroup, WorkLogDay, WorkLogResult } from '../core/worklog';
 import {
-  ADMIN_ITEM_CATEGORIES, ADMIN_ITEM_STATUS_LABEL, ADMIN_LOG_ACTION_LABEL, ADMIN_PHONE_STATUS_LABEL,
-  ADMIN_SOCIAL_PLATFORMS, ADMIN_SOCIAL_STATUS_LABEL, SAMPLE_STATUS_LABEL, formatAdminLogAction,
+  ADMIN_ITEM_CATEGORIES, ADMIN_ITEM_CATEGORY_LABEL_EN, ADMIN_ITEM_STATUS_LABEL, ADMIN_ITEM_STATUS_LABEL_EN,
+  ADMIN_LOG_ACTION_LABEL, ADMIN_LOG_ACTION_LABEL_EN, ADMIN_PHONE_STATUS_LABEL, ADMIN_PHONE_STATUS_LABEL_EN,
+  ADMIN_SOCIAL_PLATFORMS, ADMIN_SOCIAL_PLATFORM_LABEL_EN, ADMIN_SOCIAL_STATUS_LABEL, ADMIN_SOCIAL_STATUS_LABEL_EN,
+  SAMPLE_STATUS_LABEL, SAMPLE_STATUS_LABEL_EN, adminCategoryLabel, adminPlatformLabel, adminStatusLabel, formatAdminLogAction,
   type AdminItemMode, type AdminItemStatus, type AdminLogAction, type AdminPhoneStatus,
   type AdminSocialStatus, type SampleStatus, type SealMeta, type SealMode,
 } from '../core/adminMeta';
@@ -51,10 +56,30 @@ import type {
   CheckoutInput, CounterpartyDossier, PersonHandover, RecordSealInput, SocialAccountSuggestion,
 } from '../core/admin';
 import type { CrossPageStampOption, StampPlacement } from '../core/stamp';
+import type {
+  HrChecklistInput, HrChecklistItem, HrChecklistStage, HrEmployee, HrEmployeeInput,
+  HrEmployeeStatus, HrOffboardingPack, HrOpenAdvance, HrSocialSecurityStatus, HrSummary,
+} from '../core/hr';
+import type {
+  Commitment, CommitmentCategory, CommitmentCycle, CommitmentFilter, CommitmentInput,
+  CommitmentLog, CommitmentMeta, CommitmentStatus, CommitmentsSummary,
+  CompleteCommitmentInput, CompleteCommitmentResult,
+} from '../core/commitments';
+import type {
+  AdminAdvance, AdminExpense, AdminExpenseItem, AdvanceFilter, AdvanceInput, AdvanceKind,
+  AdvanceStatus, ExpenseCategory, ExpenseCategoryBreakdown, ExpenseDepartmentBreakdown,
+  ExpenseFilter, ExpenseInput, ExpenseItemInput, ExpenseStatus, ExpenseStatusOpts, ExpenseSummary,
+} from '../core/expenses';
+import type {
+  AdminRequisition, ProcurementSummary, ReceiveRequisitionOpts, ReceiveRequisitionResult,
+  RequisitionFilter, RequisitionInput, RequisitionItem, RequisitionItemInput,
+  RequisitionQuote, RequisitionQuoteInput, RequisitionStatus, RequisitionStatusOpts, RequisitionUrgency,
+} from '../core/procurement';
 import { getCurrentLocale } from './i18n';
 
-export type { SpreadsheetPreview, FileRow, QueryFilter, RootRec, SmartFolder, AppConfig, VersionGroupInfo, FieldDef, NewFieldDef, Plan, OpLog, NamingRule, BatchRec, StartupView };
-export type { TagInfo, UnfinishedKind, MetaSnapshot, ContentMode, TriageKey, ReminderItem, NewReminder, Rule, NewRule, FilePlan, RuleLogRec, QueueItem, Condition, Action, Trigger, Change };
+export type { SpreadsheetPreview, FileRow, QueryFilter, RootRec, SmartFolder, AppConfig, VersionGroupInfo, FieldDef, NewFieldDef, Plan, OpLog, NamingRule, BatchRec, StartupView, InvoiceClaimInfo, AttendanceLoadOptions, CarryFixedPayResult, OfficeSheetFile };
+export type { TagInfo, UnfinishedKind, MetaSnapshot, ContentMode, TriageKey, ReminderItem, NewReminder, ReminderRoute, ReminderAdminTab, OpsSummary, DbIntegrityResult, Rule, NewRule, FilePlan, RuleLogRec, QueueItem, Condition, Action, Trigger, Change };
+export { routeForReminder, reminderSourceLabel };
 export type { PublishRecord, NewPublishRecord, PublishStatus, StaleSocialAccount, VaultEntrySummary, VaultEntry, EntryInput, GenOptions };
 export type { KbEntry, KbEntryInput, KbFilter, KbCounts, KbSource, KbSourceInput, KbOwner, KbSort, SourceDiff, AskResult, EntryHit, PassageHit, AiAnswer, ContextItem, ReconcileProposal, AiConfig, HandbookOptions };
 export type { Board, BoardItem, BoardEdge, BoardItemMeta, BoardEdgeMeta, EdgeKind, RelationType, BoardPerspective, Viewport, ProjectRec, ProjectHit, KbCard, KbPrefill, CardPrefill };
@@ -91,8 +116,29 @@ export type {
   CrossPageStampOption, PersonHandover, RecordSealInput, SampleStatus, SealMeta, SealMode, SocialAccountSuggestion, StampPlacement,
 };
 export {
-  ADMIN_ITEM_CATEGORIES, ADMIN_ITEM_STATUS_LABEL, ADMIN_LOG_ACTION_LABEL, ADMIN_PHONE_STATUS_LABEL,
-  ADMIN_SOCIAL_PLATFORMS, ADMIN_SOCIAL_STATUS_LABEL, SAMPLE_STATUS_LABEL, formatAdminLogAction,
+  ADMIN_ITEM_CATEGORIES, ADMIN_ITEM_CATEGORY_LABEL_EN, ADMIN_ITEM_STATUS_LABEL, ADMIN_ITEM_STATUS_LABEL_EN,
+  ADMIN_LOG_ACTION_LABEL, ADMIN_LOG_ACTION_LABEL_EN, ADMIN_PHONE_STATUS_LABEL, ADMIN_PHONE_STATUS_LABEL_EN,
+  ADMIN_SOCIAL_PLATFORMS, ADMIN_SOCIAL_PLATFORM_LABEL_EN, ADMIN_SOCIAL_STATUS_LABEL, ADMIN_SOCIAL_STATUS_LABEL_EN,
+  SAMPLE_STATUS_LABEL, SAMPLE_STATUS_LABEL_EN, adminCategoryLabel, adminPlatformLabel, adminStatusLabel, formatAdminLogAction,
+};
+export type {
+  HrChecklistInput, HrChecklistItem, HrChecklistStage, HrEmployee, HrEmployeeInput,
+  HrEmployeeStatus, HrOffboardingPack, HrOpenAdvance, HrSocialSecurityStatus, HrSummary,
+};
+export type {
+  Commitment, CommitmentCategory, CommitmentCycle, CommitmentFilter, CommitmentInput,
+  CommitmentLog, CommitmentMeta, CommitmentStatus, CommitmentsSummary,
+  CompleteCommitmentInput, CompleteCommitmentResult,
+};
+export type {
+  AdminAdvance, AdminExpense, AdminExpenseItem, AdvanceFilter, AdvanceInput, AdvanceKind,
+  AdvanceStatus, ExpenseCategory, ExpenseCategoryBreakdown, ExpenseDepartmentBreakdown,
+  ExpenseFilter, ExpenseInput, ExpenseItemInput, ExpenseStatus, ExpenseStatusOpts, ExpenseSummary,
+};
+export type {
+  AdminRequisition, ProcurementSummary, ReceiveRequisitionOpts, ReceiveRequisitionResult,
+  RequisitionFilter, RequisitionInput, RequisitionItem, RequisitionItemInput,
+  RequisitionQuote, RequisitionQuoteInput, RequisitionStatus, RequisitionStatusOpts, RequisitionUrgency,
 };
 
 export interface QuickSearchStatus { enabled: boolean; shortcut: string; registered: boolean; error: string | null }
@@ -110,7 +156,7 @@ export interface KbExportResult { file: string; total: number; stale: number; pa
 export interface VaultStatus { file: string | null; exists: boolean; unlocked: boolean; name: string | null; count: number; idleMinutes: number; clipboardSeconds: number }
 export interface ContentStatus {
   roots: { rootId: number; label: string; mode: ContentMode; total: number; done: number; ok: number; errors: number }[];
-  total: number; done: number; paused: boolean; current: string | null; indexed: number;
+  total: number; done: number; errors?: number; lastError?: string | null; paused: boolean; current: string | null; indexed: number;
 }
 export interface Dashboard {
   counts: AppState['counts'];
@@ -130,6 +176,7 @@ export interface Dashboard {
   projects: ProjectRec[];
   kb: KbCounts;
   admin: AdminSummary;
+  ops?: OpsSummary;
 }
 
 export interface AppState {
@@ -157,6 +204,7 @@ export interface AppState {
   kb: KbCounts;
   kbTypes: string[];
   admin: AdminSummary;
+  ops?: OpsSummary;
   ai: { enabled: boolean; ready: boolean };
 }
 
@@ -245,10 +293,16 @@ export const api = {
   openFile: (id: number) => call('openFile', id),
   showInFolder: (id: number) => call('showInFolder', id),
   openDataDir: (sub?: string) => call('openDataDir', sub),
+  openPath: (filePath: string) => call<void>('openPath', filePath),
+  showPathInFolder: (filePath: string) => call<void>('showPathInFolder', filePath),
+  revealPath: (filePath: string) => call<void>('revealPath', filePath),
+  openUrl: (url: string) => call<void>('openUrl', url),
   listAutoBackups: () => call<{ path: string; name: string; mtime: number; size: number }[]>('listAutoBackups'),
   backupNow: () => call<string | null>('backupNow'),
   exportBackup: () => call<string | null>('exportBackup'),
   importBackup: () => call<{ file: string; createdAt: number } | null>('importBackup'),
+  restoreBackupFile: (filePath: string) => call<{ file: string; createdAt: number } | null>('restoreBackupFile', filePath),
+  dbIntegrityCheck: () => call<DbIntegrityResult>('dbIntegrityCheck'),
   // ---- v0.2
   dashboard: () => call<Dashboard>('dashboard'),
   updateTag: (id: number, patch: { name?: string; parentId?: number | null; aliases?: string[] }) => call('updateTag', id, patch),
@@ -292,12 +346,14 @@ export const api = {
   setRootContentMode: (id: number, m: ContentMode) => call('setRootContentMode', id, m),
   contentStatus: () => call<ContentStatus>('contentStatus'),
   pauseContent: (p: boolean) => call('pauseContent', p),
-  getFileText: (id: number) => call<{ status: string | null; text: string; method: string }>('getFileText', id),
+  getFileText: (id: number) => call<{ status: string | null; text: string; method: string; error?: string }>('getFileText', id),
   boardFileTextState: (projectId:number,fileId:number) =>
     call<{state:'ok'|'offline'|'missing';info:import('../core/content').FileTextInfo}|null>('boardFileTextState',projectId,fileId),
   retryBoardText: (projectId:number, fileId:number) => call<boolean>('retryBoardText',projectId,fileId),
   redoContent: (id: number) => call('redoContent', id),
+  retryFailedContent: (rootId?: number) => call<number>('retryFailedContent', rootId),
   previewText: (id: number) => call<{ text: string; truncated: boolean }>('previewText', id),
+  previewDocText: (id: number) => call<{ text: string; truncated: boolean }>('previewDocText', id),
   previewTable: (id: number) => call<SpreadsheetPreview>('previewTable', id),
   vaultStatus: () => call<VaultStatus>('vaultStatus'),
   vaultPickFile: (mode: 'create' | 'open') => call<string | null>('vaultPickFile', mode),
@@ -328,8 +384,8 @@ export const api = {
   kbAddType: (name: string) => call<string[]>('kbAddType', name),
   kbRemoveType: (name: string) => call<string[]>('kbRemoveType', name),
   kbDraftConfirm: (id: number) => call<KbEntry>('kbDraftConfirm', id),
-  kbAsk: (q: string) => call<AskResult>('kbAsk', q),
-  kbAiAnswer: (q: string) => call<AiAnswer>('kbAiAnswer', q),
+  kbAsk: (q: string, opts?: { excludePersonal?: boolean }) => call<AskResult>('kbAsk', q, opts),
+  kbAiAnswer: (q: string, opts?: { excludePersonal?: boolean }) => call<AiAnswer>('kbAiAnswer', q, opts),
   kbDraftScope: (s: DraftScope) => call<DraftScopeInfo>('kbDraftScope', s),
   kbAiDraft: (s: DraftScope) => call<DraftResult>('kbAiDraft', s),
   kbExportPreview: (o: HandbookOptions = {}) => call<{ total: number; stale: number; personal: number }>('kbExportPreview', o),
@@ -412,9 +468,14 @@ export const api = {
   latticeFileDates:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/date-change').DateChange|null)[][]|null>('latticeFileDates',id,key,ref,revision),
   latticeFileValues:(id:number,key:string,ref:string,revision:number)=>call<(import('../core/analysis-metrics').MetricChange|null)[][]|null>('latticeFileValues',id,key,ref,revision),
   chooseOfficeSheet:()=>call<{name:string;sheets:import('../core/attendance-import').Table[]}|null>('chooseOfficeSheet'),
-  attendanceMonth:(id:number|null,month:string,write?:import('../core/attendance').SavedMonth)=>
-    call<import('../core/attendance').SavedMonth>('attendanceMonth',id,month,write),
-  officeSheets:(id:number,fileId:number)=>call<import('../core/attendance-import').Table[]>('officeSheets',id,fileId),
+  attendanceMonth:(id:number|null,month:string,write?:import('../core/attendance').SavedMonth,opts?:AttendanceLoadOptions)=>
+    call<import('../core/attendance').SavedMonth>('attendanceMonth',id,month,write,opts),
+  attendanceCarryFixedPay:(id:number|null,month:string)=>
+    call<CarryFixedPayResult>('attendanceCarryFixedPay',id,month),
+  payrollSaveCsv:(id:number|null,month:string,data?:import('../core/attendance').Month)=>
+    call<{file:string;rows:number}|null>('payrollSaveCsv',id,month,data),
+  listOfficeSheets:(projectId:number|null)=>call<OfficeSheetFile[]>('listOfficeSheets',projectId),
+  officeSheets:(id:number|null,fileId:number)=>call<import('../core/attendance-import').Table[]>('officeSheets',id,fileId),
   projectTemplates:(id:number,change?:import('../core/document-templates').TemplateChange)=>
     call<ReturnType<typeof import('../core/document-templates').projectTemplates>>('projectTemplates',id,change),
   lineRules:(id:number,write?:import('../core/line-rules').RuleUpdate)=>
@@ -462,7 +523,9 @@ export const api = {
   onboardingApply: (folders: string[], templateId: string, contentMode: ContentMode = 'off') => call<OnboardingResult>('onboardingApply', folders, templateId, contentMode),
   // ---- v0.4.5+ 行政台账（物料登记领用 + 公章软件盖章 + 工作手机号及名下社媒账号）
   adminSummary: () => call<AdminSummary>('adminSummary'),
-  invoiceList:()=>call<{entries:InvoiceRecord[];root:string}>('invoiceList'),
+  invoiceList:()=>call<{entries:InvoiceRecord[];root:string;claims:Record<string,InvoiceClaimInfo>}>('invoiceList'),
+  invoiceDelete:(id:string)=>call<void>('invoiceDelete',id),
+  invoiceSaveCsv:()=>call<{file:string;rows:number}|null>('invoiceSaveCsv'),
   invoiceImport:(p:string,c:string,d:InvoiceDirection,text:string)=>call<InvoiceRecord>('invoiceImport',p,c,d,text),
   invoiceCorrect:(id:string,fields:InvoiceFields,rev:number)=>call<InvoiceRecord>('invoiceCorrect',id,fields,rev),
   invoiceLocate:(id:string)=>call<void>('invoiceLocate',id),
@@ -563,6 +626,51 @@ export const api = {
   adminCounterparties: (q?: string) => call<CounterpartyDossier[]>('adminCounterparties', q),
   adminListPeople: () => call<string[]>('adminListPeople'),
   adminPersonHandover: (person: string) => call<PersonHandover>('adminPersonHandover', person),
+  // ---- HR roster & lifecycle
+  hrList: (filter: { q?: string; status?: string; department?: string } = {}) => call<HrEmployee[]>('hrList', filter),
+  hrSave: (input: HrEmployeeInput) => call<HrEmployee>('hrSave', input),
+  hrDelete: (id: number) => call<void>('hrDelete', id),
+  hrChecklists: (employeeId: number, stage?: HrChecklistStage) => call<HrChecklistItem[]>('hrChecklists', employeeId, stage),
+  hrToggleChecklist: (itemId: number, done?: boolean) => call<HrChecklistItem>('hrToggleChecklist', itemId, done),
+  hrAddChecklist: (input: HrChecklistInput) => call<HrChecklistItem>('hrAddChecklist', input),
+  hrDeleteChecklist: (itemId: number) => call<void>('hrDeleteChecklist', itemId),
+  hrOffboardingPack: (employeeId: number) => call<HrOffboardingPack>('hrOffboardingPack', employeeId),
+  hrSummary: () => call<HrSummary>('hrSummary'),
+  hrSaveCsv: (filter: { q?: string; status?: string; department?: string } = {}) => call<{ file: string; rows: number } | null>('hrSaveCsv', filter),
+  // ---- recurring commitments, fleet & compliance
+  commitList: (filter: CommitmentFilter = {}) => call<Commitment[]>('commitList', filter),
+  commitSave: (input: CommitmentInput) => call<Commitment>('commitSave', input),
+  commitDelete: (id: number) => call<void>('commitDelete', id),
+  commitLogs: (commitmentId?: number) => call<CommitmentLog[]>('commitLogs', commitmentId),
+  commitComplete: (input: CompleteCommitmentInput) => call<CompleteCommitmentResult>('commitComplete', input),
+  commitSummary: (todayStr?: string) => call<CommitmentsSummary>('commitSummary', todayStr),
+  commitSaveCsv: (filter: CommitmentFilter = {}) => call<{ file: string; rows: number } | null>('commitSaveCsv', filter),
+  // ---- expense claims & advances
+  advList: (filter: AdvanceFilter = {}) => call<AdminAdvance[]>('advList', filter),
+  advSave: (input: AdvanceInput) => call<AdminAdvance>('advSave', input),
+  advDelete: (id: number) => call<void>('advDelete', id),
+  advSettle: (id: number, amountCents: number, note?: string) => call<AdminAdvance>('advSettle', id, amountCents, note),
+  expList: (filter: ExpenseFilter = {}) => call<AdminExpense[]>('expList', filter),
+  expGet: (id: number) => call<AdminExpense | null>('expGet', id),
+  expSave: (input: ExpenseInput) => call<AdminExpense>('expSave', input),
+  expSetStatus: (id: number, status: ExpenseStatus, opts?: ExpenseStatusOpts) => call<AdminExpense>('expSetStatus', id, status, opts),
+  expDelete: (id: number) => call<void>('expDelete', id),
+  expSummary: (month?: string) => call<ExpenseSummary>('expSummary', month),
+  expSaveCsv: (filter: ExpenseFilter = {}) => call<{ file: string; rows: number } | null>('expSaveCsv', filter),
+  expCreateForm: (id: number) => call<ArchiveEntry>('expCreateForm', id),
+  // ---- admin procurement & quote comparison
+  reqList: (filter: RequisitionFilter = {}) => call<AdminRequisition[]>('reqList', filter),
+  reqGet: (id: number) => call<AdminRequisition | null>('reqGet', id),
+  reqSave: (input: RequisitionInput) => call<AdminRequisition>('reqSave', input),
+  reqDelete: (id: number) => call<void>('reqDelete', id),
+  reqSaveQuote: (input: RequisitionQuoteInput) => call<RequisitionQuote>('reqSaveQuote', input),
+  reqDeleteQuote: (id: number) => call<void>('reqDeleteQuote', id),
+  reqSelectQuote: (reqId: number, quoteId: number) => call<AdminRequisition>('reqSelectQuote', reqId, quoteId),
+  reqSetStatus: (reqId: number, status: RequisitionStatus, opts?: RequisitionStatusOpts) => call<AdminRequisition>('reqSetStatus', reqId, status, opts),
+  reqReceive: (reqId: number, opts: ReceiveRequisitionOpts) => call<ReceiveRequisitionResult>('reqReceive', reqId, opts),
+  reqSummary: () => call<ProcurementSummary>('reqSummary'),
+  reqSaveCsv: (filter: RequisitionFilter = {}) => call<{ file: string; rows: number } | null>('reqSaveCsv', filter),
+  reqCreateForm: (id: number) => call<ArchiveEntry>('reqCreateForm', id),
 };
 
 export const mediaUrl = (id: number) => `suku://app/media/${id}`;

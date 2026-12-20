@@ -1,3 +1,4 @@
+import {Attendance as RosterTools} from './RosterAttendance';
 import {PayReconciliation} from './PayReconciliation';
 import {applyVariable,previewVariable,suggestVariable,variableFields} from '../core/variable-import';
 import {attendanceReviewReason,money,payKinds,type VariablePay} from '../core/payroll';
@@ -170,8 +171,10 @@ export function Attendance({project:initial,files,onClose,workspace,projects=[]}
       setSaved(result);setDraft(result.data);setMessage('本月考勤已保存到本机');
     }catch(e){setMessage(String(e));}finally{setBusy(false);}
   }
+  const [tools,showTools]=useState(false);
+  if(tools)return <RosterTools key={month} project={project} files={files} workspace={view} projects={projects} initialMonth={month} onClose={()=>{showTools(false);api.attendanceMonth(project,month).then(s=>{setSaved(s);setDraft(s.data)}).catch(e=>setMessage(String(e)))}}/>;
   return <Modal title={workspace?(finance?'财务薪资':'人事考勤'):'考勤与工资'} className={'att-modal '+(finance?'att-finance':'att-schedule')} width={1140} onClose={close} footer={<>
-    <span role="status">{message}</span><button className="btn" onClick={close}>关闭</button>
+    <span role="status">{message}</span><button className="btn" disabled={dirty||busy||!draft} title="请先保存当前修改" onClick={()=>showTools(true)}>同步花名册与工资条</button><button className="btn" onClick={close}>关闭</button>
     <button className="btn btn-primary" disabled={busy||!draft||(!dirty && !!saved?.revision)} onClick={save}>保存本月</button>
   </>}>
     <fieldset disabled={busy} className="att-body">

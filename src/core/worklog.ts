@@ -4,11 +4,15 @@ import type { SqlValue } from 'sql.js';
 import { ymd } from './reminders';
 import { localDayStart, type RootRec, type Store } from './store';
 
-export type WorkLogRange = 'today' | 'week' | 'month';
+export type WorkLogRange = 'today' | 'week' | 'month' | 'custom';
 export type WorkLogAction = 'created' | 'modified' | 'received';
 
 export interface WorkLogOptions {
   range?: WorkLogRange;
+  /** Inclusive YYYY-MM-DD start date (used for custom range or stepped periods). */
+  fromDate?: string;
+  /** Inclusive YYYY-MM-DD end date (used for custom range or stepped periods). */
+  toDate?: string;
   project?: string;
   /** Override current timestamp (ms) for deterministic tests. */
   now?: number;
@@ -101,8 +105,35 @@ export function projectOfFile(rootLabel: string, relPath: string, fullPath = '')
   return rootLabel || '未命名文件夹';
 }
 
-/** Compute inclusive local YYYY-MM-DD bounds and [startMs, endMs) for a range. */
-export function rangeBounds(range: WorkLogRange, now = Date.now()): { fromDate: string; toDate: string; startMs: number; endMs: number } {
+function validYmd(s: string | undefined): string | null {
+  if (!s) return null;
+  const trimmed = s.trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+  return trimmed;
+}
+
+/** Compute inclusive local YYYY-MM-DD bounds and [startMs, endMs) for a range or explicit dates. */
+export function rangeBounds(
+  range: WorkLogRange,
+  now = Date.now(),
+  custom?: { fromDate?: string; toDate?: string },
+): { fromDate: string; toDate: string; startMs: number; endMs: number } {
+  const fromValid = validYmd(custom?.fromDate);
+  const toValid = validYmd(custom?.toDate);
+  if (fromValid || toValid) {
+    let from = fromValid ?? toValid!;
+    let to = toValid ?? fromValid!;
+    if (from > to) [from, to] = [to, from];
+    const startMs = localDayStart(from);
+    const endMs = localDayStart(to) + DAY_MS;
+    return { fromDate: from, toDate: to, startMs, endMs };
+  }
   const d = new Date(now);
   if (range === 'today') {
     const today = ymd(d);
@@ -115,7 +146,7 @@ export function rangeBounds(range: WorkLogRange, now = Date.now()): { fromDate: 
     const last = new Date(nextFirst.getTime() - DAY_MS);
     return { fromDate: ymd(first), toDate: ymd(last), startMs: first.getTime(), endMs: nextFirst.getTime() };
   }
-  // Default 'week': Monday 00:00 through Sunday 23:59:59.999 (local).
+  // Default 'week' (also fallback for 'custom' without dates): Monday 00:00 through Sunday 23:59:59.999 (local).
   const diffToMon = (d.getDay() + 6) % 7;
   const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - diffToMon);
   const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
@@ -248,9 +279,10 @@ function groupByProject(items: WorkLogItem[]): WorkLogProjectGroup[] {
 
 /** Build worklog timeline aggregated by day and by project. */
 export function buildWorkLog(store: Store, opts: WorkLogOptions = {}): WorkLogResult {
-  const range: WorkLogRange = opts.range ?? 'week';
+  const hasCustomDates = !!(validYmd(opts.fromDate) || validYmd(opts.toDate));
+  const range: WorkLogRange = opts.range ?? (hasCustomDates ? 'custom' : 'week');
   const now = opts.now ?? Date.now();
-  const { fromDate, toDate, startMs, endMs } = rangeBounds(range, now);
+  const { fromDate, toDate, startMs, endMs } = rangeBounds(range, now, { fromDate: opts.fromDate, toDate: opts.toDate });
   const projectFilter = opts.project?.trim() || null;
 
   const roots = new Map(store.listRoots().map((r) => [r.id, r]));
@@ -356,7 +388,9 @@ export function buildWeeklyReportMarkdown(result: WorkLogResult, opts: { title?:
       ? `今日做了什么（${result.fromDate}）`
       : result.range === 'month'
         ? `本月做了什么（${result.fromDate} ~ ${result.toDate}）`
-        : `本周做了什么（${result.fromDate} ~ ${result.toDate}）`;
+        : result.range === 'custom'
+          ? `工作日志（${result.fromDate === result.toDate ? result.fromDate : `${result.fromDate} ~ ${result.toDate}`}）`
+          : `本周做了什么（${result.fromDate} ~ ${result.toDate}）`;
   const title = opts.title?.trim() || defaultTitle;
 
   const lines: string[] = [`# ${title}`, ''];

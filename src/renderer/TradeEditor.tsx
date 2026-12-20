@@ -1,21 +1,35 @@
 import React,{useState} from 'react';
 import {api} from './api';
+import {useLocale} from './i18n';
 import {ymd} from '../core/calendar';
 import {lineGoods,type SaleLine,orderFields,emptySale,money,saleAmounts,saleStages,type OrderInput,type SaleDetail,type TradeKind,type TradeView} from '../core/trade-types';
 import type {ExtractedSale} from '../core/trade-ai';
 type Props={kind:TradeKind;order?:TradeView;companies:string[];cases:{id:number;name:string}[];ai:boolean;onClose:()=>void;onSave:(id:string)=>Promise<void>};
 export function TradeEditor({kind,order,companies,cases,ai,onClose,onSave}:Props) {
+  const { bi } = useLocale();
   const sales=kind==='销售';
   const [data,set]=useState<OrderInput>(order?{...order,sale:order.sale&&{...order.sale}}:{kind,company:companies[0]||'',party:'',number:'',currency:sales?'USD':'CNY',amount:'',date:ymd(),due:'',owner:'',products:'',delivery:sales?'待确认':'',note:'',sale:sales?{...emptySale}:undefined});
   const [text,setText]=useState(data.sourceText||''),[extract,setExtract]=useState<ExtractedSale|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const s=data.sale||emptySale;
+  const stageLabel=(x:string)=>{
+    switch(x){
+      case '待确认': return bi('待确认', 'Pending');
+      case '已确认': return bi('已确认', 'Confirmed');
+      case '已排产': return bi('已排产', 'Scheduled');
+      case '生产中': return bi('生产中', 'In Production');
+      case '待发货': return bi('待发货', 'Ready to Ship');
+      case '已出货': return bi('已出货', 'Shipped');
+      case '已完成': return bi('已完成', 'Completed');
+      default: return x;
+    }
+  };
   function patch(key:keyof OrderInput,value:string){set(prev=>({...prev,[key]:value}));}
   function salePatch(key:Exclude<keyof SaleDetail,"additional">,value:string){set(prev=>({...prev,sale:{...emptySale,...prev.sale,[key]:value}}));}
   const updateLines=(additional:SaleLine[])=>set(prev=>({...prev,sale:{...emptySale,...prev.sale,additional}}));
   const extras=s.additional??[];
   const field=(key:keyof OrderInput,label:string,type='text',list?:string)=><label>{label}<input type={type} list={list} value={String(data[key]??'')} onChange={e=>patch(key,e.target.value)}/></label>;
   const sf=(key:Exclude<keyof SaleDetail,"additional">,label:string,type='text')=><label>{label}<input type={type} value={s[key]??''} onChange={e=>salePatch(key,e.target.value)}/></label>;
-  const choose=(key:Exclude<keyof SaleDetail,"additional">,label:string,choices:string[])=><label>{label}<select value={s[key]??''} onChange={e=>salePatch(key,e.target.value)}>{choices.map(x=><option key={x}>{x}</option>)}</select></label>;
+  const choose=(key:Exclude<keyof SaleDetail,"additional">,label:string,choices:{value:string;label:string}[])=><label>{label}<select value={s[key]??''} onChange={e=>salePatch(key,e.target.value)}>{choices.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>;
   let amounts;try{if(sales)amounts=saleAmounts(s);}catch{/* incomplete draft */}
   async function work(fn:()=>Promise<void>){setBusy(true);setError('');try{await fn();}catch(e){setError(String(e instanceof Error?e.message:e));}finally{setBusy(false);}}
   async function fromText(){
@@ -28,20 +42,20 @@ export function TradeEditor({kind,order,companies,cases,ai,onClose,onSave}:Props
     for(const k of ['platform','channel','process','purpose','renderNo','confirmed','shipBy','quantity','price','freight','deposit'] as const)if(f[k])detail[k]=f[k]!;
     set({...base,sale:detail});setExtract(result);
   }
-  return <fieldset className="trade-editor" disabled={busy}><div className="trade-bar"><h3>{order?'编辑':'新增'}{sales?'销售订单':'采购合同'}</h3><button onClick={onClose}>关闭</button></div>
-    {sales&&ai&&!order&&<details className="trade-ai"><summary>从文字填单 · AI</summary><label>原始订单文字<textarea rows={4} value={text} onChange={e=>setText(e.target.value)} placeholder="粘贴一张订单的客户消息、报价说明或业务员记录"/></label><button disabled={!text.trim()} onClick={()=>void work(fromText)}>{busy?'正在处理…':'让 AI 填入草稿'}</button>
-      {extract&&<div><small>已填入 {extract.evidence.length} 个有原文依据的字段，请核对后保存。{extract.fields.received&&'原文实收 '+extract.fields.received+'，请凭回单另行登记。'}</small><details><summary>核对原文</summary>{extract.evidence.map(e=><p key={e.label}>{e.label}　{e.text}</p>)}</details></div>}</details>}
-    <div className="trade-grid">{field('company','公司','text','trade-companies')}<datalist id="trade-companies">{companies.map(c=><option key={c}>{c}</option>)}</datalist>
-    {field('party',sales?'客户':'供应商')}{field('number',sales?'订单号（留空自动编号）':'合同号')}{sales&&sf('prefix','业务前缀')}
-    {field('date',sales?'下单日期':'签约日期','date')}{field('owner',sales?'业务员':'经办人')}{field('currency','币种','text','trade-currencies')}<datalist id="trade-currencies">{['CNY','USD','EUR','GBP','HKD','AUD','CAD'].map(c=><option key={c}>{c}</option>)}</datalist>
-    {sales?<>{choose('channel','渠道',['','阿里','线下','独立站','其他'])}{sf('platform','阿里编码')}{choose('process','工艺',['','锻造','铸造','其他'])}{choose('purpose','订单用途',['常规','仅画图','客诉补发'])}
-    {sf('model','产品型号')}{sf('closedAt','成交时间','datetime-local')}{sf('shippedAt','实际发货时间','datetime-local')}
-    {sf('renderNo','渲染图编号')}{sf('confirmed','确认日期','date')}{sf('shipBy','预计发货日期','date')}
-    <label>订单状态<select value={data.delivery} onChange={e=>patch('delivery',e.target.value)}>{[...new Set([data.delivery,...saleStages])].map(x=><option key={x}>{x}</option>)}</select></label>
-    {sf('quantity','数量')}{sf('price','单价')}{sf('freight','运费')}{sf('deposit','约定首付款')}</>:<>{field('amount','合同总额')}{field('bank','开户银行')}{field('account','收款账号')}{field('delivery','实际交付 / 进度')}</>}
-    {field('products',sales?'产品名称 / 明细':'采购内容')}{field('due',sales?'回款到期日':'付款到期日','date')}
-    <label>关联已结案决策<select value={data.projectId||''} onChange={e=>set({...data,projectId:Number(e.target.value)||undefined})}><option value="">无关联</option>{cases.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-    <label>备注<input value={data.note} onChange={e=>patch('note',e.target.value)}/></label></div>
+  return <fieldset className="trade-editor" disabled={busy}><div className="trade-bar"><h3>{order?(sales?bi('编辑销售订单','Edit Sales Order'):bi('编辑采购合同','Edit Purchase Contract')):(sales?bi('新增销售订单','New Sales Order'):bi('新增采购合同','New Purchase Contract'))}</h3><button onClick={onClose}>{bi('关闭','Close')}</button></div>
+    {sales&&ai&&!order&&<details className="trade-ai"><summary>{bi('从文字填单 · AI','Fill from Text · AI')}</summary><label>{bi('原始订单文字','Source Order Text')}<textarea rows={4} value={text} onChange={e=>setText(e.target.value)} placeholder={bi('粘贴一张订单的客户消息、报价说明或业务员记录','Paste customer messages, quote notes, or sales logs for one order')}/></label><button disabled={!text.trim()} onClick={()=>void work(fromText)}>{busy?'正在处理…':'让 AI 填入草稿'}</button>
+      {extract&&<div><small>{bi(`已填入 ${extract.evidence.length} 个有原文依据的字段，请核对后保存。`, `Filled ${extract.evidence.length} field(s) backed by source text. Please review before saving.`)}{extract.fields.received&&bi(`原文实收 ${extract.fields.received}，请凭回单另行登记。`, ` Source states received ${extract.fields.received}; please log separately against bank receipt.`)}</small><details><summary>{bi('核对原文', 'Review Source Evidence')}</summary>{extract.evidence.map(e=><p key={e.label}>{e.label}　{e.text}</p>)}</details></div>}</details>}
+    <div className="trade-grid">{field('company',bi('公司', 'Company'),'text','trade-companies')}<datalist id="trade-companies">{companies.map(c=><option key={c} value={c}>{c}</option>)}</datalist>
+    {field('party',sales?bi('客户','Customer'):bi('供应商','Supplier'))}{field('number',sales?bi('订单号（留空自动编号）','Order No. (auto if blank)'):bi('合同号','Contract No.'))}{sales&&sf('prefix',bi('业务前缀','Prefix'))}
+    {field('date',sales?bi('下单日期','Order Date'):bi('签约日期','Contract Date'),'date')}{field('owner',sales?bi('业务员','Salesperson'):bi('经办人','Handler'))}{field('currency',bi('币种','Currency'),'text','trade-currencies')}<datalist id="trade-currencies">{['CNY','USD','EUR','GBP','HKD','AUD','CAD'].map(c=><option key={c}>{c}</option>)}</datalist>
+    {sales?<>{choose('channel',bi('渠道', 'Channel'),[{value:'',label:''},{value:'阿里',label:bi('阿里', 'Alibaba')},{value:'线下',label:bi('线下', 'Offline')},{value:'独立站',label:bi('独立站', 'Direct Site')},{value:'其他',label:bi('其他', 'Other')}])}{sf('platform',bi('阿里编码', 'Alibaba Order ID'))}{choose('process',bi('工艺', 'Process'),[{value:'',label:''},{value:'锻造',label:bi('锻造', 'Forged')},{value:'铸造',label:bi('铸造', 'Cast')},{value:'其他',label:bi('其他', 'Other')}])}{choose('purpose',bi('订单用途', 'Order Purpose'),[{value:'常规',label:bi('常规', 'Standard')},{value:'仅画图',label:bi('仅画图', 'Design Only')},{value:'客诉补发',label:bi('客诉补发', 'Replacement / Claim')}])}
+    {sf('model','产品型号')}{sf('closedAt',bi('成交时间','Deal Time'),'datetime-local')}{sf('shippedAt',bi('实际发货时间','Shipped At'),'datetime-local')}
+    {sf('renderNo',bi('渲染图编号','Render No.'))}{sf('confirmed',bi('确认日期','Confirmed Date'),'date')}{sf('shipBy',bi('预计发货日期','Est. Ship Date'),'date')}
+    <label>{bi('订单状态','Order Status')}<select value={data.delivery} onChange={e=>patch('delivery',e.target.value)}>{[...new Set([data.delivery,...saleStages])].map(x=><option key={x} value={x}>{stageLabel(x)}</option>)}</select></label>
+    {sf('quantity',bi('数量','Quantity'))}{sf('price',bi('单价','Unit Price'))}{sf('freight',bi('运费','Freight'))}{sf('deposit',bi('约定首付款','Deposit'))}</>:<>{field('amount',bi('合同总额','Contract Total'))}{field('bank',bi('开户银行','Bank Name'))}{field('account',bi('收款账号','Bank Account'))}{field('delivery',bi('实际交付 / 进度','Delivery / Progress'))}</>}
+    {field('products',sales?'产品名称 / 明细':bi('采购内容','Purchase Details'))}{field('due',sales?bi('回款到期日','Payment Due Date'):bi('付款到期日','Payment Due Date'),'date')}
+    <label>{bi('关联已结案决策','Linked Closed Decision')}<select value={data.projectId||''} onChange={e=>set({...data,projectId:Number(e.target.value)||undefined})}><option value="">{bi('无关联','None')}</option>{cases.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+    <label>{bi('备注','Notes')}<input value={data.note} onChange={e=>patch('note',e.target.value)}/></label></div>
     {sales&&<>
       {extras.map((line,i)=>{
         let subtotal='—';

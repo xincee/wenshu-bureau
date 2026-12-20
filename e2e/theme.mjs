@@ -241,6 +241,60 @@ export async function runTheme({ app, page, check, shot, shooter }) {
   check('主题：切回「标准」恢复原样', back.bg === before.bg && back.radius === '8px' && (back.label === 'none' || back.label === '') && (await call('getState')).config.theme === 'standard', JSON.stringify(back));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
+
+  // Dark-theme regression guard: Admin / OfficeAgenda in hazard-dark must not render bright white background panels.
+  await setThemeAttr(page, 'hazard-dark');
+  if (!(await page.getByTestId('nav-admin').isVisible())) {
+    await page.getByTestId('side-toggle-ops').click().catch(() => undefined);
+  }
+  await page.getByTestId('nav-admin').click();
+  await page.locator('.v5-admin, .office-agenda').first().waitFor({ timeout: 10000 });
+  await settle(page);
+  const adminDark = await page.evaluate(() => {
+    const parseColor = (c) => {
+      const m = c && c.match(/[\d.]+/g);
+      if (!m || m.length < 3) return null;
+      const a = m.length >= 4 ? Number(m[3]) : 1;
+      if (a < 0.15) return null;
+      const [r, g, b] = m.slice(0, 3).map(Number);
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const sat = max === 0 ? 0 : (max - min) / max;
+      const lin = [r, g, b].map((v) => {
+        const x = v / 255;
+        return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+      });
+      const lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+      return { lum, sat };
+    };
+    const roots = [...document.querySelectorAll('.v5-admin, .office-agenda')];
+    const nodes = [...roots, ...document.querySelectorAll('.v5-admin *, .office-agenda *')];
+    const bright = [];
+    let checked = 0;
+    for (const el of nodes) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 24 || rect.height < 18) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const p = parseColor(cs.backgroundColor);
+      if (!p) continue;
+      checked++;
+      const isContainer = /^(DIV|SECTION|ARTICLE|MAIN|ASIDE|NAV|HEADER|TABLE|TBODY|THEAD|TR|TD|TH|FORM)$/.test(el.tagName);
+      if ((p.lum > 0.45 && p.sat < 0.35) || (isContainer && p.lum > 0.35)) {
+        bright.push({ tag: el.tagName.toLowerCase(), cls: String(el.className || '').slice(0, 60), bg: cs.backgroundColor, lum: Number(p.lum.toFixed(3)) });
+      }
+    }
+    return { roots: roots.length, checked, brightCount: bright.length, bright: bright.slice(0, 5) };
+  });
+  check(
+    '主题：EVA·深色打开「行政台账」无亮白背景面板',
+    adminDark.roots > 0 && adminDark.checked > 0 && adminDark.brightCount === 0,
+    JSON.stringify(adminDark),
+  );
+  await setThemeAttr(page, 'standard');
+  await page.getByTestId('nav-home').click();
+  await page.getByTestId('home').waitFor();
+
   try {
     await shootGallery({ app, page, shooter });
   } catch (e) {

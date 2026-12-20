@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, daysText, today, type ReminderItem } from './api';
+import { api, daysText, reminderSourceLabel, routeForReminder, today, type ReminderItem, type ReminderRoute } from './api';
 import { useLocale } from './i18n';
 import { attempt, confirmDialog, Icon, Modal } from './ui';
 
@@ -19,8 +19,18 @@ const STATUS_LABEL: Record<string, [string, string]> = {
   done: ['已处理', 'Done'],
 };
 
-export function RemindersView({ dataVersion, onSelect, onChanged }: { dataVersion: number; onSelect: (id: number) => void; onChanged: () => void }) {
-  const { bi } = useLocale();
+export function RemindersView({
+  dataVersion,
+  onSelect,
+  onNavigate,
+  onChanged,
+}: {
+  dataVersion: number;
+  onSelect: (id: number) => void;
+  onNavigate?: (route: ReminderRoute) => void;
+  onChanged: () => void;
+}) {
+  const { isEn, bi } = useLocale();
   const [list, setList] = useState<ReminderItem[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [showDone, setShowDone] = useState(false);
@@ -56,15 +66,36 @@ export function RemindersView({ dataVersion, onSelect, onChanged }: { dataVersio
           <div key={g.key} className="rem-group">
             <h3>{bi(g.zh, g.en)} <span className="muted">({items.length})</span></h3>
             <table className="plan-table rem-table">
-              <thead><tr><th style={{ width: 120 }}>{bi('到期', 'Due Date')}</th><th>{bi('事项', 'Item')}</th><th>{bi('文件', 'File')}</th><th>{bi('提醒', 'Alert')}</th><th style={{ width: 260 }} /></tr></thead>
+              <thead><tr><th style={{ width: 120 }}>{bi('到期', 'Due Date')}</th><th>{bi('事项', 'Item')}</th><th>{bi('文件 / 入口', 'File / Link')}</th><th>{bi('提醒', 'Alert')}</th><th style={{ width: 260 }} /></tr></thead>
               <tbody>
                 {items.map((r) => {
                   const stLbl = STATUS_LABEL[r.status];
+                  const route = routeForReminder(r.key, r);
+                  const srcLbl = reminderSourceLabel(r, isEn);
                   return (
                     <tr key={r.key} className={`st-${r.status}`} data-testid="reminder-row">
                       <td><b>{r.dueDate}</b><div className={`small ${r.daysLeft <= 0 ? 'warn-text' : 'muted'}`}>{daysText(r.daysLeft)}</div></td>
-                      <td><b>{r.title}</b><div className="muted small">{r.fieldName ? bi(`字段「${r.fieldName}」`, `Field "${r.fieldName}"`) : bi('手动提醒', 'Manual')}{r.note ? ` · ${r.note}` : ''}</div></td>
-                      <td>{r.fileId ? <button className="link" onClick={() => onSelect(r.fileId!)}>{r.fileName}</button> : <span className="muted">{r.fileName || '—'}</span>}</td>
+                      <td><b>{r.title}</b><div className="muted small">{srcLbl}{r.note ? ` · ${r.note}` : ''}</div></td>
+                      <td>
+                        {r.fileId ? (
+                          <div>
+                            <button className="link" onClick={() => onSelect(r.fileId!)}>{r.fileName}</button>
+                            {route && onNavigate && (
+                              <div>
+                                <button className="link small muted" onClick={() => onNavigate(route)} data-testid="reminder-route-link">
+                                  {bi(route.labelZh, route.labelEn)}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ) : route && onNavigate ? (
+                          <button className="link" onClick={() => onNavigate(route)} data-testid="reminder-route-link">
+                            {bi(route.labelZh, route.labelEn)}
+                          </button>
+                        ) : (
+                          <span className="muted">{r.fileName || '—'}</span>
+                        )}
+                      </td>
                       <td className="small"><span className={`status-pill s-${r.status}`}>{stLbl ? bi(stLbl[0], stLbl[1]) : r.status}</span><div className="muted">{bi(`提前 ${r.remindDays.join(' / ')} 天`, `${r.remindDays.join(' / ')}d before`)}{r.snoozeUntil ? bi(`，推迟到 ${r.snoozeUntil}`, `, snoozed until ${r.snoozeUntil}`) : ''}</div></td>
                       <td className="nowrap">
                         {r.status === 'done' || r.status === 'snoozed' ? (

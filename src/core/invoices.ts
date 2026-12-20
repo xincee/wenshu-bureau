@@ -97,3 +97,97 @@ export function correctInvoice(store:Store,id:string,patch:InvoiceFields,revisio
   const bytes=fs.readFileSync(r.file);if(hash(bytes)!==r.hash)throw Error('归档副本内容已变化，请先核对');
   return storeCopy(store,r,bytes);
 }
+
+export interface InvoiceClaimInfo {
+  expenseId: number;
+  code: string;
+  status: string;
+}
+
+function normInvoiceNo(raw: unknown): string {
+  return String(raw ?? '').trim().replace(/\s+/g, '').toUpperCase().slice(0, 80);
+}
+
+export function listInvoiceClaimMap(store: Store): Record<string, InvoiceClaimInfo> {
+  const map: Record<string, InvoiceClaimInfo> = {};
+  try {
+    const hasItems = store.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'admin_expense_items'");
+    const hasExpenses = store.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'admin_expenses'");
+    if (!hasItems || !hasExpenses) return map;
+    const rows = store.all<{ invoice_id: string; invoice_no: string; expense_id: number; code: string; status: string }>(
+      `SELECT i.invoice_id, i.invoice_no, e.id AS expense_id, e.code, e.status
+       FROM admin_expense_items i
+       JOIN admin_expenses e ON e.id = i.expense_id
+       WHERE e.status <> 'rejected'`,
+    );
+    for (const r of rows) {
+      const info: InvoiceClaimInfo = {
+        expenseId: Number(r.expense_id),
+        code: String(r.code ?? ''),
+        status: String(r.status ?? ''),
+      };
+      const iid = String(r.invoice_id ?? '').trim();
+      const ino = normInvoiceNo(r.invoice_no);
+      if (iid && !map[iid]) map[iid] = info;
+      if (ino && !map[ino]) map[ino] = info;
+    }
+  } catch {
+    /* expense tables may not exist in minimal stores */
+  }
+  return map;
+}
+
+export function deleteInvoice(store: Store, id: string): void {
+  const rec = readInvoice(store, id);
+  if (Array.isArray(rec.orderIds) && rec.orderIds.length > 0) {
+    throw Error(`该发票已关联 ${rec.orderIds.length} 笔贸易台账订单，无法删除`);
+  }
+  const claims = listInvoiceClaimMap(store);
+  const claim = claims[rec.id] ?? (rec.number ? claims[normInvoiceNo(rec.number)] : undefined);
+  if (claim) {
+    throw Error(`该发票已被报销单 ${claim.code} 引用，无法删除`);
+  }
+  store.db.run('DELETE FROM kv WHERE k = ?', ['invoice:record:' + id]);
+  store.save();
+  if (rec.managed === true && rec.file && rec.root && !path.relative(rec.root, rec.file).startsWith('..') && fs.existsSync(rec.file)) {
+    const shared = store.get("SELECT k FROM kv WHERE k LIKE 'invoice:record:%' AND json_extract(v,'$.file')=?", [rec.file]);
+    if (!shared) {
+      try {
+        if (hash(fs.readFileSync(rec.file)) === rec.hash) fs.unlinkSync(rec.file);
+      } catch {
+        /* ignore cleanup errors on external files */
+      }
+    }
+  }
+}
+
+function csvCell(v: unknown): string {
+  const s = String(v ?? '');
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function exportInvoicesCsv(store: Store): string {
+  const list = invoiceList(store);
+  const claims = listInvoiceClaimMap(store);
+  const headers = ['开票日期', '方向', '本方公司', '往来单位', '发票代码', '发票号码', '价税合计', '核对状态', '报销状态', '报销单号', '关联台账数', '原始文件名', '归档路径'];
+  const lines = [headers.map(csvCell).join(',')];
+  for (const inv of list) {
+    const claim = claims[inv.id] ?? (inv.number ? claims[normInvoiceNo(inv.number)] : undefined);
+    lines.push([
+      inv.date,
+      inv.direction,
+      inv.company,
+      inv.party,
+      inv.code,
+      inv.number,
+      inv.amount,
+      inv.ready ? '已归档' : '待核对',
+      claim ? '已报销' : '未报销',
+      claim?.code ?? '',
+      inv.orderIds?.length ?? 0,
+      inv.original,
+      inv.file,
+    ].map(csvCell).join(','));
+  }
+  return `\uFEFF${lines.join('\n')}`;
+}

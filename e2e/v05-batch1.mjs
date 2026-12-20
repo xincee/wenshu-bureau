@@ -71,7 +71,14 @@ async function shootThreeThemes(page, prefix) {
   for (const [id, label] of THEMES) {
     await setThemeAttr(page, id);
     await page.waitForTimeout(150);
-    await page.screenshot({ path: path.join(shotsDir, `${prefix}-${label}.png`) });
+    const out = path.join(shotsDir, `${prefix}-${label}.png`);
+    try {
+      await page.screenshot({ path: out, animations: 'disabled', timeout: 60000 });
+    } catch {
+      await page.bringToFront().catch(() => undefined);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: out, animations: 'disabled', timeout: 60000 });
+    }
   }
   await setThemeAttr(page, prev);
   await page.evaluate(() => document.querySelector('.toasts')?.style.removeProperty('visibility'));
@@ -80,7 +87,7 @@ async function shootThreeThemes(page, prefix) {
 
 const launchApp = (extraArgs = []) => electron.launch({
   executablePath: require('electron'),
-  args: ['--no-sandbox', '--disable-dev-shm-usage', appDir, ...extraArgs],
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-backgrounding-occluded-windows', appDir, ...extraArgs],
   env: { ...process.env, SUKU_E2E: '1', SUKU_DATA_DIR: dataDir, LANG: 'zh_CN.UTF-8', SUKU_NO_OCR: '1' },
   timeout: 60000,
 });
@@ -157,13 +164,18 @@ try {
   await page.getByTestId('setting-quick-search-enabled').waitFor();
   const scEnabled = await page.getByTestId('setting-quick-search-enabled').isChecked();
   const trayEnabled = await page.getByTestId('setting-minimize-to-tray').isChecked();
-  await page.getByTestId('setting-shell-menu').click();
-  await page.waitForTimeout(250);
-  const shellOn = await call('shellMenuStatus');
-  await page.getByTestId('setting-shell-menu').click();
-  await page.waitForTimeout(250);
-  const shellOff = await call('shellMenuStatus');
-  check('设置常规页：全局快捷搜索/最小化托盘/右键菜单开关状态正常', scEnabled && trayEnabled && shellOn.enabled === true && shellOff.enabled === false);
+  if (process.platform === 'win32') {
+    await page.getByTestId('setting-shell-menu').click();
+    await page.waitForTimeout(250);
+    const shellOn = await call('shellMenuStatus');
+    await page.getByTestId('setting-shell-menu').click();
+    await page.waitForTimeout(250);
+    const shellOff = await call('shellMenuStatus');
+    check('设置常规页：全局快捷搜索/最小化托盘/右键菜单开关状态正常', scEnabled && trayEnabled && shellOn.enabled === true && shellOff.enabled === false);
+  } else {
+    const shell = await call('shellMenuStatus');
+    check('非 Windows 平台禁用右键菜单，快捷搜索和托盘可用', scEnabled && trayEnabled && !shell.supported && await page.getByTestId('setting-shell-menu').isDisabled());
+  }
   await page.keyboard.press('Escape');
 
   // ------------------------------------------------------------------ 4. 工作日志 & 导出「本周做了什么」
@@ -172,7 +184,17 @@ try {
   await page.getByTestId('worklog-row').first().waitFor();
   const wlWeek = await call('worklog', { range: 'week' });
   const wlToday = await call('worklog', { range: 'today' });
-  check('工作日志：今日与本周时间线自动按项目聚合文件', wlToday.totalFiles >= 3 && wlWeek.totalFiles === 5 && wlWeek.projects.some((p) => p.project === '沙特客户A'), `today=${wlToday.totalFiles}, week=${wlWeek.totalFiles}`);
+  const wlMonth = await call('worklog', { range: 'month' });
+  const nowDate = new Date(now);
+  const weekStartMs = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - ((nowDate.getDay() + 6) % 7)).getTime();
+  const monthStartMs = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1).getTime();
+  const expectedWeek = (twoHoursAgo.getTime() >= weekStartMs ? 3 : 0) + (yesterday.getTime() >= weekStartMs ? 2 : 0);
+  const expectedMonth = (twoHoursAgo.getTime() >= monthStartMs ? 3 : 0) + (yesterday.getTime() >= monthStartMs ? 2 : 0);
+  check(
+    '工作日志：今日与本周时间线自动按项目聚合文件',
+    wlToday.totalFiles >= 3 && wlWeek.totalFiles === expectedWeek && wlMonth.totalFiles >= expectedMonth && wlWeek.projects.some((p) => p.project === '沙特客户A'),
+    `today=${wlToday.totalFiles}, week=${wlWeek.totalFiles}/${expectedWeek}, month=${wlMonth.totalFiles}/${expectedMonth}`,
+  );
 
   await page.getByTestId('worklog-mode-project').click();
   await page.getByTestId('worklog-projects').waitFor();

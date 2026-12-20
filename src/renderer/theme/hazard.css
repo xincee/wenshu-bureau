@@ -852,3 +852,91 @@
 :root[data-theme^="hazard"] .pb-kb-row.on { box-shadow: none; background: var(--hz-orange-soft); }
 :root[data-theme^="hazard"] .kb-boards { border-top: 1px solid var(--hz-line); padding-top: 10px; }
 :root[data-theme^="hazard"] .kb-peek .kb-detail { clip-path: none; background-image: none; border: 0; }
+
+/* ---- office workspace: navigation, agenda, skills, trade, invoices, forms */
+:root[data-theme^="hazard"] .office-nav { border-bottom-color: var(--hz-frame); gap: 6px; }
+:root[data-theme^="hazard"] .office-nav .v5-office-nav-label { font-family: var(--hz-mono); color: var(--hz-orange-text); letter-spacing: .08em; border-right-color: var(--hz-line); }
+:root[data-theme^="hazard"] .office-nav button { border: 1px solid var(--hz-line); background: var(--hz-panel); color: var(--hz-text-2); font-family: var(--hz-mono); letter-spacing: .03em; }
+:root[data-theme^="hazard"] .office-nav button:hover { background: var(--hz-hover); color: var(--hz-orange-text); border-color: var(--hz-orange-line); }
+:root[data-theme^="hazard"] .office-nav button.on { background: var(--hz-orange); color: var(--hz-on-orange); border-color: var(--hz-orange); font-weight: 700; box-shadow: 2px 2px 0 var(--hz-line); }
+
+:root[data-theme^="hazard"] .office-agenda { background: var(--hz-panel); color: var(--hz-text); border-color: var(--hz-frame); font-family: var(--hz-sans); }
+:root[data-theme^="hazard"] .office-agenda .agenda-head h3 { color: var(--hz-text); letter-spacing: .04em; }
+:root[data-theme^="hazard"] .office-agenda .agenda-head p { color: var(--hz-muted); font-family: var(--hz-mono); font-size: 12px; }
+:root[data-theme^="hazard"] .office-agenda .agenda-metric { background: var(--hz-inset); color: var(--hz-text); border: 1px solid var(--hz-line); border-top: 3px solid var(--hz-amber); }
+:root[data-theme^="hazard"] .office-agenda .agenda-metric.tone-1 { background: var(--hz-inset); border-top-color: var(--hz-orange); }
+:root[data-theme^="hazard"] .office-agenda .agenda-metric.tone-2 { background: var(--hz-inset); border-top-color: var(--hz-green); }
+:root[data-theme^="hazard"] .office-agenda .agenda-metric.tone-3 { background: var(--hz-inset); border-top-color: var(--hz-purple); }
+:root[data-theme^="hazard"] .office-agenda .agenda-metric:hover { background: var(--hz-hover); border-color: var(--hz-orange-line); }
+:root[data-theme^="hazard"] .office-agenda .agenda-metric[aria-pressed="true"] { background: var(--hz-orange-soft); border-color: var(--hz-orange); box-shadow: inset 0 0 0 1px var(--hz-orange); }
+:root[data-theme^="hazard"] .office-agenda .agenda-metric strong { font-family: var(--hz-mono); color: var(--hz-orange-text); }
+:root[data-theme^="hazard"] .office-agenda .agenda-metric small { color: var(--hz-muted); }
+:root[data-theme^="hazard"] .office-agenda .agenda-queue { background: var(--hz-bg); border-color: var(--hz-line); }
+:root[data-theme^="hazard"] .office-agenda .agenda-task { border-top-color: var(--hz-line2); }
+:root[data-theme^="hazard"] .office-agenda .agenda-task:hover { background: var(--hz-hover); }
+:root[data-theme^="hazard"] .office-agenda .agenda-task small, :root[data-theme^="hazard"] .office-agenda .agenda-empty { color: var(--hz-muted); }
+:root[data-theme^="hazard"] .office-agenda .agenda-advice { background: var(--hz-green-soft); border: 1px solid var(--hz-green-line); border-left: 4px solid var(--hz-green); color: var(--hz-text); }
+:root[data-theme^="hazard"] .office-agenda .agenda-advice h4 { color: var(--hz-green-text); font-family: var(--hz-heading); }
+:root[data-theme^="hazard"] .office-agenda.skill-desk :is(input, select, textarea) { background: var(--hz-bg); color: var(--hz-text); border-color: var(--hz-control-line); }
+:root[data-theme^="hazard"] .office-agenda.skill-desk .skill-result { border-top-color: var(--hz-frame); }
+
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk, .trade-editor, .trade-detail) { background: var(--hz-panel); color: var(--hz-text); border: 1px solid var(--hz-frame); font-family: var(--hz-sans); }
+:root[data-theme^="hazard"] .trade-desk.sales-desk { background: var(--hz-panel); border: 1px solid var(--hz-frame); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) :is(h3, h4) { color: var(--hz-text); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) :is(input, select, textarea, button) { border-color: var(--hz-control-line); background: var(--hz-bg); color: var(--hz-text); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) button:hover:not(:disabled) { background: var(--hz-hover); color: var(--hz-orange-text); border-color: var(--hz-orange); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) button.trade-primary { background: var(--hz-orange); border-color: var(--hz-orange); color: var(--hz-on-orange); font-weight: 700; }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) button.trade-primary:hover:not(:disabled) { background: var(--hz-orange-hi); border-color: var(--hz-orange-hi); color: var(--hz-on-orange); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) label { color: var(--hz-text-2); }
+:root[data-theme^="hazard"] .trade-desk .sales-follow button { border: 1px solid var(--hz-line); background: var(--hz-bg); color: var(--hz-text-2); font-family: var(--hz-mono); }
+:root[data-theme^="hazard"] .trade-desk .sales-follow button:hover { background: var(--hz-hover); color: var(--hz-orange-text); border-color: var(--hz-orange-line); }
+:root[data-theme^="hazard"] .trade-desk .sales-follow button[aria-pressed="true"] { background: var(--hz-orange); border-color: var(--hz-orange); color: var(--hz-on-orange); font-weight: 700; }
+:root[data-theme^="hazard"] .trade-desk .sales-view { border-color: var(--hz-frame); background: var(--hz-bg); }
+:root[data-theme^="hazard"] .trade-desk .sales-view button { background: transparent; border: 0; color: var(--hz-text-2); font-family: var(--hz-mono); }
+:root[data-theme^="hazard"] .trade-desk .sales-view button[aria-pressed="true"] { background: var(--hz-orange); color: var(--hz-on-orange); font-weight: 700; }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) :is(.trade-totals, .trade-stats) { background: var(--hz-inset); border: 1px solid var(--hz-line); color: var(--hz-text); font-family: var(--hz-mono); }
+:root[data-theme^="hazard"] .trade-desk.sales-desk .trade-totals { background: transparent; border: 0; border-top: 1px solid var(--hz-line); color: var(--hz-text-2); }
+:root[data-theme^="hazard"] .trade-desk .supplier-card { background: var(--hz-raised); border-color: var(--hz-line); }
+:root[data-theme^="hazard"] .trade-desk .supplier-card:hover { border-color: var(--hz-orange-line); }
+:root[data-theme^="hazard"] .trade-desk .supplier-money strong { font-family: var(--hz-mono); color: var(--hz-orange-text); }
+:root[data-theme^="hazard"] .trade-desk .supplier-card progress { accent-color: var(--hz-orange); }
+:root[data-theme^="hazard"] .trade-desk .supplier-contracts button { background: transparent; border: 0; border-top: 1px solid var(--hz-line2); color: var(--hz-text); }
+:root[data-theme^="hazard"] .trade-desk .supplier-contracts button:hover { background: var(--hz-hover); color: var(--hz-orange-text); }
+:root[data-theme^="hazard"] .trade-desk .sales-lane { --lane-bg: var(--hz-inset); --lane-dot: var(--hz-amber); background: var(--hz-inset); border: 1px solid var(--hz-line); border-top: 3px solid var(--lane-dot); }
+:root[data-theme^="hazard"] .trade-desk .sales-lane.blue { --lane-bg: var(--hz-inset); --lane-dot: var(--hz-edge-blue); }
+:root[data-theme^="hazard"] .trade-desk .sales-lane.sage { --lane-bg: var(--hz-inset); --lane-dot: var(--hz-green); }
+:root[data-theme^="hazard"] .trade-desk .sales-lane.lilac { --lane-bg: var(--hz-inset); --lane-dot: var(--hz-purple); }
+:root[data-theme^="hazard"] .trade-desk .sales-card { background: var(--hz-panel); border: 1px solid var(--hz-line); box-shadow: none; }
+:root[data-theme^="hazard"] .trade-desk .sales-card:hover { border-color: var(--hz-orange-line); }
+:root[data-theme^="hazard"] .trade-desk .sales-card.selected { border-color: var(--hz-ring); outline: 2px solid var(--hz-ring); }
+:root[data-theme^="hazard"] .trade-desk .sales-card .card-meta button { background: transparent; border: 0; color: var(--hz-orange-text); font-family: var(--hz-mono); }
+:root[data-theme^="hazard"] .trade-desk .sales-card button.card-party { background: transparent; border: 0; color: var(--hz-text); }
+:root[data-theme^="hazard"] .trade-desk .sales-card .card-value { font-family: var(--hz-mono); color: var(--hz-text); }
+:root[data-theme^="hazard"] .trade-desk .sales-card .card-overdue { color: var(--hz-red-text); font-weight: 700; }
+:root[data-theme^="hazard"] .trade-desk .sales-card footer { border-top-color: var(--hz-line2); }
+:root[data-theme^="hazard"] .trade-desk .sales-card footer select { background: var(--hz-inset); border: 1px solid var(--hz-control-line); color: var(--hz-text); }
+:root[data-theme^="hazard"] .trade-desk .lane-empty { border-color: var(--hz-control-line); color: var(--hz-muted); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) .trade-scroll { border-color: var(--hz-frame); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) .trade-scroll table { color: var(--hz-text); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) .trade-scroll th { background: var(--hz-inset); color: var(--hz-orange-text); border-color: var(--hz-line); font-family: var(--hz-mono); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) .trade-scroll td { border-color: var(--hz-line2); background: var(--hz-panel); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) .trade-scroll :is(th, td):first-child { background: var(--hz-panel); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) .trade-scroll th:first-child { background: var(--hz-inset); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) .trade-scroll tr[aria-selected="true"] td { background: var(--hz-orange-soft); }
+:root[data-theme^="hazard"] :is(.trade-desk, .invoice-desk) .trade-drop { border-color: var(--hz-control-line); background: var(--hz-inset); color: var(--hz-text-2); }
+
+:root[data-theme^="hazard"] .office-forms { --of-ink: var(--hz-text); --of-muted: var(--hz-muted); --of-edge: var(--hz-line); --of-tint: var(--hz-inset); background: var(--hz-panel); color: var(--hz-text); border-color: var(--hz-frame); font-family: var(--hz-sans); }
+:root[data-theme^="hazard"] .office-forms :is(input, textarea, select) { background: var(--hz-bg); color: var(--hz-text); border-color: var(--hz-control-line); }
+:root[data-theme^="hazard"] .office-forms button { background: var(--hz-bg); color: var(--hz-text); border-color: var(--hz-control-line); }
+:root[data-theme^="hazard"] .office-forms button:hover:not(:disabled) { background: var(--hz-hover); color: var(--hz-orange-text); border-color: var(--hz-orange); }
+:root[data-theme^="hazard"] .office-forms button.of-primary { background: var(--hz-orange); border-color: var(--hz-orange); color: var(--hz-on-orange); font-weight: 700; }
+:root[data-theme^="hazard"] .office-forms button.of-primary:hover:not(:disabled) { background: var(--hz-orange-hi); border-color: var(--hz-orange-hi); color: var(--hz-on-orange); }
+:root[data-theme^="hazard"] .office-forms :is(.of-paper, .of-empty, .of-archive) { background: var(--hz-bg); border-color: var(--hz-frame); }
+:root[data-theme^="hazard"] .office-forms .of-paper header { border-bottom-color: var(--hz-orange); }
+:root[data-theme^="hazard"] .office-forms .of-paper th { background: var(--hz-inset); color: var(--hz-orange-text); font-family: var(--hz-mono); }
+:root[data-theme^="hazard"] .office-forms .of-paper :is(th, td) { border-color: var(--hz-line); }
+:root[data-theme^="hazard"] .office-forms .of-paper td textarea { background: transparent; color: var(--hz-text); }
+:root[data-theme^="hazard"] .office-forms .of-entry button:first-child { background: transparent; border: 0; color: var(--hz-text); }
+:root[data-theme^="hazard"] .office-forms .of-entry button:first-child:hover { background: var(--hz-hover); color: var(--hz-orange-text); }
+:root[data-theme^="hazard"] .office-forms .of-sign canvas { --of-ink: var(--media-bg-soft); background: var(--paper); border-color: var(--hz-orange-line); }
+:root[data-theme^="hazard"] .office-forms :is(.of-signed img, .pay-sign-cell img) { background: var(--paper); }

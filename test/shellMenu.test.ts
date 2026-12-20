@@ -1,11 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
+  ALL_SHELL_MENU_KEYS,
   buildRegAddArgs,
+  buildRegDeleteAllArgs,
   buildRegDeleteArgs,
   buildRegQueryArgs,
   buildShellMenuCommand,
   disableShellMenu,
   enableShellMenu,
+  LEGACY_SHELL_MENU_CMD_KEY,
+  LEGACY_SHELL_MENU_KEY,
   parseInboxArgs,
   parseRegQueryOutput,
   queryShellMenu,
@@ -89,15 +93,16 @@ describe('shellMenu reg.exe runner integration (mocked)', () => {
       command: '',
     });
 
-    const on = enableShellMenu({ platform: 'win32', exePath: 'D:\\App\\素库.exe', runner: reg.runner });
+    const on = enableShellMenu({ platform: 'win32', exePath: 'D:\\App\\文枢.exe', runner: reg.runner });
     expect(on.supported).toBe(true);
     expect(on.enabled).toBe(true);
-    expect(on.command).toBe('"D:\\App\\素库.exe" --inbox "%1"');
-    expect(reg.keys.get(SHELL_MENU_KEY)).toBe('收进素库');
-    expect(reg.keys.get(SHELL_MENU_CMD_KEY)).toBe('"D:\\App\\素库.exe" --inbox "%1"');
+    expect(on.command).toBe('"D:\\App\\文枢.exe" --inbox "%1"');
+    expect(SHELL_MENU_LABEL).toBe('收进文枢');
+    expect(reg.keys.get(SHELL_MENU_KEY)).toBe('收进文枢');
+    expect(reg.keys.get(SHELL_MENU_CMD_KEY)).toBe('"D:\\App\\文枢.exe" --inbox "%1"');
 
     const queried = queryShellMenu({ platform: 'win32', runner: reg.runner });
-    expect(queried).toEqual({ supported: true, enabled: true, command: '"D:\\App\\素库.exe" --inbox "%1"' });
+    expect(queried).toEqual({ supported: true, enabled: true, command: '"D:\\App\\文枢.exe" --inbox "%1"' });
 
     const off = setShellMenuEnabled(false, { platform: 'win32', runner: reg.runner });
     expect(off).toEqual({ supported: true, enabled: false, command: '' });
@@ -105,6 +110,60 @@ describe('shellMenu reg.exe runner integration (mocked)', () => {
 
     // Idempotent disable when already absent.
     expect(disableShellMenu({ platform: 'win32', runner: reg.runner })).toEqual({ supported: true, enabled: false, command: '' });
+  });
+
+  it('migrates and cleanly unregisters both new and legacy SukuInbox registry keys', () => {
+    expect(ALL_SHELL_MENU_KEYS).toEqual([SHELL_MENU_KEY, LEGACY_SHELL_MENU_KEY]);
+    expect(buildRegDeleteAllArgs()).toEqual([
+      ['delete', SHELL_MENU_KEY, '/f'],
+      ['delete', LEGACY_SHELL_MENU_KEY, '/f'],
+    ]);
+
+    // Legacy key alone is detected as enabled and cleaned on disable.
+    const legacyReg = createFakeRegistry(
+      new Map([
+        [LEGACY_SHELL_MENU_KEY, '收进素库'],
+        [LEGACY_SHELL_MENU_CMD_KEY, '"D:\\Old\\素库.exe" --inbox "%1"'],
+      ]),
+    );
+    expect(queryShellMenu({ platform: 'win32', runner: legacyReg.runner })).toEqual({
+      supported: true,
+      enabled: true,
+      command: '"D:\\Old\\素库.exe" --inbox "%1"',
+    });
+    expect(disableShellMenu({ platform: 'win32', runner: legacyReg.runner })).toEqual({
+      supported: true,
+      enabled: false,
+      command: '',
+    });
+    expect(legacyReg.keys.size).toBe(0);
+
+    // Enabling removes any lingering legacy key; disabling removes both if both exist.
+    const bothReg = createFakeRegistry(
+      new Map([
+        [LEGACY_SHELL_MENU_KEY, '收进素库'],
+        [LEGACY_SHELL_MENU_CMD_KEY, '"D:\\Old\\素库.exe" --inbox "%1"'],
+        [SHELL_MENU_KEY, '收进文枢'],
+        [SHELL_MENU_CMD_KEY, '"D:\\New\\文枢.exe" --inbox "%1"'],
+      ]),
+    );
+    expect(disableShellMenu({ platform: 'win32', runner: bothReg.runner })).toEqual({
+      supported: true,
+      enabled: false,
+      command: '',
+    });
+    expect(bothReg.keys.size).toBe(0);
+
+    const upgradeReg = createFakeRegistry(
+      new Map([
+        [LEGACY_SHELL_MENU_KEY, '收进素库'],
+        [LEGACY_SHELL_MENU_CMD_KEY, '"D:\\Old\\素库.exe" --inbox "%1"'],
+      ]),
+    );
+    enableShellMenu({ platform: 'win32', exePath: 'D:\\New\\文枢.exe', runner: upgradeReg.runner });
+    expect(upgradeReg.keys.get(SHELL_MENU_KEY)).toBe('收进文枢');
+    expect(upgradeReg.keys.has(LEGACY_SHELL_MENU_KEY)).toBe(false);
+    expect(upgradeReg.keys.has(LEGACY_SHELL_MENU_CMD_KEY)).toBe(false);
   });
 
   it('reports unsupported cleanly on non-Windows platforms without calling reg.exe', () => {

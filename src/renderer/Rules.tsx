@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { parseTagInput } from '../core/knowledge';
 import { api, fmtDate, type Action, type AppState, type Change, type Condition, type FilePlan, type NewRule, type QueueItem, type Rule, type RuleLogRec, type Trigger } from './api';
 import { attempt, confirmDialog, Icon, Modal, toast } from './ui';
 import { useLocale } from './i18n';
@@ -244,9 +245,29 @@ function defaultAction(t: Action['type'], state: AppState): Action {
 }
 
 function RuleEditor({ state, initial, onClose, onSaved, onTest }: { state: AppState; initial: NewRule; onClose: () => void; onSaved: () => void; onTest: (r: NewRule) => void }) {
+  const rowSeq = useRef(0);
+  const nextKey = () => `row-${++rowSeq.current}`;
   const [r, setR] = useState<NewRule>(JSON.parse(JSON.stringify(initial)));
+  const [condKeys, setCondKeys] = useState<string[]>(() => initial.conditions.map(() => nextKey()));
+  const [actKeys, setActKeys] = useState<string[]>(() => initial.actions.map(() => nextKey()));
   const setCond = (i: number, c: Condition) => setR({ ...r, conditions: r.conditions.map((x, j) => (j === i ? c : x)) });
   const setAct = (i: number, a: Action) => setR({ ...r, actions: r.actions.map((x, j) => (j === i ? a : x)) });
+  const removeCond = (i: number) => {
+    setCondKeys((ks) => ks.filter((_, j) => j !== i));
+    setR({ ...r, conditions: r.conditions.filter((_, j) => j !== i) });
+  };
+  const addCond = () => {
+    setCondKeys((ks) => [...ks, nextKey()]);
+    setR({ ...r, conditions: [...r.conditions, defaultCondition('name', state)] });
+  };
+  const removeAct = (i: number) => {
+    setActKeys((ks) => ks.filter((_, j) => j !== i));
+    setR({ ...r, actions: r.actions.filter((_, j) => j !== i) });
+  };
+  const addAct = () => {
+    setActKeys((ks) => [...ks, nextKey()]);
+    setR({ ...r, actions: [...r.actions, defaultAction('addTags', state)] });
+  };
   const dateFields = state.fields.filter((f) => f.type === 'date');
   const save = async () => {
     const id = await attempt(() => api.saveRule(r), '规则已保存');
@@ -298,29 +319,29 @@ function RuleEditor({ state, initial, onClose, onSaved, onTest }: { state: AppSt
           <span className="muted small">{r.conditions.length ? '' : '（没有条件 = 所有文件）'}</span>
         </div>
         {r.conditions.map((c, i) => (
-          <div key={i} className="cond-row" data-testid="cond-row">
+          <div key={condKeys[i] ?? `c-${i}`} className="cond-row" data-testid="cond-row">
             <select className="input input-sm" value={c.type} onChange={(e) => setCond(i, defaultCondition(e.target.value as Condition['type'], state))}>
               {COND_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
             <ConditionParams c={c} state={state} onChange={(nc) => setCond(i, nc)} />
-            <button className="icon-btn" onClick={() => setR({ ...r, conditions: r.conditions.filter((_, j) => j !== i) })} title="删除条件"><Icon name="x" size={14} /></button>
+            <button className="icon-btn" onClick={() => removeCond(i)} title="删除条件"><Icon name="x" size={14} /></button>
           </div>
         ))}
-        <button className="btn btn-sm" onClick={() => setR({ ...r, conditions: [...r.conditions, defaultCondition('name', state)] })} data-testid="cond-add"><Icon name="plus" size={13} /> 加条件</button>
+        <button className="btn btn-sm" onClick={addCond} data-testid="cond-add"><Icon name="plus" size={13} /> 加条件</button>
       </div>
 
       <div className="flow-block then">
         <div className="flow-head">③ 自动做</div>
         {r.actions.map((a, i) => (
-          <div key={i} className="cond-row" data-testid="action-row">
+          <div key={actKeys[i] ?? `a-${i}`} className="cond-row" data-testid="action-row">
             <select className="input input-sm" value={a.type} onChange={(e) => setAct(i, defaultAction(e.target.value as Action['type'], state))}>
               {ACTION_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
             <ActionParams a={a} state={state} onChange={(na) => setAct(i, na)} />
-            <button className="icon-btn" onClick={() => setR({ ...r, actions: r.actions.filter((_, j) => j !== i) })} title="删除动作"><Icon name="x" size={14} /></button>
+            <button className="icon-btn" onClick={() => removeAct(i)} title="删除动作"><Icon name="x" size={14} /></button>
           </div>
         ))}
-        <button className="btn btn-sm" onClick={() => setR({ ...r, actions: [...r.actions, defaultAction('addTags', state)] })} data-testid="action-add"><Icon name="plus" size={13} /> 加动作</button>
+        <button className="btn btn-sm" onClick={addAct} data-testid="action-add"><Icon name="plus" size={13} /> 加动作</button>
         <div className="muted small" style={{ marginTop: 6 }}>规则从不删除文件；「排队整理」只把文件放进待整理队列，真正改名/移动要你在「自动整理」里预览后确认，并且可以撤销。</div>
       </div>
       <label className="form-row checkbox" style={{ marginTop: 10 }}><input type="checkbox" checked={r.enabled} onChange={(e) => setR({ ...r, enabled: e.target.checked })} /> 启用</label>
@@ -329,6 +350,54 @@ function RuleEditor({ state, initial, onClose, onSaved, onTest }: { state: AppSt
 }
 
 const csv = (s: string) => s.split(/[,，、\s]+/).map((x) => x.trim()).filter(Boolean);
+
+function TokenInput({
+  value,
+  onCommit,
+  format,
+  placeholder,
+  className = 'input input-sm grow',
+  style,
+  list,
+  testId,
+}: {
+  value: string;
+  onCommit: (raw: string) => void;
+  format?: (raw: string) => string;
+  placeholder?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  list?: string;
+  testId?: string;
+}) {
+  const [text, setText] = useState(value);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(value);
+  }, [value]);
+  return (
+    <input
+      className={className}
+      style={style}
+      list={list}
+      value={text}
+      placeholder={placeholder}
+      data-testid={testId}
+      onFocus={() => { focused.current = true; }}
+      onChange={(e) => {
+        const next = e.target.value;
+        setText(next);
+        onCommit(next);
+      }}
+      onBlur={(e) => {
+        focused.current = false;
+        const raw = e.target.value;
+        onCommit(raw);
+        if (format) setText(format(raw));
+      }}
+    />
+  );
+}
 
 function ConditionParams({ c, state, onChange }: { c: Condition; state: AppState; onChange: (c: Condition) => void }) {
   switch (c.type) {
@@ -369,7 +438,14 @@ function ConditionParams({ c, state, onChange }: { c: Condition; state: AppState
         </div>
       );
     case 'ext':
-      return <input className="input input-sm grow" defaultValue={c.exts.join(', ')} onBlur={(e) => onChange({ ...c, exts: csv(e.target.value.toLowerCase()).map((x) => x.replace(/^\./, '')) })} placeholder="pdf, docx, xlsx" />;
+      return (
+        <TokenInput
+          value={c.exts.join(', ')}
+          onCommit={(raw) => onChange({ ...c, exts: csv(raw.toLowerCase()).map((x) => x.replace(/^\./, '')) })}
+          format={(raw) => csv(raw.toLowerCase()).map((x) => x.replace(/^\./, '')).join(', ')}
+          placeholder="pdf, docx, xlsx"
+        />
+      );
     case 'size':
       return (
         <>
@@ -422,7 +498,16 @@ function ActionParams({ a, state, onChange }: { a: Action; state: AppState; onCh
     case 'setCategory':
       return <select className="input input-sm" value={a.category} onChange={(e) => onChange({ ...a, category: e.target.value })}>{state.categories.map((x) => <option key={x} value={x}>{x}</option>)}</select>;
     case 'addTags':
-      return <input className="input input-sm grow" list="tag-list" defaultValue={a.tags.join('，')} onBlur={(e) => onChange({ ...a, tags: csv(e.target.value) })} placeholder="多个标签用逗号分开；「中东 > 沙特」可建层级" data-testid="action-tags" />;
+      return (
+        <TokenInput
+          list="tag-list"
+          value={a.tags.join('，')}
+          onCommit={(raw) => onChange({ ...a, tags: parseTagInput(raw) })}
+          format={(raw) => parseTagInput(raw).join('，')}
+          placeholder="多个标签用逗号分开；「中东 > 沙特」可建层级"
+          testId="action-tags"
+        />
+      );
     case 'setField':
       return (
         <>
@@ -448,7 +533,13 @@ function ActionParams({ a, state, onChange }: { a: Action; state: AppState; onCh
           </select>
           {!a.fieldId && <input className="input input-sm" type="number" min={0} style={{ width: 70 }} value={a.days ?? 30} onChange={(e) => onChange({ ...a, days: Number(e.target.value) })} />}
           <span className="small">提前</span>
-          <input className="input input-sm" style={{ width: 90 }} defaultValue={a.remindDays.join(',')} onBlur={(e) => onChange({ ...a, remindDays: csv(e.target.value).map(Number).filter((n) => Number.isFinite(n)) })} />
+          <TokenInput
+            className="input input-sm"
+            style={{ width: 90 }}
+            value={a.remindDays.join(',')}
+            onCommit={(raw) => onChange({ ...a, remindDays: csv(raw).map(Number).filter((n) => Number.isFinite(n)) })}
+            format={(raw) => csv(raw).map(Number).filter((n) => Number.isFinite(n)).join(',')}
+          />
           <span className="small">天</span>
         </>
       );

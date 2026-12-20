@@ -1319,6 +1319,14 @@ export function listAdminPeople(store: Store): string[] {
   for (const r of store.all<Row>("SELECT DISTINCT custodian FROM admin_items WHERE custodian <> ''")) add(r.custodian);
   for (const r of store.all<Row>("SELECT DISTINCT holder FROM admin_phones WHERE holder <> ''")) add(r.holder);
   for (const r of store.all<Row>("SELECT DISTINCT operator FROM admin_social_accounts WHERE operator <> ''")) add(r.operator);
+  try {
+    const hasHr = store.get<Row>("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hr_employees'");
+    if (hasHr) {
+      for (const r of store.all<Row>("SELECT DISTINCT name FROM hr_employees WHERE name <> ''")) add(r.name);
+    }
+  } catch {
+    /* hr_employees table may not be initialized yet */
+  }
   return [...set].sort((a, b) => a.localeCompare(b, 'zh'));
 }
 
@@ -1423,24 +1431,109 @@ export interface CounterpartyDossier {
   publishRecords: { id: number; platform: string; account: string; brand: string; date: string; status: string; fileId: number | null; fileName: string; note: string }[];
   activeSampleCount: number;
   lastActivityAt: number;
+  tradeOrders?: number;
+  invoices?: number;
+  commitments?: number;
+  quotes?: number;
 }
 
 export function listCounterpartyDossiers(store: Store, q?: string): CounterpartyDossier[] {
+  type Group = {
+    name: string;
+    sampleLogs: AdminLog[];
+    sealLogs: AdminLog[];
+    lastAt: number;
+    tradeOrders: number;
+    invoices: number;
+    commitments: number;
+    quotes: number;
+  };
   const allLogs = listAdminLogs(store, { limit: 500 });
-  const byKey = new Map<string, { name: string; sampleLogs: AdminLog[]; sealLogs: AdminLog[]; lastAt: number }>();
-  for (const l of allLogs) {
-    const cp = l.counterparty.trim();
-    if (!cp) continue;
+  const byKey = new Map<string, Group>();
+  const ensureGroup = (rawName: unknown): Group | null => {
+    const cp = String(rawName ?? '').trim();
+    if (!cp) return null;
     const key = cp.toLowerCase();
     let g = byKey.get(key);
     if (!g) {
-      g = { name: cp, sampleLogs: [], sealLogs: [], lastAt: 0 };
+      g = { name: cp, sampleLogs: [], sealLogs: [], lastAt: 0, tradeOrders: 0, invoices: 0, commitments: 0, quotes: 0 };
       byKey.set(key, g);
     }
+    return g;
+  };
+  const parseDateMs = (d: unknown): number => {
+    const s = String(d ?? '').trim();
+    if (!isYmd(s)) return 0;
+    const ts = Date.parse(`${s}T00:00:00Z`);
+    return Number.isNaN(ts) ? 0 : ts;
+  };
+
+  for (const l of allLogs) {
+    const g = ensureGroup(l.counterparty);
+    if (!g) continue;
     if (l.action === 'seal') g.sealLogs.push(l);
     else g.sampleLogs.push(l);
     if (l.createdAt > g.lastAt) g.lastAt = l.createdAt;
   }
+
+  // Union trade orders (`trade:order:*`)
+  try {
+    for (const r of store.all<{ v: string }>("SELECT v FROM kv WHERE k LIKE 'trade:order:%'")) {
+      const o = JSON.parse(r.v) as { party?: string; date?: string };
+      const g = ensureGroup(o.party);
+      if (!g) continue;
+      g.tradeOrders += 1;
+      const ts = parseDateMs(o.date);
+      if (ts > g.lastAt) g.lastAt = ts;
+    }
+  } catch {
+    /* ignore malformed trade kv rows */
+  }
+
+  // Union archived invoices (`invoice:record:*`)
+  try {
+    for (const r of store.all<{ v: string }>("SELECT v FROM kv WHERE k LIKE 'invoice:record:%'")) {
+      const inv = JSON.parse(r.v) as { party?: string; date?: string };
+      const g = ensureGroup(inv.party);
+      if (!g) continue;
+      g.invoices += 1;
+      const ts = parseDateMs(inv.date);
+      if (ts > g.lastAt) g.lastAt = ts;
+    }
+  } catch {
+    /* ignore malformed invoice kv rows */
+  }
+
+  // Union recurring commitments (`admin_commitments.vendor`)
+  try {
+    if (store.get<Row>("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'admin_commitments'")) {
+      for (const r of store.all<Row>("SELECT vendor, updated_at FROM admin_commitments WHERE trim(COALESCE(vendor, '')) <> ''")) {
+        const g = ensureGroup(r.vendor);
+        if (!g) continue;
+        g.commitments += 1;
+        const ts = Number(r.updated_at ?? 0);
+        if (ts > g.lastAt) g.lastAt = ts;
+      }
+    }
+  } catch {
+    /* admin_commitments table may not exist */
+  }
+
+  // Union procurement vendor quotes (`admin_req_quotes.vendor`)
+  try {
+    if (store.get<Row>("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'admin_req_quotes'")) {
+      for (const r of store.all<Row>("SELECT vendor, created_at FROM admin_req_quotes WHERE trim(COALESCE(vendor, '')) <> ''")) {
+        const g = ensureGroup(r.vendor);
+        if (!g) continue;
+        g.quotes += 1;
+        const ts = Number(r.created_at ?? 0);
+        if (ts > g.lastAt) g.lastAt = ts;
+      }
+    }
+  } catch {
+    /* admin_req_quotes table may not exist */
+  }
+
   if (!byKey.size) return [];
 
   const fvRows = store.all<Row>(
@@ -1517,6 +1610,10 @@ export function listCounterpartyDossiers(store: Store, q?: string): Counterparty
       publishRecords,
       activeSampleCount,
       lastActivityAt: g.lastAt,
+      tradeOrders: g.tradeOrders,
+      invoices: g.invoices,
+      commitments: g.commitments,
+      quotes: g.quotes,
     });
   }
 

@@ -4,10 +4,14 @@ import {api} from './api';
 import {ymd} from '../core/calendar';
 import {docChecks,fileKinds,money,standardDocs,type TradeView,type FileKind} from '../core/trade-types';
 import type {Company} from '../core/company-form';
+import {useLocale} from './i18n';
 import {tradeOcr,finishOcr} from './trade-ocr';
+type ContractHandoffApi = typeof api & { revealPath?: (filePath: string) => Promise<void> };
+const handoffApi = api as ContractHandoffApi;
 type Props={order:TradeView;company?:Company;refresh:()=>Promise<void>;onOpen:(key:string)=>void;onEdit:()=>void;onClose:()=>void};
 export function TradeDetail({order:o,company,refresh,onOpen,onEdit,onClose}:Props){
-  const sales=o.kind==='销售',contractTitle=sales?'销售合同':'采购合同';
+  const {bi}=useLocale();
+  const sales=o.kind==='销售',contractTitle=sales?bi('销售合同','Sales Contract'):bi('采购合同','Purchase Contract');
   const [busy,setBusy]=useState(false),[message,msg]=useState(''),[cash,setCash]=useState(''),[date,setDate]=useState(ymd()),[reference,setReference]=useState(''),[cashNote,setCashNote]=useState(''),[receipt,setReceipt]=useState(''),[reqId,setReqId]=useState('');
   const [amount,setAmount]=useState(''),[reason,setReason]=useState(''),[previous,setPrevious]=useState(''),[correction,setCorrection]=useState(''),[corrNote,setCorrNote]=useState('');
   const [token,setToken]=useState(()=>crypto.randomUUID()),[payToken,setPayToken]=useState(()=>crypto.randomUUID());
@@ -23,7 +27,15 @@ export function TradeDetail({order:o,company,refresh,onOpen,onEdit,onClose}:Prop
     const saved=await (sales?api.saleContractGenerate(o.id):api.purchaseContractGenerate(o.id));
     setGenerated(saved.file);
     setContracts(await api.tradeContracts(o.id));
-    msg(saved.created?contractTitle+'已生成并归档。':'这笔记录已有相同内容的合同，已找到原草稿。');
+    msg(saved.created?bi(contractTitle+'已生成并归档。',contractTitle+' generated and archived.'):bi('这笔记录已有相同内容的合同，已找到原草稿。','Identical contract draft already exists; opened existing file.'));
+  }
+  async function revealContract(file:string){
+    if(handoffApi.revealPath){await handoffApi.revealPath(file);}
+    else{await api.officeOpenContract(file);}
+  }
+  async function saveContractToLibrary(file:string){
+    const res=await api.inboxFromPath(file);
+    msg(res.added?bi(`已收进文件库：${res.file.name}`,`Saved to library: ${res.file.name}`):bi(`文件库已有此合同：${res.file.name}`,`Already in library: ${res.file.name}`));
   }
   const currentContract=generated||contracts[0]?.file;
   const checks=docChecks(o,company?.requiredDocs||standardDocs);
@@ -53,12 +65,20 @@ export function TradeDetail({order:o,company,refresh,onOpen,onEdit,onClose}:Prop
     </table></div>}
     {o.sale&&<div className="trade-grid">{orderFields.map(([k,label])=>o.sale?.[k]&&<div key={k}>{label}<br/><b>{k==='closedAt'||k==='shippedAt'?o.sale[k]!.replace('T',' '):o.sale[k]}</b></div>)}</div>}
     <div className="trade-stats"><div>单据总额<b>{o.currency} {money(o.total)}</b></div><div>{sales?'实际已收':'实际已付'}<b>{money(o.paid)}</b></div><div>{sales?'未收款':'未付款'}<b>{money(o.balance)}</b></div>{!sales&&<><div>审批及待付占用<b>{money(o.pending)}</b></div><div>可申请<b>{money(o.available)}</b></div></>}</div>
-    <section className="trade-contract-actions"><div className="trade-bar"><h4>{contractTitle}</h4><div>
-      <button className="trade-primary" onClick={()=>void work(generateContract)}>生成{contractTitle}</button>
-      {currentContract&&<> <button onClick={()=>void work(()=>api.officeOpenContract(currentContract))}>打开 Word 合同</button></>}
+    <section className="trade-contract-actions"><div className="trade-bar"><h4>{contractTitle}</h4><div className="row gap wrap">
+      <button type="button" className="trade-primary" onClick={()=>void work(generateContract)}>{bi('生成','Generate ')}{contractTitle}</button>
+      {currentContract&&<>
+        <button type="button" onClick={()=>void work(()=>api.officeOpenContract(currentContract))}>{bi('打开 Word 合同','Open Word Contract')}</button>
+        <button type="button" onClick={()=>void work(()=>revealContract(currentContract))}>{bi('打开所在目录','Reveal in Folder')}</button>
+        <button type="button" onClick={()=>void work(()=>saveContractToLibrary(currentContract))}>{bi('收进文件库','Save to Library')}</button>
+      </>}
     </div></div>
-      {contracts.length>0&&<details><summary>本单合同档案（{contracts.length}）</summary>{contracts.map(({file,name})=>
-        <div className="trade-file" key={file}><button title={file} onClick={()=>void work(()=>api.officeOpenContract(file))}>{name.replace(/_ord-[a-f0-9]+-[a-f0-9]+\.docx$/,'.docx')}</button></div>)}</details>}
+      {contracts.length>0&&<details><summary>{bi(`本单合同档案（${contracts.length}）`,`Order Contracts (${contracts.length})`)}</summary>{contracts.map(({file,name})=>
+        <div className="trade-file" key={file}>
+          <button type="button" title={file} onClick={()=>void work(()=>api.officeOpenContract(file))}>{name.replace(/_ord-[a-f0-9]+-[a-f0-9]+\.docx$/,'.docx')}</button>
+          <button type="button" onClick={()=>void work(()=>revealContract(file))}>{bi('打开所在目录','Reveal in Folder')}</button>
+          <button type="button" onClick={()=>void work(()=>saveContractToLibrary(file))}>{bi('收进文件库','Save to Library')}</button>
+        </div>)}</details>}
     </section>
     {o.sourceText&&<details><summary>查看填单原文</summary><pre>{o.sourceText}</pre></details>}
     <details open={!sales}><summary>单据附件与核对（{o.files.length}）</summary><div className="trade-drop" onDragOver={e=>{e.preventDefault();e.stopPropagation();}} onDrop={e=>{e.preventDefault();e.stopPropagation();void importFiles([...e.dataTransfer.files]);}}>
