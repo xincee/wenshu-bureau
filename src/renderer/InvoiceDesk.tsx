@@ -20,14 +20,18 @@ type InvoiceExtApi = Omit<typeof api, 'invoiceList'> & {
 const invApi = api as unknown as InvoiceExtApi;
 const normNo = (raw: unknown) => String(raw ?? '').trim().replace(/\s+/g, '').toUpperCase().slice(0, 80);
 
+export type InvoiceExpenseIntent = { claimCode?: string; invoice?: InvoiceRecord };
+
 export function InvoiceDesk({
   initialId = '',
+  initialSearch,
   onOpenExpense,
   onOpenOrder,
 }: {
   initialId?: string;
-  onOpenExpense?: () => void;
-  onOpenOrder?: (kind: 'sale' | 'purchase', id: string) => void;
+  initialSearch?: string;
+  onOpenExpense?: (intent?: InvoiceExpenseIntent) => void;
+  onOpenOrder?: (kind: 'sale' | 'purchase', id: string, search?: string) => void;
 }) {
   const { bi } = useLocale();
   const [entries, setEntries] = useState<InvoiceListItem[]>([]);
@@ -37,11 +41,15 @@ export function InvoiceDesk({
   const [companies, setCompanies] = useState<string[]>([]);
   const [company, setCompany] = useState('');
   const [direction, setDirection] = useState<InvoiceDirection>('收票');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch ?? '');
   const [pending, setPending] = useState(false);
   const [edit, setEdit] = useState<InvoiceRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    if (initialSearch !== undefined) setSearch(initialSearch);
+  }, [initialSearch]);
 
   async function refresh() {
     const [r, orders] = await Promise.all([
@@ -285,7 +293,7 @@ export function InvoiceDesk({
                           <button
                             type="button"
                             className="v5-status-pill st-active"
-                            onClick={() => onOpenExpense()}
+                            onClick={() => onOpenExpense({ claimCode: claim.code })}
                             data-testid={`invoice-claimed-${e.id}`}
                           >
                             {bi(`已报销 ${claim.code}`, `Claimed ${claim.code}`)}
@@ -327,11 +335,11 @@ export function InvoiceDesk({
                       <button type="button" onClick={() => void work(() => api.invoiceLocate(e.id))}>{bi('定位文件', 'Locate')}</button>
                       {e.ready && !claim && !e.orderIds.length && (
                         e.direction === '收票' && onOpenExpense ? (
-                          <button type="button" className="link small" onClick={() => onOpenExpense()} data-testid={`invoice-to-expense-${e.id}`}>
+                          <button type="button" className="link small" onClick={() => onOpenExpense({ invoice: e })} data-testid={`invoice-to-expense-${e.id}`}>
                             {bi('去报销', 'Claim Expense')}
                           </button>
                         ) : e.direction === '开票' && onOpenOrder ? (
-                          <button type="button" className="link small" onClick={() => onOpenOrder('sale', '')} data-testid={`invoice-to-order-${e.id}`}>
+                          <button type="button" className="link small" onClick={() => onOpenOrder('sale', '', e.party || e.number)} data-testid={`invoice-to-order-${e.id}`}>
                             {bi('核对订单', 'Check Orders')}
                           </button>
                         ) : null

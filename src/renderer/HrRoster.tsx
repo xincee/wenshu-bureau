@@ -55,7 +55,7 @@ export function HrRosterView({
   dataVersion: number;
   onSelectFile: (id: number) => void;
   onChanged: () => void;
-  onOpenTab?: (tab: string) => void;
+  onOpenTab?: (tab: string, search?: string) => void;
   onOpenAttendance?: () => void;
 }) {
   const { bi } = useLocale();
@@ -723,14 +723,26 @@ export function HrRosterView({
                   <div className="row between center gap wrap">
                     <b>{bi(`一、未归还借用物料（${pack.handover.openLoans.length} 笔）`, `1. Unreturned Loans (${pack.handover.openLoans.length})`)}</b>
                     {onOpenTab && (
-                      <button
-                        type="button"
-                        className="btn btn-xs"
-                        data-testid="hr-jump-items"
-                        onClick={() => onOpenTab('items')}
-                      >
-                        {bi('去物料台账处理', 'Open Items')}
-                      </button>
+                      <div className="row gap wrap">
+                        {pack.handover.openLoans.length > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-primary"
+                            data-testid="hr-jump-handover"
+                            onClick={() => onOpenTab('handover', pack.employee.name)}
+                          >
+                            {bi('去按人交接办理归还', 'Return in Handover')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          data-testid="hr-jump-items"
+                          onClick={() => onOpenTab('items', pack.employee.name)}
+                        >
+                          {bi('去物料台账处理', 'Open Items')}
+                        </button>
+                      </div>
                     )}
                   </div>
                   {!pack.handover.openLoans.length ? (
@@ -755,7 +767,7 @@ export function HrRosterView({
                         type="button"
                         className="btn btn-xs"
                         data-testid="hr-jump-expenses"
-                        onClick={() => onOpenTab('expenses')}
+                        onClick={() => onOpenTab('expenses', pack.employee.name)}
                       >
                         {bi('去费用与借款处理', 'Open Expenses')}
                       </button>
@@ -784,7 +796,7 @@ export function HrRosterView({
                         type="button"
                         className="btn btn-xs"
                         data-testid="hr-jump-phones"
-                        onClick={() => onOpenTab('phones')}
+                        onClick={() => onOpenTab('phones', pack.employee.name)}
                       >
                         {bi('去手机卡与社媒处理', 'Open SIMs & Social')}
                       </button>
@@ -823,7 +835,7 @@ export function HrRosterView({
                         type="button"
                         className="btn btn-xs"
                         data-testid="hr-jump-custodian-items"
-                        onClick={() => onOpenTab('items')}
+                        onClick={() => onOpenTab('items', pack.employee.name)}
                       >
                         {bi('去资产台账处理', 'Open Items')}
                       </button>

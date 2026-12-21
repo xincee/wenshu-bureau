@@ -34,6 +34,8 @@ export function call(api:any,name:string,args:any[]){
  ext.kickContent=api.kickContent.bind(api);
  ext.afterScan=api.afterScan.bind(api);
  ext.aiRuns=api.aiRuns;
+ ext.watchers=api.watchers;
+ ext.busyRoots=api.busyRoots;
  // Sales in the packaged desktop use the multi-line ledger, not the older
  // source tree's single-line record format.
  ext.tradeList=api.tradeList.bind(api);

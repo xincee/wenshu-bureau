@@ -185,11 +185,13 @@ try {
   fs.mkdirSync(managedDir);
   const pendingPath = path.join(managedDir, '待归档合同.txt');
   const pendingContent = '待按导图移动归档然后撤销';
+  const keepPath = path.join(managedDir, '不移动合同.txt');
   fs.writeFileSync(pendingPath, pendingContent, 'utf8');
+  fs.writeFileSync(keepPath, 'keep-at-root', 'utf8');
   await call('addRoot', managedDir, 'managed', 'text');
   for (let i = 0; i < 50; i++) {
-    const r = await call('fileIdsByPaths', [pendingPath]);
-    if (r.ids.length === 1) break;
+    const r = await call('fileIdsByPaths', [pendingPath, keepPath]);
+    if (r.ids.length === 2) break;
     await delay(100);
   }
   await page.reload();
@@ -207,19 +209,36 @@ try {
   await page.locator('.mm-node-title', { hasText: '已分类归档' }).waitFor();
 
   const fileNode = page.locator('.mm-node', { hasText: '待归档合同.txt' });
+  const keepNode = page.locator('.mm-node', { hasText: '不移动合同.txt' });
   const branchNode = page.locator('.mm-node', { hasText: '已分类归档' });
   await fileNode.dragTo(branchNode);
+  await delay(250);
+  await keepNode.dragTo(branchNode);
   await delay(350);
+
+  // Verify real right-click context menu on node card
+  await fileNode.click({ button: 'right' });
+  await page.getByTestId('ctx-menu').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('ctx-menu').waitFor({ state: 'hidden' });
 
   await page.getByTestId('mm-organize-btn').click();
   await page.getByTestId('mm-organize-modal').waitFor();
-  await page.getByTestId('mm-org-move-row').waitFor();
+  await page.getByTestId('mm-org-move-row').first().waitFor();
+  await page.getByTestId('mm-org-tab-dirs').click();
+  await page.getByTestId('mm-org-dir-row').waitFor();
+  await page.getByTestId('mm-org-tab-skipped').click();
+  await page.getByTestId('mm-org-tab-moves').click();
+  const keepCheckbox = page.locator('[data-testid="mm-org-move-row"]', { hasText: '不移动合同.txt' }).locator('input[type="checkbox"]');
+  await keepCheckbox.uncheck();
+  assert.equal(await page.getByTestId('mm-organize-confirm').isDisabled(), false, 'Unchecking 1 of 2 files leaves Apply enabled');
   await page.getByTestId('mm-organize-confirm').click();
   await page.getByTestId('mm-organize-modal').waitFor({ state: 'hidden' });
 
   const movedPath = path.join(managedDir, '已分类归档', '待归档合同.txt');
-  assert.equal(fs.existsSync(movedPath), true, 'Managed file should move into mind map branch folder');
-  assert.equal(fs.existsSync(pendingPath), false, 'Old path should be moved');
+  assert.equal(fs.existsSync(movedPath), true, 'Checked file should move into mind map branch folder');
+  assert.equal(fs.existsSync(pendingPath), false, 'Old path of checked file should be moved');
+  assert.equal(fs.existsSync(keepPath), true, 'Unchecked file must remain untouched at original path');
 
   const batches = await call('listBatches');
   assert.ok(batches.length >= 1, 'Mind map organize must record an undoable batch');

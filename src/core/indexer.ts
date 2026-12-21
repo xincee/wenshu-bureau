@@ -87,7 +87,8 @@ export async function scanRoot(store: Store, root: RootRec, opts: { paths?: stri
   const fields = store.listFields();
   const now = Date.now();
 
-  const fresh: (WalkEntry & { hash: string | null })[] = [];
+  const fresh: { entry: WalkEntry; hash: string | null }[] = [];
+  const pendingUpdates: { ex: Existing; entry: WalkEntry; hash: string | null }[] = [];
   let done = 0;
   for (const s of seen) {
     done++;
@@ -101,9 +102,7 @@ export async function scanRoot(store: Store, root: RootRec, opts: { paths?: stri
         } catch {
           /* locked */
         }
-        invalidateChangedFile(store, ex.id, s, hash);
-        res.updated++;
-        res.updatedIds.push(ex.id);
+        pendingUpdates.push({ ex, entry: s, hash });
       }
       continue;
     }
@@ -113,43 +112,96 @@ export async function scanRoot(store: Store, root: RootRec, opts: { paths?: stri
     } catch {
       /* unreadable now; fingerprint later */
     }
-    fresh.push({ ...s, hash });
+    fresh.push({ entry: s, hash });
   }
 
-  // Files that disappeared from one place and appeared in another (renamed outside 素库) keep their data.
-  const vanishedAll = vanished.slice();
-  const newIds: number[] = [];
+  // Build O(1) lookup map so moved/renamed files across large folders don't degrade to O(N^2).
+  const vanishedByKey = new Map<string, Existing[]>();
+  const vanishedUnmatched = new Set<Existing>(vanished);
+  for (const v of vanished) {
+    if (!v.hash) continue;
+    const key = `${v.hash}::${v.size}`;
+    const bucket = vanishedByKey.get(key) ?? [];
+    bucket.push(v);
+    vanishedByKey.set(key, bucket);
+  }
+
+  const moves: { entry: WalkEntry; rel: string; targetId: number }[] = [];
+  const inserts: { entry: WalkEntry; rel: string; name: string; kind: string; category: string | null; hash: string | null; dims: { width: number; height: number } | null; sugg: ReturnType<typeof extractFieldSuggestions> }[] = [];
+
   for (const f of fresh) {
-    const idx = vanishedAll.findIndex((v) => v.hash && v.hash === f.hash && v.size === f.size);
-    const rel = path.relative(root.path, f.path);
-    if (idx >= 0) {
-      const v = vanishedAll.splice(idx, 1)[0];
-      store.run('UPDATE files SET path = ?, rel_path = ?, name = ?, mtime = ? WHERE id = ?', [f.path, rel, path.basename(f.path), f.mtime, v.id]);
-      res.moved++;
-      continue;
+    const rel = path.relative(root.path, f.entry.path);
+    if (f.hash) {
+      const bucket = vanishedByKey.get(`${f.hash}::${f.entry.size}`);
+      const matched = bucket?.shift();
+      if (matched) {
+        vanishedUnmatched.delete(matched);
+        moves.push({ entry: f.entry, rel, targetId: matched.id });
+        continue;
+      }
     }
-    const name = path.basename(f.path);
+    const name = path.basename(f.entry.path);
     const kind = kindOf(name);
     const cls = classify(rel, config.categoryRules);
     let dims: { width: number; height: number } | null = null;
-    if (kind === 'image') dims = await imageSize(f.path);
-    store.run(
-      `INSERT INTO files (root_id, path, rel_path, name, ext, kind, size, mtime, hash_partial, width, height, suggested_category, status, inbox_reason, original_name, added_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'inbox', '待确认类别', ?, ?)`,
-      [root.id, f.path, rel, name, extOf(name), kind, f.size, f.mtime, f.hash, dims?.width ?? null, dims?.height ?? null, cls.category, name, now],
-    );
-    const id = store.lastId();
-    newIds.push(id);
+    if (kind === 'image') dims = await imageSize(f.entry.path);
     const sugg = extractFieldSuggestions(rel, fields);
-    if (sugg.length) store.setSuggestions(id, sugg);
-    res.added++;
+    inserts.push({ entry: f.entry, rel, name, kind, category: cls.category, hash: f.hash, dims, sugg });
   }
-  // Gone for good (deleted outside 素库): drop from the index.
-  if (vanishedAll.length) {
-    store.deleteFileRecords(vanishedAll.map((v) => v.id));
-    res.removed = vanishedAll.length;
-  }
-  if (!opts.paths) store.updateRoot(root.id, { lastScan: now });
+
+  const removedIds = [...vanishedUnmatched].map((v) => v.id);
+  const newIds: number[] = [];
+
+  // Execute all index mutations in a single SQLite transaction.
+  store.transaction(() => {
+    for (const u of pendingUpdates) {
+      invalidateChangedFile(store, u.ex.id, u.entry, u.hash);
+      res.updated++;
+      res.updatedIds.push(u.ex.id);
+    }
+    for (const m of moves) {
+      store.run('UPDATE files SET path = ?, rel_path = ?, name = ?, mtime = ? WHERE id = ?', [
+        m.entry.path,
+        m.rel,
+        path.basename(m.entry.path),
+        m.entry.mtime,
+        m.targetId,
+      ]);
+      res.moved++;
+    }
+    for (const ins of inserts) {
+      store.run(
+        `INSERT INTO files (root_id, path, rel_path, name, ext, kind, size, mtime, hash_partial, width, height, suggested_category, status, inbox_reason, original_name, added_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'inbox', '待确认类别', ?, ?)`,
+        [
+          root.id,
+          ins.entry.path,
+          ins.rel,
+          ins.name,
+          extOf(ins.name),
+          ins.kind,
+          ins.entry.size,
+          ins.entry.mtime,
+          ins.hash,
+          ins.dims?.width ?? null,
+          ins.dims?.height ?? null,
+          ins.category,
+          ins.name,
+          now,
+        ],
+      );
+      const id = store.lastId();
+      newIds.push(id);
+      if (ins.sugg.length) store.setSuggestions(id, ins.sugg);
+      res.added++;
+    }
+    if (removedIds.length) {
+      store.deleteFileRecords(removedIds);
+      res.removed = removedIds.length;
+    }
+    if (!opts.paths) store.updateRoot(root.id, { lastScan: now });
+  });
+
   res.total = Number(store.get<{ n: number }>('SELECT COUNT(*) AS n FROM files WHERE root_id = ?', [root.id])!.n);
   res.newIds = newIds;
   return res;

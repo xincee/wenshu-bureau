@@ -349,6 +349,54 @@
   color: var(--warn);
 }
 
+.mm-chip.is-note {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--text-2);
+}
+
+.mm-multi-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--primary-soft);
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.mm-org-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+
+.mm-org-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mm-org-tab.on {
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+  color: var(--primary-strong, var(--primary));
+  font-weight: 600;
+}
+
+.mm-org-row.is-excluded {
+  opacity: 0.55;
+}
+
 .mm-collapse {
   position: absolute;
   right: -11px;

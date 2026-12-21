@@ -335,9 +335,10 @@ describe('HR roster & lifecycle hub', () => {
     // Checklist delete & offboarding jump wiring present in HrRoster.tsx
     const hrTsx = fs.readFileSync(path.resolve('src/renderer/HrRoster.tsx'), 'utf8');
     expect(hrTsx).toContain('api.hrDeleteChecklist');
-    expect(hrTsx).toContain("onOpenTab('items')");
-    expect(hrTsx).toContain("onOpenTab('phones')");
-    expect(hrTsx).toContain("onOpenTab('expenses')");
+    expect(hrTsx).toContain("onOpenTab('items', pack.employee.name)");
+    expect(hrTsx).toContain("onOpenTab('phones', pack.employee.name)");
+    expect(hrTsx).toContain("onOpenTab('expenses', pack.employee.name)");
+    expect(hrTsx).toContain("onOpenTab('handover', pack.employee.name)");
 
     s.close();
   });

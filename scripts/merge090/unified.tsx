@@ -5,25 +5,63 @@ import {ProjectView} from '../../src/renderer/Projects';
 import {Attendance} from '../../src/renderer/Attendance';
 import {Modal,ConfirmHost,Toasts,ContextMenuHost,PromptHost} from '../../src/renderer/ui';
 import {CustomerLog} from '../../src/renderer/CustomerLog';
+import {HelpCenterModal, type HelpTarget} from '../../src/renderer/HelpCenterModal';
+import {MindMapView} from '../../src/renderer/MindMapView';
 import {OrderLink} from '../../src/renderer/ShippingTrial';
 import {api} from '../../src/renderer/api';
 
 const Orders=(window as any).wsOrders,MA=(window as any).wsTools;
-export function Hosts(){return <><ConfirmHost/><PromptHost/><ContextMenuHost/><Toasts/></>}
+export function Hosts(){
+ const [helpOpen,setHelpOpen]=useState(false);
+ useEffect(()=>{
+  const onKey=(e:KeyboardEvent)=>{
+   const el=e.target as HTMLElement|null;
+   if(el&&(el.tagName==='INPUT'||el.tagName==='TEXTAREA'||el.tagName==='SELECT'||el.isContentEditable))return;
+   if((e.key==='?'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)||e.key==='F1'){
+    e.preventDefault();
+    setHelpOpen(v=>!v);
+   }
+  };
+  window.addEventListener('keydown',onKey);
+  return ()=>window.removeEventListener('keydown',onKey);
+ },[]);
+ return <>
+  <ConfirmHost/><PromptHost/><ContextMenuHost/><Toasts/>
+  {helpOpen&&<HelpCenterModal privacyMode={false} onClose={()=>setHelpOpen(false)} onOpenOnboarding={()=>setHelpOpen(false)} onOpenPalette={()=>{setHelpOpen(false);window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}));}} onNavigate={(t:HelpTarget)=>{setHelpOpen(false);window.dispatchEvent(new CustomEvent('ws-help-nav',{detail:t}));}}/>}
+ </>;
+}
 export function Home(p:any){
- const [tab,choose]=useState(''),[revision,bump]=useState(0);
+ const [tab,choose]=useState(''),[revision,bump]=useState(0),[mindmapOpen,setMindmapOpen]=useState(false);
  const pages:Record<string,string>={hr:'员工花名册',commitments:'到期事项与车辆',expenses:'报销与备用金',procurement:'请购与比价'};
  const label=pages[tab];
  const leave=(key:string)=>{choose('');p.onGo(key)};
- useEffect(()=>{if(p.privacyMode)choose('')},[p.privacyMode]);
+ useEffect(()=>{if(p.privacyMode){choose('');}},[p.privacyMode]);
+ useEffect(()=>{
+  const onHelpNav=(e:Event)=>{
+   const t=(e as CustomEvent<HelpTarget>).detail;
+   if(!t)return;
+   if(t.kind==='mindmap')setMindmapOpen(true);
+   else if(t.kind==='admin'){if(pages[t.tab])choose(t.tab);else p.navigate?.({kind:'admin',open:{tab:t.tab}});}
+   else if(['business','attendance','payroll'].includes(t.kind))p.open?.(t.kind);
+   else if(t.kind==='seal')p.openSeal?.();
+   else p.onGo?.(t.kind);
+  };
+  window.addEventListener('ws-help-nav',onHelpNav);
+  return ()=>window.removeEventListener('ws-help-nav',onHelpNav);
+ },[]);
  return <OrderLink.Provider value={p.privacyMode?undefined:id=>p.open('business',id)}>
-  <WorkbenchView {...p} openSection={key=>p.navigate(key==='inbox'?{kind:'inbox'}:{kind:'admin',open:{tab:key}})} onGo={(k:any)=>pages[k]?choose(k):['business','attendance','payroll'].includes(k)?p.open(k):p.onGo(k)}/>
+  <WorkbenchView {...p} openSection={key=>p.navigate(key==='inbox'?{kind:'inbox'}:{kind:'admin',open:{tab:key}})} onGo={(k:any)=>k==='mindmap'?setMindmapOpen(true):pages[k]?choose(k):['business','attendance','payroll'].includes(k)?p.open(k):p.onGo(k)}/>
   {label&&!p.privacyMode&&<Modal title={label} width={1200} onClose={()=>choose('')}>
    <div className="ws-office-dialog" style={{height:'72vh',overflow:'auto'}}>
     <AdminView initialTab={tab as React.ComponentProps<typeof AdminView>['initialTab']} state={p.state}
      dataVersion={revision} onSelectFile={id=>api.openFile(id)} onChanged={()=>{bump(x=>x+1);p.refreshProjects()}}
      onOpenSocial={()=>leave('social')} onOpenVault={()=>leave('vault')} onOpenSealStudio={id=>{choose('');p.openSeal(id)}}
      onOpenAttendance={()=>{choose('');p.open('attendance')}}/>
+   </div>
+  </Modal>}
+  {mindmapOpen&&<Modal title="文件思维导图" width={1280} onClose={()=>setMindmapOpen(false)}>
+   <div className="ws-office-dialog" style={{height:'76vh',display:'flex'}}>
+    <MindMapView state={p.state} privacyMode={Boolean(p.privacyMode)} onPreviewFile={id=>api.openFile(id)} onLocateFile={id=>api.showInFolder(id)} onChanged={()=>{bump(x=>x+1);p.refreshProjects?.()}}/>
    </div>
   </Modal>}
  </OrderLink.Provider>
@@ -35,8 +73,7 @@ export function Project(p:any){
  <div style={{height:'72vh',display:'flex',flexDirection:'column'}}><MA {...p}/></div></Modal>}</>
 }
 export {Sidebar} from './Sidebar';
-export {MindMapView} from '../../src/renderer/MindMapView';
-export {HelpCenterModal} from '../../src/renderer/HelpCenterModal';
+export {MindMapView,HelpCenterModal};
 export function Office({state,type,onClose,orderId,contacts}:any){
  const [crm,set]=useState(false),[id,select]=useState(orderId||''),[orders,list]=useState<any[]>([]),[err,error]=useState('');
  useEffect(()=>{if(contacts)void follow()},[contacts]);
@@ -178,7 +215,19 @@ export function Integrity({state,refresh,backups}:{state:any;refresh:()=>void;ba
   try{const r=await api.dbIntegrityCheck();setResult(r.ok?'数据库正常 · '+r.files+' 个文件 · '+r.tables+' 张表':r.details)}
   catch(e){setResult(String(e))}
   finally{lock(false)}
- }}>{busy?'检查中…':'检查数据库完整性'}</button><span role="status">{result}</span></div>
+ }}>{busy?'检查中…':'检查数据库完整性'}</button>
+ <button className="btn btn-sm" data-testid="merge-privacy-audit" disabled={busy} onClick={async()=>{
+  lock(true);
+  try{const r=await api.privacyAudit();setResult(`敏感体检：${r.high} 高风险 · ${r.medium} 提示（${r.counts.files} 文件 / ${r.counts.kb} 知识）`)}
+  catch(e){setResult(String(e))}
+  finally{lock(false)}
+ }}>敏感信息体检</button>
+ <button className="btn btn-sm" data-testid="merge-migration-export" disabled={busy} onClick={async()=>{
+  lock(true);
+  try{const res=await api.exportMigrationChecklist();if(res?.file)setResult('已导出换机清单：'+res.file)}
+  catch(e){setResult(String(e))}
+  finally{lock(false)}
+ }}>导出换机清单 (.md)</button><span role="status">{result}</span></div>
  {!!snapshots.length&&<details><summary>从自动快照恢复（{snapshots.length}）</summary>
  {snapshots.map(b=><div className="set-row" key={b.path}><span>{b.name}</span>
  <button className="btn btn-sm" disabled={busy} onClick={async()=>{

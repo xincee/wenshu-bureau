@@ -2,12 +2,10 @@ import path from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import { isExcludedDir, isExcludedFile } from '../core/kinds';
 
-/** Network shares and removable drives do not deliver reliable change events: poll them. */
+/** Network shares do not reliably deliver ReadDirectoryChangesW events: poll only those on Windows. */
 export function needsPolling(p: string): boolean {
   if (process.platform === 'win32') {
-    if (p.startsWith('\\\\')) return true; // UNC network share
-    const sys = (process.env.SystemDrive || 'C:').toUpperCase();
-    return !p.toUpperCase().startsWith(sys);
+    return p.startsWith('\\\\'); // UNC network share; local drives (C:, D:, F:, etc.) use native OS events
   }
   return /^\/(media|mnt|run\/media|Volumes)\//.test(p);
 }

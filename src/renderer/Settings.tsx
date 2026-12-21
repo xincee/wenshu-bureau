@@ -4,6 +4,14 @@ import { displayCategory, displayContentMode, displayFieldType, LOCALE_HINT, LOC
 import { applyTheme, THEME_IDS, type ThemeId } from './theme';
 import { attempt, confirmDialog, Icon, Modal, toast } from './ui';
 import { AddFolderModal } from './Views';
+import type { AdminTab } from './Admin';
+
+export type SettingsNavTarget =
+  | { kind: 'knowledge'; entryId?: number }
+  | { kind: 'mindmap'; id?: number }
+  | { kind: 'project'; id?: number }
+  | { kind: 'vault' }
+  | { kind: 'admin'; tab?: AdminTab };
 
 type Tab = 'folders' | 'categories' | 'naming' | 'fields' | 'tags' | 'general' | 'ai' | 'theme' | 'backup' | 'about';
 
@@ -14,6 +22,7 @@ export function SettingsModal({
   initialTab = 'folders',
   privacyMode = false,
   onTogglePrivacy,
+  onNavigate,
 }: {
   state: AppState;
   onClose: () => void;
@@ -21,6 +30,7 @@ export function SettingsModal({
   initialTab?: Tab;
   privacyMode?: boolean;
   onTogglePrivacy?: (next?: boolean) => void;
+  onNavigate?: (target: SettingsNavTarget) => void;
 }) {
   const { bi } = useLocale();
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -78,7 +88,7 @@ export function SettingsModal({
           {tab === 'general' && <GeneralTab state={state} onChanged={onChanged} privacyMode={privacyMode} onTogglePrivacy={onTogglePrivacy} />}
           {tab === 'ai' && <AiTab onChanged={onChanged} platform={state.platform} />}
           {tab === 'theme' && <ThemeTab state={state} onChanged={onChanged} />}
-          {tab === 'backup' && <BackupTab state={state} onChanged={onChanged} privacyMode={privacyMode} />}
+          {tab === 'backup' && <BackupTab state={state} onChanged={onChanged} privacyMode={privacyMode} onNavigate={onNavigate} onSwitchTab={setTab} />}
           {tab === 'about' && <AboutTab state={state} />}
         </div>
       </div>
@@ -412,7 +422,19 @@ interface DbIntegrityResult {
 
 const BACKUP_KEEP_OPTIONS = [7, 14, 30] as const;
 
-function BackupTab({ state, onChanged, privacyMode = false }: { state: AppState; onChanged: () => void; privacyMode?: boolean }) {
+function BackupTab({
+  state,
+  onChanged,
+  privacyMode = false,
+  onNavigate,
+  onSwitchTab,
+}: {
+  state: AppState;
+  onChanged: () => void;
+  privacyMode?: boolean;
+  onNavigate?: (target: SettingsNavTarget) => void;
+  onSwitchTab?: (tab: Tab) => void;
+}) {
   const { locale, bi } = useLocale();
   const [list, setList] = useState<Awaited<ReturnType<typeof api.listAutoBackups>>>([]);
   const [restoringPath, setRestoringPath] = useState<string | null>(null);
@@ -420,6 +442,7 @@ function BackupTab({ state, onChanged, privacyMode = false }: { state: AppState;
   const [integrity, setIntegrity] = useState<DbIntegrityResult | null>(null);
   const [auditing, setAuditing] = useState(false);
   const [auditReport, setAuditReport] = useState<PrivacyAuditReport | null>(null);
+  const [showAllFindings, setShowAllFindings] = useState(false);
   const [checkingMig, setCheckingMig] = useState(false);
   const [checklist, setChecklist] = useState<MigrationChecklist | null>(null);
   const keepCount = (state.config as AppState['config'] & { autoBackupKeep?: number }).autoBackupKeep ?? 7;
@@ -496,6 +519,7 @@ function BackupTab({ state, onChanged, privacyMode = false }: { state: AppState;
     try {
       const r = await attempt(() => api.privacyAudit({ excludePersonal: privacyMode }));
       if (r) {
+        setShowAllFindings(false);
         setAuditReport(r);
         toast(
           r.high + r.medium === 0
@@ -511,8 +535,12 @@ function BackupTab({ state, onChanged, privacyMode = false }: { state: AppState;
   const runMigrationChecklist = async () => {
     setCheckingMig(true);
     try {
-      const r = await attempt(() => api.migrationChecklist({ excludePersonal: privacyMode }));
-      if (r) setChecklist(r);
+      const [chk, audit] = await attempt(() => Promise.all([
+        api.migrationChecklist({ excludePersonal: privacyMode }),
+        api.privacyAudit({ excludePersonal: privacyMode }),
+      ])) ?? [];
+      if (chk) setChecklist(chk);
+      if (audit) setAuditReport(audit);
     } finally {
       setCheckingMig(false);
     }
@@ -644,31 +672,67 @@ function BackupTab({ state, onChanged, privacyMode = false }: { state: AppState;
         </div>
         {auditReport && (
           <div style={{ marginTop: 10 }}>
-            <div className="muted small" data-testid="privacy-audit-summary">
-              {bi(
-                `高风险 ${auditReport.high} · 提示 ${auditReport.medium} · 已扫描 ${auditReport.counts.files} 文件 / ${auditReport.counts.kb} 知识 / ${auditReport.counts.mindmaps} 导图 / ${auditReport.counts.projects} 看板`,
-                `${auditReport.high} high · ${auditReport.medium} notices · Scanned ${auditReport.counts.files} files / ${auditReport.counts.kb} KB / ${auditReport.counts.mindmaps} maps / ${auditReport.counts.projects} boards`,
+            <div className="row between center gap wrap" data-testid="privacy-audit-summary">
+              <span className="muted small">
+                {bi(
+                  `高风险 ${auditReport.high} · 提示 ${auditReport.medium} · 已扫描 ${auditReport.counts.files}${auditReport.counts.truncatedFiles ? `/${auditReport.counts.totalFiles}（抽检最近修改）` : ''} 文件 / ${auditReport.counts.kb} 知识 / ${auditReport.counts.mindmaps} 导图 / ${auditReport.counts.projects} 看板`,
+                  `${auditReport.high} high · ${auditReport.medium} notices · Scanned ${auditReport.counts.files}${auditReport.counts.truncatedFiles ? `/${auditReport.counts.totalFiles} (recent)` : ''} files / ${auditReport.counts.kb} KB / ${auditReport.counts.mindmaps} maps / ${auditReport.counts.projects} boards`,
+                )}
+              </span>
+              {auditReport.findings.length > 20 && (
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => setShowAllFindings((v) => !v)}
+                  data-testid="audit-toggle-all"
+                >
+                  {showAllFindings
+                    ? bi('仅看前 20 条', 'Top 20')
+                    : bi(`展开全部 (${auditReport.findings.length})`, `Show All (${auditReport.findings.length})`)}
+                </button>
               )}
             </div>
             {auditReport.findings.length > 0 && (
               <div className="audit-list">
-                {auditReport.findings.slice(0, 20).map((f) => (
+                {(showAllFindings ? auditReport.findings : auditReport.findings.slice(0, 20)).map((f) => (
                   <div key={f.id} className="audit-row" data-testid="audit-finding-row">
                     <span className={`audit-sev is-${f.severity}`}>{f.severity === 'high' ? bi('高风险', 'HIGH') : bi('提示', 'WARN')}</span>
                     <div className="audit-main">
                       <div><b>{f.title}</b> <code className="audit-mask">{f.maskedPreview}</code></div>
                       <div className="muted small">{f.location} · {f.advice}</div>
                     </div>
-                    {f.source === 'file' && f.filePath && (
-                      <button type="button" className="btn btn-xs" onClick={() => void attempt(() => api.revealPath(f.filePath!))}>
-                        {bi('定位', 'Locate')}
-                      </button>
-                    )}
-                    {f.category === 'vault_unlocked' && (
-                      <button type="button" className="btn btn-xs" onClick={() => void attempt(async () => { await api.vaultLock(); toast(bi('已锁定密码保险箱', 'Vault locked'), 'ok'); onChanged(); await runPrivacyAudit(); })}>
-                        {bi('立即锁定', 'Lock Vault')}
-                      </button>
-                    )}
+                    <div className="row gap wrap">
+                      {f.source === 'file' && f.filePath && (
+                        <button type="button" className="btn btn-xs" onClick={() => void attempt(() => api.revealPath(f.filePath!))}>
+                          {bi('定位', 'Locate')}
+                        </button>
+                      )}
+                      {f.source === 'knowledge' && f.entryId && onNavigate && (
+                        <button type="button" className="btn btn-xs" onClick={() => onNavigate({ kind: 'knowledge', entryId: f.entryId })}>
+                          {bi('查看知识', 'Open KB')}
+                        </button>
+                      )}
+                      {f.source === 'mindmap' && f.mindmapId && onNavigate && (
+                        <button type="button" className="btn btn-xs" onClick={() => onNavigate({ kind: 'mindmap', id: f.mindmapId })}>
+                          {bi('打开导图', 'Open Map')}
+                        </button>
+                      )}
+                      {f.source === 'project' && f.projectId && onNavigate && (
+                        <button type="button" className="btn btn-xs" onClick={() => onNavigate({ kind: 'project', id: f.projectId })}>
+                          {bi('打开看板', 'Open Board')}
+                        </button>
+                      )}
+                      {f.category === 'secret_file' && onNavigate && !privacyMode && (
+                        <button type="button" className="btn btn-xs" onClick={() => onNavigate({ kind: 'vault' })}>
+                          {bi('去保险箱', 'Open Vault')}
+                        </button>
+                      )}
+                      {f.category === 'vault_unlocked' && (
+                        <button type="button" className="btn btn-xs" onClick={() => void attempt(async () => { await api.vaultLock(); toast(bi('已锁定密码保险箱', 'Vault locked'), 'ok'); onChanged(); await runPrivacyAudit(); })}>
+                          {bi('立即锁定', 'Lock Vault')}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -701,6 +765,38 @@ function BackupTab({ state, onChanged, privacyMode = false }: { state: AppState;
                   <b>{it.label}</b>
                   <div className="muted small">{it.detail}</div>
                 </div>
+                {it.status === 'warn' && (
+                  <div className="row gap wrap">
+                    {it.id === 'backup' && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => void attempt(async () => { await api.backupNow(); await load(); await runMigrationChecklist(); }, bi('已备份', 'Backup created'))}
+                      >
+                        {bi('立即备份', 'Backup Now')}
+                      </button>
+                    )}
+                    {it.id === 'vault' && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => void attempt(async () => { await api.vaultLock(); toast(bi('已锁定密码保险箱', 'Vault locked'), 'ok'); onChanged(); await runMigrationChecklist(); })}
+                      >
+                        {bi('立即锁定', 'Lock Vault')}
+                      </button>
+                    )}
+                    {it.id === 'roots' && onSwitchTab && (
+                      <button type="button" className="btn btn-xs" onClick={() => onSwitchTab('folders')}>
+                        {bi('去重新定位', 'Relocate')}
+                      </button>
+                    )}
+                    {it.id === 'admin' && onNavigate && (
+                      <button type="button" className="btn btn-xs" onClick={() => onNavigate({ kind: 'admin', tab: 'handover' })}>
+                        {bi('去交接清单', 'Handover')}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

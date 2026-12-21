@@ -677,10 +677,12 @@ function CompletePeriodModal({
 
 export function CommitmentsDesk({
   dataVersion,
+  initialSearch,
   onSelectFile,
   onChanged,
 }: {
   dataVersion: number;
+  initialSearch?: string;
   onSelectFile: (id: number) => void;
   onChanged: () => void;
 }) {
@@ -693,7 +695,10 @@ export function CommitmentsDesk({
 
   const [category, setCategory] = useState<CommitmentCategory | ''>('');
   const [status, setStatus] = useState<CommitmentStatus | ''>('');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialSearch ?? '');
+  useEffect(() => {
+    if (initialSearch !== undefined) setQ(initialSearch);
+  }, [initialSearch]);
   const [subView, setSubView] = useState<'list' | 'logs'>('list');
   const [logCommitmentId, setLogCommitmentId] = useState<number>(0);
 

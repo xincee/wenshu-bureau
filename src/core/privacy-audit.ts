@@ -28,7 +28,7 @@ export interface AuditFinding {
 
 export interface PrivacyAuditReport {
   scannedAt: number;
-  counts: { files: number; kb: number; mindmaps: number; projects: number };
+  counts: { files: number; totalFiles: number; truncatedFiles: boolean; kb: number; mindmaps: number; projects: number };
   high: number;
   medium: number;
   findings: AuditFinding[];
@@ -191,7 +191,9 @@ export function runPrivacyAudit(
   }
 
   // 1. Files
+  const totalFiles = Number(store.get<Row>('SELECT COUNT(*) AS n FROM files')?.n ?? 0);
   const files = store.all<Row>('SELECT id, name, rel_path, path FROM files ORDER BY mtime DESC LIMIT 3000');
+  const truncatedFiles = totalFiles > files.length;
   for (const r of files) {
     if (findings.length >= maxFindings) break;
     const fid = Number(r.id);
@@ -329,7 +331,7 @@ export function runPrivacyAudit(
 
   return {
     scannedAt: Date.now(),
-    counts: { files: files.length, kb: kbCount, mindmaps: mmCount, projects: projCount },
+    counts: { files: files.length, totalFiles, truncatedFiles, kb: kbCount, mindmaps: mmCount, projects: projCount },
     high,
     medium,
     findings,
@@ -424,8 +426,8 @@ export function buildMigrationChecklist(
       status: audit.high === 0 && audit.medium === 0 ? 'ok' : 'warn',
       detail:
         audit.high + audit.medium === 0
-          ? `未发现明文密钥、口令文件或高风险信息（扫描 ${audit.counts.files} 文件 / ${audit.counts.kb} 知识）`
-          : `发现 ${audit.high} 项高风险 · ${audit.medium} 项提示（清单已自动脱敏，请在下方逐项核实）`,
+          ? `未发现明文密钥、口令文件或高风险信息（${audit.counts.truncatedFiles ? `抽检最近 ${audit.counts.files}/${audit.counts.totalFiles} 文件` : `扫描 ${audit.counts.files} 文件`} / ${audit.counts.kb} 知识）`
+          : `发现 ${audit.high} 项高风险 · ${audit.medium} 项提示（清单已自动脱敏，请在下方逐项核实）${audit.counts.truncatedFiles ? `；注：文件过多仅抽检最近 ${audit.counts.files}/${audit.counts.totalFiles} 个` : ''}`,
     },
   ];
 
@@ -481,6 +483,9 @@ export function formatMigrationChecklistMarkdown(
   }
 
   lines.push('', '## 3. 敏感信息体检结果（所有凭据均已脱敏）', '');
+  if (audit.counts.truncatedFiles) {
+    lines.push(`> 注意：文件库共 ${audit.counts.totalFiles} 个已索引文件，本次体检抽检最近修改的 ${audit.counts.files} 个文件名，并全量扫描知识库、思维导图与看板文本。`, '');
+  }
   if (!audit.findings.length) {
     lines.push('- 本次扫描未发现高风险明文密钥或待处理敏感项。');
   } else {

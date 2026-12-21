@@ -353,4 +353,57 @@ describe('mindmap core module', () => {
 
     store.close();
   });
+
+  it('preserves 4-level folders by default and avoids double-nesting multi-root containers on organize', async () => {
+    const store = await Store.open(null, WASM);
+    const rootDirA = tmpDir('suku-mm-multi-a-');
+    const rootDirB = tmpDir('suku-mm-multi-b-');
+    makeTree(rootDirA, {
+      'L1/L2/L3/L4/deep.txt': 'deep-4',
+    });
+    makeTree(rootDirB, {
+      'DirB/nested.txt': 'b-body',
+      'loose.txt': 'loose-body',
+    });
+
+    const rA = store.addRoot(rootDirA, 'managed', 'RootAlpha');
+    const rB = store.addRoot(rootDirB, 'managed', 'RootBeta');
+    await scanRoot(store, rA);
+    await scanRoot(store, rB);
+
+    // Default maxDepth (4) keeps L1 -> L2 -> L3 -> L4 instead of collapsing at 2 levels
+    const mmDefault = generateMindmap(store, { mode: 'folder', name: '多目录不重套测试' });
+    const l1 = mmDefault.data.nodes.find((n) => n.title === 'L1');
+    const l2 = mmDefault.data.nodes.find((n) => n.title === 'L2' && n.parentId === l1?.id);
+    const l3 = mmDefault.data.nodes.find((n) => n.title === 'L3' && n.parentId === l2?.id);
+    const l4 = mmDefault.data.nodes.find((n) => n.title === 'L4' && n.parentId === l3?.id);
+    const deepNode = mmDefault.data.nodes.find((n) => n.fileName === 'deep.txt');
+    expect(l1 && l2 && l3 && l4 && deepNode).toBeTruthy();
+    expect(deepNode!.parentId).toBe(l4!.id);
+
+    // Explicit maxDepth: 2 caps folder branches at depth 2
+    const mmShallow = generateMindmap(store, { mode: 'folder', rootId: rA.id, maxDepth: 2 });
+    expect(mmShallow.data.nodes.some((n) => n.title === 'L3')).toBe(false);
+
+    // Multi-root container nodes are tagged with rootId, so planning immediately sees 0 false moves
+    const rootNodeB = mmDefault.data.nodes.find((n) => n.rootId === rB.id);
+    expect(rootNodeB).toBeTruthy();
+    const cleanPreview = await buildMindmapOrganizePlans(store, mmDefault.id);
+    expect(cleanPreview.planId).toBeTruthy();
+    expect(cleanPreview.totalMoves).toBe(0);
+    expect(cleanPreview.totalUnchanged).toBe(3);
+
+    // Move loose.txt under DirB in the mind map -> destination must be rootDirB/DirB/loose.txt (NOT rootDirB/RootBeta/DirB/loose.txt)
+    const dirBNode = mmDefault.data.nodes.find((n) => n.title === 'DirB' && n.parentId === rootNodeB!.id)!;
+    const looseNode = mmDefault.data.nodes.find((n) => n.fileName === 'loose.txt')!;
+    const updatedData = reparentNode(mmDefault.data, looseNode.id, dirBNode.id);
+    saveMindmap(store, mmDefault.id, { data: updatedData });
+
+    const preview = await buildMindmapOrganizePlans(store, mmDefault.id);
+    expect(preview.totalMoves).toBe(1);
+    const planB = preview.rootPlans.find((rp) => rp.rootId === rB.id)!;
+    expect(path.resolve(planB.plan.moves[0].to)).toBe(path.resolve(path.join(rootDirB, 'DirB', 'loose.txt')));
+
+    store.close();
+  });
 });

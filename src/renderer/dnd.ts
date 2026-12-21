@@ -37,7 +37,10 @@ export function canDrop(e: React.DragEvent | DragEvent): boolean {
  * Library file ids carried by a drop: our own drag, or files dragged from Explorer / from a card (the native drag
  * gives real paths) — only files already in the library count; nothing is imported or copied.
  */
-export async function idsFromDrop(e: React.DragEvent | DragEvent, clueProjectId?: number): Promise<{ ids: number[]; missing: string[] }> {
+export async function idsFromDrop(
+  e: React.DragEvent | DragEvent,
+  opts?: number | { clueProjectId?: number; expandFolders?: boolean },
+): Promise<{ ids: number[]; missing: string[] }> {
   const dt = e.dataTransfer;
   if (!dt) return { ids: [], missing: [] };
   const raw = dt.getData(DRAG_MIME);
@@ -51,5 +54,7 @@ export async function idsFromDrop(e: React.DragEvent | DragEvent, clueProjectId?
   }
   const paths = [...dt.files].map((f) => window.suku.pathForFile(f)).filter(Boolean);
   if (!paths.length) return { ids: [], missing: [] };
-  return api.fileIdsByPaths(paths, clueProjectId);
+  const clueProjectId = typeof opts === 'number' ? opts : opts?.clueProjectId;
+  const expandFolders = typeof opts === 'object' ? Boolean(opts?.expandFolders) : false;
+  return api.fileIdsByPaths(paths, clueProjectId, expandFolders);
 }

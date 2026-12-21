@@ -19,7 +19,8 @@ export async function buildMindmapOrganizePlans(store: Store, mindmapId: number)
       seen.add(cur);
       const p = nodeMap.get(cur);
       if (!p || p.id === rec.data.rootId) break;
-      if (!p.fileId && !p.fileName) {
+      // Top-level multi-root container branches only group roots in the map; never nest <rootLabel> inside itself on disk.
+      if (!(p.rootId !== undefined && p.rootId > 0) && !p.fileId && !p.fileName) {
         const clean = sanitizeSegment(p.title);
         if (clean) rawSegs.unshift(clean);
       }
@@ -158,6 +159,7 @@ export async function buildMindmapOrganizePlans(store: Store, mindmapId: number)
   }
 
   return {
+    planId: newBatchId(),
     mindmapId: rec.id,
     mindmapName: rec.name,
     totalMoves,

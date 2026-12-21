@@ -240,6 +240,7 @@ function draftFromExisting(req: AdminRequisition): ReqDraft {
 
 export function ProcurementDesk({
   dataVersion,
+  initialSearch,
   prefillItem,
   onClearPrefill,
   onSelectFile,
@@ -247,6 +248,7 @@ export function ProcurementDesk({
   onChanged,
 }: {
   dataVersion: number;
+  initialSearch?: string;
   prefillItem?: AdminItem | null;
   onClearPrefill?: () => void;
   onSelectFile: (id: number) => void;
@@ -260,7 +262,10 @@ export function ProcurementDesk({
   const [hrEmployees, setHrEmployees] = useState<HrEmployee[]>([]);
 
   // Filters
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialSearch ?? '');
+  useEffect(() => {
+    if (initialSearch !== undefined) setQ(initialSearch);
+  }, [initialSearch]);
   const [statusFilter, setStatusFilter] = useState<RequisitionStatus | ''>('');
   const [urgencyFilter, setUrgencyFilter] = useState<RequisitionUrgency | ''>('');
 

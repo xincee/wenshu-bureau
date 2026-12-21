@@ -96,6 +96,8 @@ describe('privacy audit and migration checklist', () => {
     expect(full.findings.some((f) => f.category === 'private_key')).toBe(true);
     expect(full.findings.some((f) => f.category === 'id_card')).toBe(true);
     expect(full.findings.some((f) => f.category === 'bank_card')).toBe(true);
+    expect(full.counts.totalFiles).toBe(full.counts.files);
+    expect(full.counts.truncatedFiles).toBe(false);
 
     // Masking verification: no finding emits any raw secret
     const joinedFindings = JSON.stringify(full.findings);
@@ -134,6 +136,13 @@ describe('privacy audit and migration checklist', () => {
     expect(md).not.toContain(rawApiKey);
     expect(md).not.toContain(rawId);
     expect(md).not.toContain(rawBank);
+
+    const truncatedMd = formatMigrationChecklistMarkdown(checklist, {
+      ...full,
+      counts: { ...full.counts, totalFiles: 5000, truncatedFiles: true },
+    });
+    expect(truncatedMd).toContain('5000');
+    expect(truncatedMd).toContain('抽检');
 
     store.close();
   });

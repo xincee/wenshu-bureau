@@ -15,6 +15,7 @@ import type {
 } from '../core/expenses';
 import type { ArchiveEntry } from '../core/company-form';
 import type { InvoiceRecord } from '../core/invoices';
+import type { InvoiceExpenseIntent } from './InvoiceDesk';
 import { FilePickerField } from './AdminModals';
 import { api, today, type HrEmployee } from './api';
 import { useLocale } from './i18n';
@@ -195,11 +196,19 @@ function advanceStatusPillClass(status: AdvanceStatus): string {
 
 export function ExpenseDesk({
   dataVersion,
+  initialSearch,
+  initialSubTab,
+  invoiceIntent,
+  onConsumeInvoiceIntent,
   onSelectFile,
   onOpenForms,
   onChanged,
 }: {
   dataVersion: number;
+  initialSearch?: string;
+  initialSubTab?: 'expenses' | 'advances';
+  invoiceIntent?: InvoiceExpenseIntent | null;
+  onConsumeInvoiceIntent?: () => void;
   onSelectFile: (id: number) => void;
   onOpenForms?: (formKey?: string) => void;
   onChanged: () => void;
@@ -208,18 +217,18 @@ export function ExpenseDesk({
   const todayStr = today();
   const defaultMonth = todayStr.slice(0, 7);
 
-  const [subTab, setSubTab] = useState<'expenses' | 'advances'>('expenses');
+  const [subTab, setSubTab] = useState<'expenses' | 'advances'>(initialSubTab ?? 'expenses');
   const [month, setMonth] = useState(defaultMonth);
 
   // Expense filters
-  const [expQ, setExpQ] = useState('');
+  const [expQ, setExpQ] = useState(initialSubTab === 'advances' ? '' : (initialSearch ?? ''));
   const [expStatus, setExpStatus] = useState<ExpenseStatus | ''>('');
   const [expCategory, setExpCategory] = useState<ExpenseCategory | ''>('');
   const [expDept, setExpDept] = useState('');
   const [filterByMonth, setFilterByMonth] = useState(false);
 
   // Advance filters
-  const [advQ, setAdvQ] = useState('');
+  const [advQ, setAdvQ] = useState(initialSubTab === 'advances' ? (initialSearch ?? '') : '');
   const [advStatus, setAdvStatus] = useState<AdvanceStatus | ''>('');
   const [advKind, setAdvKind] = useState<AdvanceKind | ''>('');
 
@@ -340,6 +349,52 @@ export function ExpenseDesk({
     onChanged();
   }, [loadAll, onChanged]);
 
+  useEffect(() => {
+    if (initialSubTab) setSubTab(initialSubTab);
+    if (initialSearch !== undefined) {
+      if ((initialSubTab ?? 'expenses') === 'advances') setAdvQ(initialSearch);
+      else setExpQ(initialSearch);
+    }
+  }, [initialSearch, initialSubTab]);
+
+  useEffect(() => {
+    if (!invoiceIntent) return;
+    setSubTab('expenses');
+    if (invoiceIntent.claimCode) {
+      setExpQ(invoiceIntent.claimCode);
+      const hit = allExpensesForDedup.find((x) => x.code === invoiceIntent.claimCode);
+      if (hit) setExpandedIds((prev) => ({ ...prev, [hit.id]: true }));
+    } else if (invoiceIntent.invoice) {
+      const inv = invoiceIntent.invoice;
+      const cleanAmt = String(inv.amount ?? '').replace(/[,¥￥$€\s]/g, '');
+      const row: DraftItemRow = {
+        ...emptyItemRow(inv.date || todayStr),
+        description: inv.party ? `${inv.party} (${inv.original})` : inv.original,
+        amountYuan: cleanAmt,
+        invoiceId: inv.id,
+        invoiceNo: inv.number,
+      };
+      setEditExpense({
+        code: '',
+        applicant: '',
+        empCode: '',
+        department: '',
+        category: 'travel',
+        title: inv.party ? `${inv.party} 发票报销` : '发票报销',
+        offsetAdvanceId: null,
+        offsetYuan: '',
+        currency: 'CNY',
+        status: 'draft',
+        claimDate: todayStr,
+        paidDate: '',
+        approver: '',
+        note: '',
+        items: [row],
+      });
+    }
+    onConsumeInvoiceIntent?.();
+  }, [invoiceIntent, allExpensesForDedup, todayStr, onConsumeInvoiceIntent]);
+
   const openNewExpense = (preset?: Partial<ExpenseDraftState>) => {
     setEditExpense({
       code: '',
@@ -356,7 +411,7 @@ export function ExpenseDesk({
       paidDate: '',
       approver: '',
       note: preset?.note ?? '',
-      items: [emptyItemRow(todayStr)],
+      items: preset?.items?.length ? preset.items : [emptyItemRow(todayStr)],
     });
   };
 

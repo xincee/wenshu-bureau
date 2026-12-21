@@ -181,7 +181,7 @@ export function App() {
       if (target === prev) return prev;
       if (target) {
         void api.vaultLock().catch(() => undefined);
-        setModal((m) => (m && (m.type === 'attendance' || m.type === 'payroll') ? null : m));
+        setModal((m) => (m && (m.type === 'attendance' || m.type === 'payroll' || m.type === 'business') ? null : m));
         setNav((cur) => (cur.kind === 'vault' ? { kind: 'home' } : cur.kind === 'admin' && (cur.tab === 'hr' || cur.tab === 'expenses') ? { kind: 'admin', tab: 'agenda' } : cur));
         toast(
           biText(
@@ -281,12 +281,12 @@ export function App() {
     return () => clearTimeout(t);
   }, [refresh]);
 
-  // Background thumbnails.
-  const refreshRef = useRef(refreshAll);
-  refreshRef.current = refreshAll;
+  // Background thumbnails: refresh only the active file list rows (avoid heavy getState + dataVersion cascade).
+  const refreshOnlyRef = useRef(refresh);
+  refreshOnlyRef.current = refresh;
   const navEvtRef = useRef<(e: any) => void>(() => {});
   const kickThumbs = useCallback(() => {
-    void runThumbWorker(() => void refreshRef.current());
+    void runThumbWorker(() => void refreshOnlyRef.current());
   }, []);
   useEffect(() => {
     if (state) kickThumbs();
@@ -298,7 +298,7 @@ export function App() {
     const later = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        void refreshRef.current();
+        void refreshAllRef.current();
         kickThumbs();
       }, 400);
     };
@@ -1195,7 +1195,28 @@ export function App() {
           <span className="muted">{bi('Ctrl+K 找功能 · ? 入口地图 · Ctrl+F 搜索 · 空格 预览', 'Ctrl+K Find · ? Map · Ctrl+F Search · Space Quick Look')}</span>
         </footer>
 
-        {modal?.type === 'settings' && <SettingsModal state={state} initialTab={modal.tab} onClose={() => setModal(null)} onChanged={refreshAll} privacyMode={privacyMode} onTogglePrivacy={togglePrivacyMode} />}
+        {modal?.type === 'settings' && (
+          <SettingsModal
+            state={state}
+            initialTab={modal.tab}
+            onClose={() => setModal(null)}
+            onChanged={refreshAll}
+            privacyMode={privacyMode}
+            onTogglePrivacy={togglePrivacyMode}
+            onNavigate={(t) => {
+              setModal(null);
+              if (t.kind === 'knowledge') openKb(t.entryId ? { entryId: t.entryId } : undefined);
+              else if (t.kind === 'mindmap') go({ kind: 'mindmap', id: t.id });
+              else if (t.kind === 'project') go(t.id ? { kind: 'project', id: t.id } : { kind: 'projects' });
+              else if (t.kind === 'vault') {
+                if (privacyMode) toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info');
+                else go({ kind: 'vault' });
+              } else if (t.kind === 'admin') {
+                go({ kind: 'admin', tab: t.tab });
+              }
+            }}
+          />
+        )}
         {helpOpen && (
           <HelpCenterModal
             privacyMode={privacyMode}
@@ -1345,9 +1366,11 @@ export function App() {
             onOpenOrganize={(rootId) => setModal({ type: 'organize', rootId, fromQueue: true })}
           />
         )}
-        {!privacyMode && modal?.type==='business' && <Modal title="业务台账" width={1180} onClose={()=>setModal(null)}>
-          <TradeDesk business kind="销售" ai={state.ai.ready} onOpen={()=>setModal(null)}/>
-        </Modal>}
+        {!privacyMode && modal?.type === 'business' && (
+          <Modal title={bi('业务台账', 'Business Ledger')} width={1180} onClose={() => setModal(null)}>
+            <TradeDesk business kind="销售" ai={state.ai.ready} onOpen={(key) => { setModal(null); go({ kind: 'admin', tab: 'forms', recordId: key }); }} />
+          </Modal>
+        )}
         {(modal?.type==='attendance'||modal?.type==='payroll') && <Attendance project={null} files={[]} workspace={modal.type}
           projects={state.projects.filter(p=>p.boardSkin!=='clue'&&p.decisionClosedAt===undefined)} onClose={()=>setModal(null)}/>}
         {modal?.type === 'seal' && (

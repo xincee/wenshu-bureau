@@ -21,12 +21,25 @@ import {
 import { api, fmtDate, type AppState, type FileRow } from './api';
 import { canDrop, idsFromDrop } from './dnd';
 import { useLocale } from './i18n';
-import { attempt, confirmDialog, Icon, Modal, promptDialog, toast } from './ui';
+import { attempt, confirmDialog, Icon, Modal, openContextMenu, promptDialog, toast, type MenuItem } from './ui';
 
 const NODE_W = 208;
 const H_GAP = 64;
 const V_GAP = 16;
 const MM_DRAG_MIME = 'application/x-mm-node';
+const MM_DRAG_MULTI_MIME = 'application/x-mm-nodes';
+
+function toRelativeDisplay(rootPath: string, fullPath: string): string {
+  const cleanRoot = rootPath.replace(/[\\/]+$/, '');
+  if (!cleanRoot) return fullPath;
+  const normRoot = cleanRoot.replace(/\//g, '\\').toLowerCase();
+  const normFull = fullPath.replace(/\//g, '\\').toLowerCase();
+  if (normFull === normRoot) return '.';
+  if (normFull.startsWith(`${normRoot}\\`)) {
+    return fullPath.slice(cleanRoot.length + 1);
+  }
+  return fullPath;
+}
 
 const SVG_NAMED_ACCENTS: Record<string, string> = {
   blue: 'royalblue',
@@ -147,6 +160,7 @@ export function MindMapView({
   const [past, setPast] = useState<MindmapData[]>([]);
   const [future, setFuture] = useState<MindmapData[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [linkFromId, setLinkFromId] = useState<string | null>(null);
@@ -215,6 +229,7 @@ export function MindMapView({
     setPast([]);
     setFuture([]);
     setSelectedId(rec?.data.rootId ?? null);
+    setSelectedIds(rec?.data.rootId ? [rec.data.rootId] : []);
     setEditingId(null);
     setLinkFromId(null);
     setVp({ x: 0, y: 0, scale: 1 });
@@ -295,6 +310,21 @@ export function MindMapView({
     return m;
   }, [draft]);
 
+  const fileNodeCount = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const n of draft?.nodes ?? []) {
+      if (typeof n.fileId === 'number' && n.fileId > 0) {
+        m.set(n.fileId, (m.get(n.fileId) ?? 0) + 1);
+      }
+    }
+    return m;
+  }, [draft]);
+
+  const selectSingle = useCallback((id: string | null) => {
+    setSelectedId(id);
+    setSelectedIds(id ? [id] : []);
+  }, []);
+
   const selectedNode = selectedId ? nodeMap.get(selectedId) ?? null : null;
 
   const createNewMap = async () => {
@@ -341,7 +371,7 @@ export function MindMapView({
   };
 
   const startEdit = (n: MindmapNode) => {
-    setSelectedId(n.id);
+    selectSingle(n.id);
     setEditingId(n.id);
     setEditText(n.title);
   };
@@ -368,10 +398,10 @@ export function MindMapView({
     const nextNodes = draft.nodes.map((n) => (n.id === parentId && n.collapsed ? { ...n, collapsed: false } : n));
     nextNodes.push({ id, parentId, title, order: siblings.length });
     applyData({ ...draft, nodes: nextNodes });
-    setSelectedId(id);
+    selectSingle(id);
     setEditingId(id);
     setEditText(title);
-  }, [draft, applyData, bi]);
+  }, [draft, applyData, selectSingle, bi]);
 
   const addSibling = useCallback((nodeId: string) => {
     if (!draft) return;
@@ -392,19 +422,38 @@ export function MindMapView({
     const nextNodes = draft.nodes.map((n) => sibMap.get(n.id) ?? n);
     nextNodes.push(inserted);
     applyData({ ...draft, nodes: nextNodes });
-    setSelectedId(id);
+    selectSingle(id);
     setEditingId(id);
     setEditText(title);
-  }, [draft, nodeMap, applyData, addChild, bi]);
+  }, [draft, nodeMap, applyData, addChild, selectSingle, bi]);
 
   const removeNode = useCallback((nodeId: string) => {
     if (!draft || nodeId === draft.rootId) return;
     const node = nodeMap.get(nodeId);
     const next = deleteSubtree(draft, nodeId);
     applyData(next);
-    setSelectedId(node?.parentId ?? draft.rootId);
+    selectSingle(node?.parentId ?? draft.rootId);
     toast(bi('已从导图移除（硬盘原文件未动）', 'Removed from mind map (disk file untouched)'), 'info');
-  }, [draft, nodeMap, applyData, bi]);
+  }, [draft, nodeMap, applyData, selectSingle, bi]);
+
+  const removeSelectedNodes = useCallback((ids: string[]) => {
+    if (!draft) return;
+    const unique = [...new Set(ids.filter((id) => id !== draft.rootId && nodeMap.has(id)))];
+    if (!unique.length) return;
+    if (unique.length === 1) {
+      removeNode(unique[0]);
+      return;
+    }
+    let next = draft;
+    for (const id of unique) {
+      if (next.nodes.some((n) => n.id === id)) {
+        next = deleteSubtree(next, id);
+      }
+    }
+    applyData(next);
+    selectSingle(draft.rootId);
+    toast(bi(`已移除 ${unique.length} 个分支（硬盘原文件未动）`, `Removed ${unique.length} branch(es) (disk files untouched)`), 'info');
+  }, [draft, nodeMap, removeNode, applyData, selectSingle, bi]);
 
   const syncMetadataForBranch = useCallback(async (fileIds: number[], branchNodeId: string, dataSnap: MindmapData) => {
     const cleanIds = [...new Set(fileIds.filter((x) => x > 0))];
@@ -426,21 +475,55 @@ export function MindMapView({
     toast(bi(`已按分支同步 ${cleanIds.length} 个文件的${parts.join('、')}`, `Synced ${parts.join(', ')} for ${cleanIds.length} file(s)`), 'ok');
   }, [activeId, bi, onChanged]);
 
-  const moveNodeToParent = useCallback(async (nodeId: string, targetParentId: string) => {
-    if (!draft || nodeId === draft.rootId || nodeId === targetParentId) return;
-    const sub = collectDescendantIds(draft, nodeId);
-    if (sub.has(targetParentId)) return;
-    const next = reparentNode(draft, nodeId, targetParentId);
-    if (next === draft) return;
+  const moveNodesToParent = useCallback(async (nodeIds: string[], targetParentId: string) => {
+    if (!draft) return;
+    const selectedSet = new Set(nodeIds.filter((id) => id !== draft.rootId && id !== targetParentId && nodeMap.has(id)));
+    if (!selectedSet.size) return;
+
+    // Only move top-most selected nodes (skip nodes whose ancestor is also selected)
+    const rootsToMove: string[] = [];
+    for (const id of selectedSet) {
+      let cur = nodeMap.get(id)?.parentId ?? null;
+      let ancestorSelected = false;
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur)) {
+        seen.add(cur);
+        if (selectedSet.has(cur)) {
+          ancestorSelected = true;
+          break;
+        }
+        cur = nodeMap.get(cur)?.parentId ?? null;
+      }
+      if (!ancestorSelected) rootsToMove.push(id);
+    }
+
+    let next = draft;
+    const movedTopIds: string[] = [];
+    const movedFileIds: number[] = [];
+    for (const id of rootsToMove) {
+      const sub = collectDescendantIds(next, id);
+      if (sub.has(targetParentId)) continue;
+      const updated = reparentNode(next, id, targetParentId);
+      if (updated === next) continue;
+      next = updated;
+      movedTopIds.push(id);
+      for (const sid of sub) {
+        const fid = nodeMap.get(sid)?.fileId;
+        if (typeof fid === 'number' && fid > 0) movedFileIds.push(fid);
+      }
+    }
+    if (!movedTopIds.length) return;
     applyData(next);
-    setSelectedId(nodeId);
-    const movedFileIds = [...sub]
-      .map((id) => nodeMap.get(id)?.fileId)
-      .filter((fid): fid is number => typeof fid === 'number' && fid > 0);
+    setSelectedId(movedTopIds[0]);
+    setSelectedIds(movedTopIds);
     if (movedFileIds.length) {
       await syncMetadataForBranch(movedFileIds, targetParentId, next);
     }
   }, [draft, nodeMap, applyData, syncMetadataForBranch]);
+
+  const moveNodeToParent = useCallback(async (nodeId: string, targetParentId: string) => {
+    await moveNodesToParent([nodeId], targetParentId);
+  }, [moveNodesToParent]);
 
   const attachFilesUnderNode = useCallback(async (fileIds: number[], targetParentId: string) => {
     if (!activeId || !draft || !fileIds.length) return;
@@ -451,7 +534,10 @@ export function MindMapView({
     setDraft(res.record.data);
     setPast([]);
     setFuture([]);
-    if (res.nodeIds[0]) setSelectedId(res.nodeIds[0]);
+    if (res.nodeIds[0]) {
+      setSelectedId(res.nodeIds[0]);
+      setSelectedIds(res.nodeIds);
+    }
     onChanged();
     if (res.added > 0) {
       await syncMetadataForBranch(fileIds, targetParentId, res.record.data);
@@ -459,6 +545,21 @@ export function MindMapView({
       toast(bi('这些文件已在该分支下', 'Files already exist under this branch'), 'info');
     }
   }, [activeId, draft, flushSave, onChanged, syncMetadataForBranch, bi]);
+
+  const handleFileDrop = useCallback((e: React.DragEvent, targetParentId: string) => {
+    void idsFromDrop(e, { expandFolders: true }).then((r) => {
+      if (r.missing.length) {
+        toast(
+          bi(
+            `${r.missing.length} 个拖入项未在素库索引中，已跳过（请先在设置中关联对应文件夹）`,
+            `${r.missing.length} dropped item(s) are not indexed in WenShu and were skipped`,
+          ),
+          'info',
+        );
+      }
+      if (r.ids.length) void attachFilesUnderNode(r.ids, targetParentId);
+    });
+  }, [attachFilesUnderNode, bi]);
 
   const fitCanvas = useCallback(() => {
     const el = viewportRef.current;
@@ -511,9 +612,11 @@ export function MindMapView({
     } else if (e.key === 'F2') {
       e.preventDefault();
       startEdit(cur);
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && cur.id !== draft.rootId) {
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedIds.some((id) => id !== draft.rootId) || cur.id !== draft.rootId)) {
       e.preventDefault();
-      removeNode(cur.id);
+      const targets = selectedIds.filter((id) => id !== draft.rootId);
+      if (targets.length) removeSelectedNodes(targets);
+      else removeNode(cur.id);
     } else if (e.key === ' ' && cur.fileId) {
       e.preventDefault();
       onPreviewFile(cur.fileId);
@@ -524,14 +627,14 @@ export function MindMapView({
       e.preventDefault();
       const children = draft.nodes.filter((n) => n.parentId === cur.id).sort((a, b) => a.order - b.order);
       const siblings = cur.parentId ? draft.nodes.filter((n) => n.parentId === cur.parentId).sort((a, b) => a.order - b.order) : [];
-      if (e.key === 'ArrowLeft' && cur.parentId) setSelectedId(cur.parentId);
-      else if (e.key === 'ArrowRight' && children.length && !cur.collapsed) setSelectedId(children[0].id);
+      if (e.key === 'ArrowLeft' && cur.parentId) selectSingle(cur.parentId);
+      else if (e.key === 'ArrowRight' && children.length && !cur.collapsed) selectSingle(children[0].id);
       else if (e.key === 'ArrowUp' && siblings.length) {
         const idx = siblings.findIndex((s) => s.id === cur.id);
-        if (idx > 0) setSelectedId(siblings[idx - 1].id);
+        if (idx > 0) selectSingle(siblings[idx - 1].id);
       } else if (e.key === 'ArrowDown' && siblings.length) {
         const idx = siblings.findIndex((s) => s.id === cur.id);
-        if (idx >= 0 && idx < siblings.length - 1) setSelectedId(siblings[idx + 1].id);
+        if (idx >= 0 && idx < siblings.length - 1) selectSingle(siblings[idx + 1].id);
       }
     }
   };
@@ -600,7 +703,7 @@ export function MindMapView({
     const ln = posById.get(targetId);
     const rect = viewportRef.current?.getBoundingClientRect();
     if (!ln || !rect || rect.width < 10) return;
-    setSelectedId(targetId);
+    selectSingle(targetId);
     setVp((curVp) => {
       const scale = Math.max(0.85, Math.min(1.15, curVp.scale));
       return {
@@ -900,9 +1003,7 @@ export function MindMapView({
               if (!canDrop(e)) return;
               e.preventDefault();
               e.stopPropagation();
-              void idsFromDrop(e).then((r) => {
-                if (r.ids.length) void attachFilesUnderNode(r.ids, selectedId ?? draft.rootId);
-              });
+              handleFileDrop(e, selectedId ?? draft.rootId);
             }}
           >
             <div className="mm-world" style={{ width: layout.width, height: layout.height, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.scale})` }}>
@@ -980,8 +1081,22 @@ export function MindMapView({
                     type="button"
                     className="mm-edge-pill"
                     style={{ left: mx, top: my }}
-                    title={bi('点击选中起点，右键可移除', 'Click to jump to source')}
-                    onClick={() => setSelectedId(lk.fromId)}
+                    title={bi('点击选中起点，右键可移除', 'Click for source, right-click to remove')}
+                    onClick={() => selectSingle(lk.fromId)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      openContextMenu(e, [
+                        { label: bi('定位起点节点', 'Focus Source Node'), onClick: () => selectSingle(lk.fromId) },
+                        { label: bi('定位终点节点', 'Focus Target Node'), onClick: () => selectSingle(lk.toId) },
+                        { label: '', sep: true, onClick: () => {} },
+                        {
+                          label: bi('删除此连线', 'Remove Link'),
+                          testid: 'mm-ctx-remove-link',
+                          onClick: () => applyData({ ...draft, links: draft.links.filter((x) => x.id !== lk.id) }),
+                        },
+                      ]);
+                    }}
                     data-testid={`mm-link-pill-${lk.id}`}
                   >
                     {lk.label || linkKindLabel(lk.kind)}
@@ -1005,7 +1120,7 @@ export function MindMapView({
                     className="mm-edge-pill is-implicit"
                     style={{ left: mx, top: my }}
                     title={arc.rel.detail}
-                    onClick={() => setSelectedId(arc.from.node.id)}
+                    onClick={() => selectSingle(arc.from.node.id)}
                     data-testid={`mm-implicit-pill-${arc.rel.kind}`}
                   >
                     {arc.rel.label}
@@ -1021,6 +1136,8 @@ export function MindMapView({
                 const isOffline = Boolean(meta && !meta.online);
                 const childCount = childCountMap.get(n.id) ?? 0;
                 const editing = editingId === n.id;
+                const dupCount = n.fileId ? (fileNodeCount.get(n.fileId) ?? 0) : 0;
+                const isSelected = selectedId === n.id || selectedIds.includes(n.id);
 
                 return (
                   <div
@@ -1031,7 +1148,11 @@ export function MindMapView({
                     draggable={!isRoot && !editing}
                     onDragStart={(e) => {
                       if (isRoot || editing) return;
+                      const dragBatch = selectedIds.includes(n.id) && selectedIds.length > 1
+                        ? selectedIds.filter((id) => id !== draft.rootId)
+                        : [n.id];
                       e.dataTransfer.setData(MM_DRAG_MIME, n.id);
+                      e.dataTransfer.setData(MM_DRAG_MULTI_MIME, JSON.stringify(dragBatch));
                       e.dataTransfer.effectAllowed = 'move';
                     }}
                     onDragOver={(e) => {
@@ -1045,6 +1166,18 @@ export function MindMapView({
                     onDragLeave={() => setDropTargetId((cur) => (cur === n.id ? null : cur))}
                     onDrop={(e) => {
                       setDropTargetId(null);
+                      const multiRaw = e.dataTransfer?.getData(MM_DRAG_MULTI_MIME);
+                      if (multiRaw) {
+                        try {
+                          const ids = JSON.parse(multiRaw) as unknown;
+                          if (Array.isArray(ids) && ids.length) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void moveNodesToParent(ids.map(String), n.id);
+                            return;
+                          }
+                        } catch { /* fall back to single */ }
+                      }
                       const draggedNodeId = e.dataTransfer?.getData(MM_DRAG_MIME);
                       if (draggedNodeId) {
                         e.preventDefault();
@@ -1055,9 +1188,7 @@ export function MindMapView({
                       if (canDrop(e)) {
                         e.preventDefault();
                         e.stopPropagation();
-                        void idsFromDrop(e).then((r) => {
-                          if (r.ids.length) void attachFilesUnderNode(r.ids, n.id);
-                        });
+                        handleFileDrop(e, n.id);
                       }
                     }}
                     onClick={(e) => {
@@ -1067,16 +1198,79 @@ export function MindMapView({
                         setLinkFromId(null);
                         return;
                       }
-                      setSelectedId(n.id);
+                      if (e.ctrlKey || e.metaKey) {
+                        setSelectedIds((prev) => {
+                          const base = prev.length ? prev : (selectedId ? [selectedId] : []);
+                          const exists = base.includes(n.id);
+                          const nextList = exists ? base.filter((id) => id !== n.id) : [...base, n.id];
+                          const finalList = nextList.length ? nextList : [n.id];
+                          setSelectedId(finalList[finalList.length - 1]);
+                          return finalList;
+                        });
+                        return;
+                      }
+                      selectSingle(n.id);
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
                       startEdit(n);
                     }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const curGroup = selectedIds.includes(n.id) && selectedIds.length > 1
+                        ? selectedIds.filter((id) => id !== draft.rootId)
+                        : (isRoot ? [] : [n.id]);
+                      if (!selectedIds.includes(n.id)) selectSingle(n.id);
+                      const items: MenuItem[] = [
+                        { label: bi('新建子节点 (Tab)', 'Add Child (Tab)'), onClick: () => addChild(n.id) },
+                        { label: bi('新建同级节点 (Enter)', 'Add Sibling (Enter)'), onClick: () => addSibling(n.id) },
+                        {
+                          label: bi('挂接文件到此分支…', 'Attach Files…'),
+                          onClick: () => { selectSingle(n.id); setAttachOpen(true); },
+                        },
+                        { label: bi('设为跨分支连线起点', 'Start Cross-Branch Link'), onClick: () => setLinkFromId(n.id) },
+                        { label: bi('重命名 (F2)', 'Rename (F2)'), onClick: () => startEdit(n) },
+                      ];
+                      if (childCount > 0) {
+                        items.push({
+                          label: n.collapsed ? bi('展开子节点', 'Expand Branch') : bi('折叠子节点', 'Collapse Branch'),
+                          onClick: () => applyData({
+                            ...draft,
+                            nodes: draft.nodes.map((x) => (x.id === n.id ? { ...x, collapsed: !x.collapsed } : x)),
+                          }),
+                        });
+                      }
+                      if (meta) {
+                        items.push(
+                          { label: '', sep: true, onClick: () => {} },
+                          { label: bi('预览原件 (Space)', 'Quick Look (Space)'), onClick: () => onPreviewFile(meta.id) },
+                          {
+                            label: bi('系统打开原件', 'Open Disk File'),
+                            disabled: !meta.online,
+                            onClick: () => void attempt(() => api.openFile(meta.id)),
+                          },
+                          { label: bi('在文件库中定位', 'Reveal in Library'), onClick: () => onLocateFile(meta.id, meta.name) },
+                        );
+                      }
+                      if (curGroup.length) {
+                        items.push(
+                          { label: '', sep: true, onClick: () => {} },
+                          {
+                            label: curGroup.length > 1
+                              ? bi(`从导图批量移除所选 (${curGroup.length})`, `Remove Selected (${curGroup.length})`)
+                              : bi('从导图移除此节点', 'Remove Node'),
+                            testid: 'mm-ctx-remove-node',
+                            onClick: () => removeSelectedNodes(curGroup),
+                          },
+                        );
+                      }
+                      openContextMenu(e, items);
+                    }}
                     className={[
                       'mm-node',
                       isRoot ? 'is-root' : '',
-                      selectedId === n.id ? 'is-selected' : '',
+                      isSelected ? 'is-selected' : '',
                       linkFromId === n.id ? 'is-link-source' : '',
                       dropTargetId === n.id ? 'is-drop-target' : '',
                       isMissing ? 'is-missing' : '',
@@ -1114,10 +1308,19 @@ export function MindMapView({
                       <div className="mm-node-meta">
                         {isMissing && <span className="mm-chip is-warn">{bi('已移出索引', 'Missing')}</span>}
                         {isOffline && <span className="mm-chip is-warn">{bi('离线', 'Offline')}</span>}
+                        {dupCount > 1 && (
+                          <span
+                            className="mm-chip is-warn"
+                            title={bi(`同一文件在导图中出现 ${dupCount} 次`, `File appears ${dupCount} times in this mind map`)}
+                          >
+                            ×{dupCount}
+                          </span>
+                        )}
                         {meta?.category && <span className="mm-chip">{meta.category}</span>}
                         {meta?.tags.slice(0, 1).map((t) => <span key={t} className="mm-chip">#{t}</span>)}
                         {n.bindCategory && <span className="mm-chip is-bind">{bi('同步:', 'Cat:')}{n.bindCategory}</span>}
                         {n.bindTag && <span className="mm-chip is-bind">#{n.bindTag}</span>}
+                        {n.note && <span className="mm-chip is-note" title={n.note}>{bi('备注', 'Note')}</span>}
                       </div>
                     )}
                     {childCount > 0 && (
@@ -1142,7 +1345,7 @@ export function MindMapView({
             </div>
 
             <div className="mm-hud">
-              <span>{bi('Tab 子节点 · Enter 同级 · F2 重命名 · 拖拽改父分支（自动同步分类/标签）', 'Tab Child · Enter Sibling · F2 Rename · Drag to Re-parent & Sync')}</span>
+              <span>{bi('Tab 子节点 · Enter 同级 · F2 重命名 · Ctrl+点选多节点批量拖拽 · 右键更多', 'Tab Child · Enter Sibling · F2 Rename · Ctrl+Click Multi-select · Right-click Menu')}</span>
               {showImplicit && (
                 <>
                   <span><i className="mm-legend-dot" data-kind="order" />{bi('同订单', 'Order')}</span>
@@ -1157,6 +1360,12 @@ export function MindMapView({
 
       {draft && selectedNode && (
         <aside className="mm-inspector" data-testid="mm-inspector">
+          {selectedIds.length > 1 && (
+            <div className="mm-multi-banner" data-testid="mm-multi-banner">
+              <span>{bi(`已多选 ${selectedIds.length} 个节点（可拖拽整体迁移或按 Delete 移除）`, `${selectedIds.length} nodes selected (drag to move batch)`)}</span>
+              <button type="button" className="btn btn-xs" onClick={() => selectSingle(selectedNode.id)}>{bi('单选', 'Single')}</button>
+            </div>
+          )}
           <div>
             <h4>{bi('节点属性', 'Node Details')}</h4>
             <label>
@@ -1292,7 +1501,7 @@ export function MindMapView({
                   const other = nodeMap.get(otherId);
                   return (
                     <div key={lk.id} className="mm-rel-item">
-                      <button type="button" className="link small" onClick={() => setSelectedId(otherId)}>
+                      <button type="button" className="link small" onClick={() => selectSingle(otherId)}>
                         {linkKindLabel(lk.kind)}{lk.label ? `·${lk.label}` : ''} → {other?.title}
                       </button>
                       <button
@@ -1371,8 +1580,8 @@ export function MindMapView({
         <OrganizePreviewModal
           preview={organizePreview}
           onClose={() => setOrganizePreview(null)}
-          onExecute={async () => {
-            const res = await attempt(() => api.mindmapExecuteOrganize(activeId));
+          onExecute={async (excludedFileIds) => {
+            const res = await attempt(() => api.mindmapExecuteOrganize(activeId, organizePreview.planId, excludedFileIds));
             if (res) {
               setOrganizePreview(null);
               if (res.record) {
@@ -1686,16 +1895,50 @@ function OrganizePreviewModal({
 }: {
   preview: MindmapOrganizePreview;
   onClose: () => void;
-  onExecute: () => Promise<void>;
+  onExecute: (excludedFileIds: number[]) => Promise<void>;
 }) {
   const { bi } = useLocale();
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'moves' | 'dirs' | 'skipped'>('moves');
+  const [excluded, setExcluded] = useState<Set<number>>(() => new Set());
+
+  useEffect(() => {
+    setExcluded(new Set());
+    setTab(preview.totalMoves > 0 ? 'moves' : preview.totalSkipped > 0 ? 'skipped' : 'dirs');
+  }, [preview.planId, preview.totalMoves, preview.totalSkipped]);
+
+  const allMoveIds = useMemo(
+    () => preview.rootPlans.flatMap((rp) => rp.plan.moves.map((m) => m.fileId)),
+    [preview],
+  );
+  const totalDirs = useMemo(
+    () => preview.rootPlans.reduce((sum, rp) => sum + rp.plan.dirsToCreate.length, 0),
+    [preview],
+  );
+  const activeCount = allMoveIds.filter((fid) => !excluded.has(fid)).length;
+
+  const toggleFile = (fileId: number) => {
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      if (next.has(fileId)) next.delete(fileId);
+      else next.add(fileId);
+      return next;
+    });
+  };
+
+  const toggleAllMoves = () => {
+    if (activeCount === allMoveIds.length) {
+      setExcluded(new Set(allMoveIds));
+    } else {
+      setExcluded(new Set());
+    }
+  };
 
   const run = async () => {
-    if (!preview.totalMoves || busy) return;
+    if (!activeCount || busy) return;
     setBusy(true);
     try {
-      await onExecute();
+      await onExecute([...excluded]);
     } finally {
       setBusy(false);
     }
@@ -1705,61 +1948,122 @@ function OrganizePreviewModal({
     <Modal
       title={<><Icon name="wand" /> {bi(`按导图整理文件夹：${preview.mindmapName}`, `Organize Folders by "${preview.mindmapName}"`)}</>}
       onClose={onClose}
-      width={680}
+      width={720}
       footer={
         <>
           <button type="button" className="btn btn-sm" onClick={onClose}>{bi('取消', 'Cancel')}</button>
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            disabled={!preview.totalMoves || busy}
+            disabled={!activeCount || busy}
             onClick={() => void run()}
             data-testid="mm-organize-confirm"
           >
-            <Icon name="check" size={13} /> {busy ? bi('正在移动…', 'Organizing…') : bi(`确认移动 (${preview.totalMoves})`, `Apply Moves (${preview.totalMoves})`)}
+            <Icon name="check" size={13} /> {busy ? bi('正在移动…', 'Organizing…') : bi(`确认移动 (${activeCount})`, `Apply Moves (${activeCount})`)}
           </button>
         </>
       }
     >
       <div style={{ display: 'grid', gap: 10 }} data-testid="mm-organize-modal">
         <div className="mm-org-summary">
-          <span>{bi(`将移动 ${preview.totalMoves} 个文件`, `${preview.totalMoves} move(s)`)}</span>
+          <span>{bi(`将移动 ${activeCount}/${preview.totalMoves} 个文件`, `${activeCount}/${preview.totalMoves} move(s)`)}</span>
+          <span>{bi(`新建目录 ${totalDirs} 个`, `${totalDirs} dir(s)`)}</span>
           <span>{bi(`跳过 ${preview.totalSkipped} 个`, `${preview.totalSkipped} skipped`)}</span>
           <span>{bi(`已在目标位置 ${preview.totalUnchanged} 个`, `${preview.totalUnchanged} unchanged`)}</span>
         </div>
         <div className="muted small">
           {bi(
-            '安全保障：仅移动「托管文件夹」内的文件，绝不删除或覆盖同名文件；「只读文件夹」自动跳过；执行后可在「整理记录」整批一键撤销。',
-            'Safety: Moves files only inside Managed folders (never deletes or overwrites). Read-only folders are skipped. Fully undoable in History.',
+            '安全保障：仅移动「托管文件夹」内的文件，按快照执行绝不删除或覆盖；可取消勾选单个文件暂不移动；执行后可在「整理记录」一键撤销。',
+            'Safety: Moves files only inside Managed folders from this snapshot (never deletes or overwrites). Uncheck any file to exclude. Undoable in History.',
+          )}
+        </div>
+        <div className="mm-org-tabs" role="tablist">
+          <button
+            type="button"
+            className={`mm-org-tab ${tab === 'moves' ? 'on' : ''}`}
+            onClick={() => setTab('moves')}
+            data-testid="mm-org-tab-moves"
+          >
+            {bi(`移动列表 (${preview.totalMoves})`, `Moves (${preview.totalMoves})`)}
+          </button>
+          <button
+            type="button"
+            className={`mm-org-tab ${tab === 'dirs' ? 'on' : ''}`}
+            onClick={() => setTab('dirs')}
+            data-testid="mm-org-tab-dirs"
+          >
+            {bi(`新建目录 (${totalDirs})`, `New Folders (${totalDirs})`)}
+          </button>
+          <button
+            type="button"
+            className={`mm-org-tab ${tab === 'skipped' ? 'on' : ''}`}
+            onClick={() => setTab('skipped')}
+            data-testid="mm-org-tab-skipped"
+          >
+            {bi(`已跳过 (${preview.totalSkipped})`, `Skipped (${preview.totalSkipped})`)}
+          </button>
+          {tab === 'moves' && allMoveIds.length > 0 && (
+            <button type="button" className="btn btn-xs" style={{ marginLeft: 'auto' }} onClick={toggleAllMoves} data-testid="mm-org-toggle-all">
+              {activeCount === allMoveIds.length ? bi('全部取消', 'Deselect All') : bi('全选', 'Select All')}
+            </button>
           )}
         </div>
         <div className="mm-org-list">
-          {preview.rootPlans.map((rp) => (
-            <div key={rp.rootId} className="mm-org-group">
-              <div className="mm-org-group-head">
-                <b>{rp.rootLabel}</b>
-                <span className="mm-chip">{rp.rootMode === 'managed' ? bi('托管', 'Managed') : bi('只读（跳过移动）', 'Read-only')}</span>
+          {preview.rootPlans.map((rp) => {
+            if (tab === 'moves' && !rp.plan.moves.length) return null;
+            if (tab === 'dirs' && !rp.plan.dirsToCreate.length) return null;
+            if (tab === 'skipped' && !rp.plan.skipped.length) return null;
+            return (
+              <div key={rp.rootId} className="mm-org-group">
+                <div className="mm-org-group-head">
+                  <b>{rp.rootLabel}</b>
+                  <span className="mm-chip">{rp.rootMode === 'managed' ? bi('托管', 'Managed') : bi('只读（跳过移动）', 'Read-only')}</span>
+                </div>
+                {tab === 'moves' && rp.plan.moves.map((m) => {
+                  const checked = !excluded.has(m.fileId);
+                  return (
+                    <label key={`mv-${m.fileId}`} className={`mm-org-row ${checked ? '' : 'is-excluded'}`} data-testid="mm-org-move-row">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleFile(m.fileId)}
+                        data-testid={`mm-org-check-${m.fileId}`}
+                      />
+                      <span className="mm-org-badge is-move">{bi('移动', 'MOVE')}</span>
+                      <div className="mm-org-path">
+                        <div>{toRelativeDisplay(rp.plan.rootPath, m.from)}</div>
+                        <div className="muted small">→ {toRelativeDisplay(rp.plan.rootPath, m.to)}</div>
+                      </div>
+                    </label>
+                  );
+                })}
+                {tab === 'dirs' && rp.plan.dirsToCreate.map((d) => (
+                  <div key={`dir-${d}`} className="mm-org-row" data-testid="mm-org-dir-row">
+                    <span className="mm-org-badge is-move">{bi('新建', 'DIR')}</span>
+                    <div className="mm-org-path">{toRelativeDisplay(rp.plan.rootPath, d)}</div>
+                  </div>
+                ))}
+                {tab === 'skipped' && rp.plan.skipped.map((s) => (
+                  <div key={`sk-${s.fileId}-${s.reason}`} className="mm-org-row" data-testid="mm-org-skip-row">
+                    <span className="mm-org-badge is-skip">{bi('跳过', 'SKIP')}</span>
+                    <div className="mm-org-path">
+                      <div>{toRelativeDisplay(rp.plan.rootPath, s.path)}</div>
+                      <div className="muted small">{s.reason}</div>
+                    </div>
+                  </div>
+                ))}
               </div>
-              {rp.plan.moves.map((m) => (
-                <div key={`mv-${m.fileId}`} className="mm-org-row" data-testid="mm-org-move-row">
-                  <span className="mm-org-badge is-move">{bi('移动', 'MOVE')}</span>
-                  <div className="mm-org-path">
-                    <div>{m.from}</div>
-                    <div className="muted small">→ {m.to}</div>
-                  </div>
-                </div>
-              ))}
-              {rp.plan.skipped.map((s) => (
-                <div key={`sk-${s.fileId}-${s.reason}`} className="mm-org-row" data-testid="mm-org-skip-row">
-                  <span className="mm-org-badge is-skip">{bi('跳过', 'SKIP')}</span>
-                  <div className="mm-org-path">
-                    <div>{s.path}</div>
-                    <div className="muted small">{s.reason}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ))}
+            );
+          })}
+          {tab === 'moves' && !preview.totalMoves && (
+            <div className="muted small">{bi('当前所有文件均无需移动或位于跳过状态。', 'No files need moving.')}</div>
+          )}
+          {tab === 'dirs' && !totalDirs && (
+            <div className="muted small">{bi('目标目录均已存在，无需新建文件夹。', 'All destination folders already exist.')}</div>
+          )}
+          {tab === 'skipped' && !preview.totalSkipped && (
+            <div className="muted small">{bi('没有被跳过的文件。', 'No skipped files.')}</div>
+          )}
         </div>
       </div>
     </Modal>

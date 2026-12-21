@@ -461,7 +461,8 @@ export const api = {
   saveProjectNote: (id: number, body: string) => call<{ body: string; updatedAt: number | null }>('saveProjectNote', id, body),
   noteFiles: (id: number) => call<FileRow[]>('noteFiles', id),
   searchProjects: (q: string) => call<ProjectHit[]>('searchProjects', q),
-  fileIdsByPaths: (paths: string[], clueProjectId?: number) => call<{ ids: number[]; missing: string[] }>('fileIdsByPaths', paths, clueProjectId),
+  fileIdsByPaths: (paths: string[], clueProjectId?: number, expandFolders = false) =>
+    call<{ ids: number[]; missing: string[] }>('fileIdsByPaths', paths, clueProjectId, expandFolders),
   previewProjectShare: (id: number,acceptedOnly=false,showBudget=false) => call<SharePreview>('previewProjectShare', id,acceptedOnly,showBudget),
   previewShareDiagram: (id: number, choice: ShareChoice) => call<{ token: string; pages: string[] }>('previewShareDiagram', id, choice),
   discardShareDiagram: (token: string) => call<void>('discardShareDiagram', token),
@@ -704,8 +705,8 @@ export const api = {
     call<{ file: string } | null>('mindmapExportSvg', id, svgContent, targetPath),
   mindmapPlanOrganize: (id: number) =>
     call<MindmapOrganizePreview>('mindmapPlanOrganize', id),
-  mindmapExecuteOrganize: (id: number) =>
-    call<{ batchIds: string[]; moved: number; skipped: number; record: MindmapRecord | null }>('mindmapExecuteOrganize', id),
+  mindmapExecuteOrganize: (id: number, planId?: string, excludedFileIds: number[] = []) =>
+    call<{ batchIds: string[]; moved: number; skipped: number; record: MindmapRecord | null }>('mindmapExecuteOrganize', id, planId, excludedFileIds),
   privacyAudit: (opts: { excludePersonal?: boolean } = {}) =>
     call<PrivacyAuditReport>('privacyAudit', opts),
   migrationChecklist: (opts: { excludePersonal?: boolean } = {}) =>

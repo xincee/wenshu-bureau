@@ -154,6 +154,7 @@ const TEXT_PREVIEW_BYTES = 256 * 1024;
 export class Api {
   private watchers = new Map<number, RootWatcher>();
   private plans = new Map<string, Plan>();
+  private mindmapPlans = new Map<string, mindmap.MindmapOrganizePreview>();
   private scanning = new Set<number>();
   private busyRoots = new Set<number>();
   /** Files handed to the OCR window and not reported back yet. */
@@ -2420,19 +2421,46 @@ export class Api {
     return { file };
   }
   async mindmapPlanOrganize(id: number) {
-    return buildMindmapOrganizePlans(this.store, id);
-  }
-  async mindmapExecuteOrganize(id: number) {
     const preview = await buildMindmapOrganizePlans(this.store, id);
+    this.mindmapPlans.set(preview.planId, preview);
+    if (this.mindmapPlans.size > 20) {
+      const oldest = this.mindmapPlans.keys().next().value;
+      if (oldest) this.mindmapPlans.delete(oldest);
+    }
+    return preview;
+  }
+  async mindmapExecuteOrganize(id: number, planId?: string, excludedFileIds: number[] = []) {
+    let preview: mindmap.MindmapOrganizePreview;
+    if (planId) {
+      const cached = this.mindmapPlans.get(planId);
+      if (!cached || cached.mindmapId !== id) throw new Error('归档预览已过期，请重新预览');
+      this.mindmapPlans.delete(planId);
+      preview = cached;
+    } else {
+      preview = await buildMindmapOrganizePlans(this.store, id);
+    }
+    const excl = new Set(excludedFileIds.map((x) => Math.trunc(Number(x))).filter((x) => x > 0));
     const batchIds: string[] = [];
     let moved = 0;
     let skipped = 0;
     for (const rp of preview.rootPlans) {
-      if (rp.rootMode !== 'managed' || !rp.plan.moves.length) {
+      if (rp.rootMode !== 'managed') {
         skipped += rp.plan.skipped.length;
         continue;
       }
-      const log = await this.executePlanObject(rp.plan);
+      const moves = rp.plan.moves.filter((m) => !excl.has(m.fileId));
+      const excludedSkips = rp.plan.moves
+        .filter((m) => excl.has(m.fileId))
+        .map((m) => ({ fileId: m.fileId, path: m.from, reason: '已在预览中取消勾选' }));
+      if (!moves.length) {
+        skipped += rp.plan.skipped.length + excludedSkips.length;
+        continue;
+      }
+      const log = await this.executePlanObject({
+        ...rp.plan,
+        moves,
+        skipped: [...rp.plan.skipped, ...excludedSkips],
+      });
       batchIds.push(log.batchId);
       moved += log.entries.length;
       skipped += log.skipped.length;
@@ -2456,13 +2484,14 @@ export class Api {
   searchProjects(q: string) {
     return projects.searchProjects(this.store, q);
   }
-  fileIdsByPaths(paths: string[], clueProjectId?: number) {
+  fileIdsByPaths(paths: string[], clueProjectId?: number, expandFolders = false) {
     const ids: number[] = [];
     const missing: string[] = [];
     const folders: string[] = [];
     const project = clueProjectId === undefined ? undefined : projects.getProject(this.store, clueProjectId);
-    const roots = project?.boardSkin === 'clue' ? this.store.listRoots() : [];
-    const indexed = roots.length ? this.store.query({ allVersions: true, content: false }) : [];
+    const allowDir = expandFolders || project?.boardSkin === 'clue';
+    const roots = allowDir ? this.store.listRoots() : [];
+    const indexed = allowDir && roots.length ? this.store.query({ allVersions: true, content: false }) : [];
     for (const p of paths.slice(0, 500)) {
       const abs = path.resolve(p);
       if (roots.some((root) => isInside(root.path, abs)) && fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory()) {

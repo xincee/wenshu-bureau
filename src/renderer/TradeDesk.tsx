@@ -9,12 +9,13 @@ import {PurchaseOverview} from './PurchaseOverview';
 import {SalesBoard,fitsFollow,type FollowFilter} from './SalesBoard';
 import {TradeEditor} from './TradeEditor';
 import {TradeDetail} from './TradeDetail';
-export function TradeDesk({kind,ai,onOpen,initialId='',business=false}:{business?:boolean;initialId?:string;kind:TradeKind;ai:boolean;onOpen:(key:string)=>void}) {
+export function TradeDesk({kind,ai,onOpen,initialId='',initialSearch,business=false}:{business?:boolean;initialId?:string;initialSearch?:string;kind:TradeKind;ai:boolean;onOpen:(key:string)=>void}) {
   const [customers,setCustomers]=useState(false);
   const { bi } = useLocale();
   const sales=kind==='销售';
   const [orders,setOrders]=useState<TradeView[]>([]),[companies,setCompanies]=useState<Company[]>([]),[cases,setCases]=useState<{id:number;name:string}[]>([]);
-  const [q,search]=useState(''),[month,setMonth]=useState(''),[owner,setOwner]=useState(''),[stage,setStage]=useState(''),[scope,setScope]=useState(''),[org,setOrg]=useState(''),[role,setRole]=useState('');
+  const [q,search]=useState(initialSearch ?? ''),[month,setMonth]=useState(''),[owner,setOwner]=useState(''),[stage,setStage]=useState(''),[scope,setScope]=useState(''),[org,setOrg]=useState(''),[role,setRole]=useState('');
+  useEffect(()=>{if(initialSearch!==undefined)search(initialSearch);},[initialSearch]);
   const [board,setBoard]=useState(()=>!business&&localStorage.getItem('trade:sales-view')!=='table'),[follow,setFollow]=useState<FollowFilter>('全部订单'),[filters,setFilters]=useState(false);
   const [supplierView,setSupplierView]=useState(()=>!business&&localStorage.getItem('trade:purchase-view')!=='table');
   const [edit,setEdit]=useState<string|null>(null),[selected,setSelected]=useState(initialId),[message,msg]=useState('');

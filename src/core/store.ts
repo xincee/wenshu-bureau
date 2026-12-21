@@ -421,6 +421,9 @@ export class Store {
     this.migrateV4();
     this.migrateProjects();
     this.migrateAdmin();
+    this.db.exec('CREATE INDEX IF NOT EXISTS ix_vm_group ON version_members(group_id)');
+    this.db.exec('CREATE INDEX IF NOT EXISTS ix_files_status ON files(status)');
+    this.db.exec('CREATE INDEX IF NOT EXISTS ix_files_thumb ON files(thumb)');
     this.setKv('schema', String(SCHEMA_VERSION));
   }
 
@@ -528,11 +531,15 @@ export class Store {
     if (this.dbPath && !this.saveTimer) {
       this.saveTimer = setTimeout(() => {
         this.saveTimer = null;
-        this.save();
+        try {
+          this.save();
+        } catch (err) {
+          console.error('[store] autosave failed:', err);
+        }
       }, 1500);
     }
   }
-  /** Atomic write of the whole database file. */
+  /** Atomic write of the whole database file with fsync, .lastgood fallback copy, and Windows EPERM/EBUSY retry. */
   save() {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
@@ -542,8 +549,36 @@ export class Store {
     const bytes = this.db.export();
     fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
     const tmp = `${this.dbPath}.tmp`;
-    fs.writeFileSync(tmp, bytes);
-    fs.renameSync(tmp, this.dbPath);
+    const fd = fs.openSync(tmp, 'w');
+    try {
+      fs.writeSync(fd, bytes);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (fs.existsSync(this.dbPath)) {
+      try {
+        fs.copyFileSync(this.dbPath, `${this.dbPath}.lastgood`);
+      } catch {
+        /* best effort safety copy */
+      }
+    }
+    const delays = [25, 50, 100, 150];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.renameSync(tmp, this.dbPath);
+        break;
+      } catch (e: unknown) {
+        const code = (e as NodeJS.ErrnoException)?.code;
+        if (attempt < delays.length && (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES')) {
+          try {
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt]);
+          } catch { /* ignore if SAB unavailable */ }
+          continue;
+        }
+        throw e;
+      }
+    }
     this.dirty = false;
   }
   export(): Uint8Array {
@@ -1333,7 +1368,8 @@ export class Store {
     const categories: Record<string, number> = {};
     for (const r of this.all<Row>('SELECT category, COUNT(*) AS n FROM files WHERE category IS NOT NULL GROUP BY category')) categories[String(r.category)] = Number(r.n);
     const uncategorized = Number(this.get<Row>('SELECT COUNT(*) AS n FROM files WHERE category IS NULL')!.n);
-    return { all, inbox, favorites, recent, categories, uncategorized, proposals: this.versionProposals().length, dupes: this.duplicates().length, unfinished: this.unfinishedCounts() };
+    const dupes = Number(this.get<Row>('SELECT COUNT(*) AS n FROM (SELECT 1 FROM files WHERE hash_partial IS NOT NULL GROUP BY hash_partial HAVING COUNT(*) > 1)')!.n);
+    return { all, inbox, favorites, recent, categories, uncategorized, proposals: this.versionProposals().length, dupes, unfinished: this.unfinishedCounts() };
   }
 
   // ---------------------------------------------------------------- duplicates

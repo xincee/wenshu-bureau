@@ -23,6 +23,7 @@ export interface MindmapNode {
   filePath?: string;
   bindCategory?: string;
   bindTag?: string;
+  rootId?: number;
 }
 
 export interface MindmapLink {
@@ -157,6 +158,7 @@ export function normalizeMindmapData(raw: unknown, fallbackTitle: string): Mindm
     if (byId.has(id)) continue;
     const parentIdRaw = rec.parentId === null || rec.parentId === undefined || rec.parentId === '' ? null : cleanId(rec.parentId);
     const fileIdNum = typeof rec.fileId === 'number' && Number.isFinite(rec.fileId) && rec.fileId > 0 ? Math.trunc(rec.fileId) : undefined;
+    const rootIdNum = typeof rec.rootId === 'number' && Number.isFinite(rec.rootId) && rec.rootId > 0 ? Math.trunc(rec.rootId) : undefined;
     const node: MindmapNode = {
       id,
       parentId: parentIdRaw || null,
@@ -170,6 +172,7 @@ export function normalizeMindmapData(raw: unknown, fallbackTitle: string): Mindm
       ...(cleanText(rec.filePath, 1000) ? { filePath: cleanText(rec.filePath, 1000) } : {}),
       ...(cleanText(rec.bindCategory, 60) ? { bindCategory: cleanText(rec.bindCategory, 60) } : {}),
       ...(cleanText(rec.bindTag, 60) ? { bindTag: cleanText(rec.bindTag, 60) } : {}),
+      ...(rootIdNum !== undefined ? { rootId: rootIdNum } : {}),
     };
     byId.set(id, node);
   }
@@ -714,6 +717,7 @@ export interface MindmapGenerateOptions {
   rootId?: number;
   projectId?: number;
   maxFiles?: number;
+  maxDepth?: number;
 }
 
 export interface MindmapSearchHit {
@@ -799,6 +803,8 @@ export function generateMindmap(store: Store, opts: MindmapGenerateOptions): Min
       return n;
     };
 
+    const maxDepth = Math.max(1, Math.min(6, Math.trunc(opts.maxDepth ?? 4)));
+
     const attachFolderFiles = (rootParentId: string, rootFiles: FileRow[]) => {
       const folderCache = new Map<string, string>();
       const hasSubdirs = rootFiles.some((f) => f.relPath.replace(/\\/g, '/').split('/').length > 1);
@@ -806,7 +812,7 @@ export function generateMindmap(store: Store, opts: MindmapGenerateOptions): Min
       let colorIdx = 0;
 
       for (const f of rootFiles) {
-        const parts = f.relPath.replace(/\\/g, '/').split('/').slice(0, -1).filter(Boolean).slice(0, 2);
+        const parts = f.relPath.replace(/\\/g, '/').split('/').slice(0, -1).filter(Boolean).slice(0, maxDepth);
         let targetParentId = rootParentId;
         if (parts.length === 0) {
           if (hasSubdirs) {
@@ -866,6 +872,7 @@ export function generateMindmap(store: Store, opts: MindmapGenerateOptions): Min
           id: rNodeId,
           parentId: 'root',
           title: rt.label,
+          rootId: rt.id,
           order: rIdx,
           color: BRANCH_COLORS[rIdx % BRANCH_COLORS.length],
         });
@@ -1173,6 +1180,7 @@ export interface MindmapOrganizeRootPlan {
 }
 
 export interface MindmapOrganizePreview {
+  planId: string;
   mindmapId: number;
   mindmapName: string;
   totalMoves: number;
