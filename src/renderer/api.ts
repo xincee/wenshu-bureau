@@ -233,6 +233,7 @@ export interface FileDetail {
   group: VersionGroupInfo | null;
   dupes: { id: number; path: string }[];
   projects: { id: number; name: string; status: string; itemId: string }[];
+  mindmaps?: { id: number; name: string; nodeId: string }[];
 }
 
 export interface Proposal {
@@ -699,6 +700,7 @@ export const api = {
   mindmapDetectRelations: (fileIds: number[], opts: { excludePersonal?: boolean } = {}) => call<ImplicitFileRelation[]>('mindmapDetectRelations', fileIds, opts),
   mindmapGenerate: (opts: MindmapGenerateOptions) => call<MindmapRecord>('mindmapGenerate', opts),
   mindmapSearch: (q: string, limit = 16) => call<MindmapSearchHit[]>('mindmapSearch', q, limit),
+  mindmapsForFile: (fileId: number) => call<{ id: number; name: string; nodeId: string }[]>('mindmapsForFile', fileId),
   mindmapExportMd: (id: number, opts: { excludePersonal?: boolean; targetPath?: string } = {}) =>
     call<{ file: string; markdown: string } | null>('mindmapExportMd', id, opts),
   mindmapExportSvg: (id: number, svgContent: string, targetPath?: string) =>

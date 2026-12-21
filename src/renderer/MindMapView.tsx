@@ -10,6 +10,7 @@ import {
   reparentNode,
   type ImplicitFileRelation,
   type MindmapData,
+  type MindmapFileMeta,
   type MindmapGenerateMode,
   type MindmapGenerateOptions,
   type MindmapLink,
@@ -18,8 +19,9 @@ import {
   type MindmapOrganizePreview,
   type MindmapRecord,
 } from '../core/mindmap';
-import { api, fmtDate, type AppState, type FileRow } from './api';
-import { canDrop, idsFromDrop } from './dnd';
+import type { NewRule } from '../core/rules';
+import { api, fmtDate, thumbUrl, type AppState, type FileRow } from './api';
+import { canDrop, idsFromDrop, setDragIds } from './dnd';
 import { useLocale } from './i18n';
 import { attempt, confirmDialog, Icon, Modal, openContextMenu, promptDialog, toast, type MenuItem } from './ui';
 
@@ -60,6 +62,34 @@ function escapeXml(s: string): string {
 
 function truncateSvgText(s: string, maxChars: number): string {
   return s.length > maxChars ? `${s.slice(0, maxChars - 1)}…` : s;
+}
+
+function nodeIconName(n: MindmapNode, isRoot: boolean, meta?: MindmapFileMeta): string {
+  if (n.fileId || n.fileName) {
+    if (meta?.kind === 'video') return 'video';
+    if (meta?.kind === 'image') return 'image';
+    if (meta?.kind === 'doc' || meta?.kind === 'document') return 'word';
+    if (meta?.kind === 'sheet') return 'grid';
+    return 'file';
+  }
+  return isRoot ? 'mindmap' : 'layers';
+}
+
+function buildBranchRelativePath(data: MindmapData, nodeId: string): string {
+  const byId = new Map(data.nodes.map((n) => [n.id, n]));
+  const parts: string[] = [];
+  let cur: MindmapNode | undefined = byId.get(nodeId);
+  const seen = new Set<string>();
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    if (cur.id === data.rootId) break;
+    if (!cur.rootId && !cur.fileId && !cur.fileName) {
+      const clean = cur.title.replace(/[\\/:*?"<>|]/g, '_').trim();
+      if (clean) parts.unshift(clean);
+    }
+    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+  }
+  return parts.join('/');
 }
 
 interface LayoutNode {
@@ -154,6 +184,12 @@ export function MindMapView({
 }) {
   const { bi } = useLocale();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sideTab, setSideTab] = useState<'maps' | 'pool'>('maps');
+  const [poolMode, setPoolMode] = useState<'inbox' | 'uncat'>('inbox');
+  const [poolQ, setPoolQ] = useState('');
+  const [poolFiles, setPoolFiles] = useState<FileRow[]>([]);
+  const [searchQ, setSearchQ] = useState('');
+  const [matchIdx, setMatchIdx] = useState(0);
   const [activeId, setActiveId] = useState<number | null>(() => initialId ?? state.mindmaps[0]?.id ?? null);
   const [record, setRecord] = useState<MindmapRecord | null>(null);
   const [draft, setDraft] = useState<MindmapData | null>(null);
@@ -178,6 +214,7 @@ export function MindMapView({
   const [panning, setPanning] = useState(false);
   const panRef = useRef<{ pointerId: number; startX: number; startY: number; origX: number; origY: number } | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const saveTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef<{ id: number; data: MindmapData } | null>(null);
 
@@ -201,6 +238,43 @@ export function MindMapView({
       setActiveId(state.mindmaps[0]?.id ?? null);
     }
   }, [state.mindmaps, activeId, record?.id]);
+
+  useEffect(() => {
+    if (sideTab !== 'pool') return;
+    let live = true;
+    void api
+      .query({
+        view: poolMode === 'inbox' ? 'inbox' : undefined,
+        category: poolMode === 'uncat' ? null : undefined,
+        q: poolQ.trim() || undefined,
+        sort: 'mtime_desc',
+        allVersions: true,
+        content: false,
+        limit: 80,
+      })
+      .then((list) => {
+        if (live) setPoolFiles(list);
+      })
+      .catch(() => {
+        if (live) setPoolFiles([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [sideTab, poolMode, poolQ, state.counts.inbox, state.counts.uncategorized, record?.updatedAt]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f') return;
+      if (attachOpen || generateOpen || organizePreview || linkDialog) return;
+      e.preventDefault();
+      e.stopPropagation();
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [attachOpen, generateOpen, organizePreview, linkDialog]);
 
   const flushSave = useCallback(async () => {
     if (saveTimerRef.current !== null) {
@@ -326,6 +400,82 @@ export function MindMapView({
   }, []);
 
   const selectedNode = selectedId ? nodeMap.get(selectedId) ?? null : null;
+
+  const matchIds = useMemo(() => {
+    const term = searchQ.trim().toLowerCase();
+    if (!term || !draft) return [];
+    const hits: string[] = [];
+    for (const n of draft.nodes) {
+      const meta = n.fileId ? record?.fileInfo[n.fileId] : undefined;
+      const hay = [
+        n.title,
+        n.note ?? '',
+        n.fileName ?? '',
+        n.bindCategory ?? '',
+        n.bindTag ?? '',
+        meta?.category ?? '',
+        ...(meta?.tags ?? []),
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (hay.includes(term)) hits.push(n.id);
+    }
+    return hits;
+  }, [searchQ, draft, record?.fileInfo]);
+
+  const matchSet = useMemo(() => new Set(matchIds), [matchIds]);
+  const safeMatchIdx = matchIds.length ? ((matchIdx % matchIds.length) + matchIds.length) % matchIds.length : 0;
+  const activeMatchId = matchIds[safeMatchIdx] ?? null;
+
+  const focusSearchMatch = useCallback((nextIdx: number) => {
+    if (!matchIds.length) return;
+    const norm = ((nextIdx % matchIds.length) + matchIds.length) % matchIds.length;
+    const targetId = matchIds[norm];
+    setMatchIdx(norm);
+    pendingFocusRef.current = targetId;
+    setFocusNonce((v) => v + 1);
+  }, [matchIds]);
+
+  const saveBranchAsRule = useCallback(async (branchNode: MindmapNode) => {
+    if (!draft) return;
+    const eff = ancestorBinding(draft, branchNode.id);
+    const folder = buildBranchRelativePath(draft, branchNode.id);
+    const actions: NewRule['actions'] = [];
+    if (eff.bindCategory) actions.push({ type: 'setCategory', category: eff.bindCategory });
+    if (eff.bindTag) actions.push({ type: 'addTags', tags: [eff.bindTag] });
+    if (folder) actions.push({ type: 'organize', folder, keepFolder: false });
+    if (!actions.length) {
+      toast(bi('请先为该分支命名或绑定分类/标签再生成规则', 'Bind a category/tag or use a subfolder branch first'), 'info');
+      return;
+    }
+    const conditions: NewRule['conditions'] =
+      branchNode.id !== draft.rootId
+        ? [{ type: 'name', op: 'contains', value: branchNode.title }]
+        : eff.bindCategory
+          ? [{ type: 'category', op: 'is', value: eff.bindCategory }]
+          : [];
+    if (!conditions.length) {
+      toast(bi('缺少可用匹配条件，请选择具体分支节点', 'Select a specific branch node to derive conditions'), 'info');
+      return;
+    }
+    const defaultName = bi(`导图分支：${branchNode.title}`, `Mind Map: ${branchNode.title}`);
+    const ruleName = await promptDialog(
+      bi('将分支沉淀为自动规则', 'Save Branch as Auto Rule'),
+      bi('规则名称（后续新文件命中关键字将自动归类并加入整理队列）', 'Rule name (auto-applied to newly indexed matching files)'),
+      defaultName,
+    );
+    if (!ruleName) return;
+    const rule: NewRule = {
+      name: ruleName,
+      enabled: true,
+      trigger: { type: 'indexed' },
+      match: 'all',
+      conditions,
+      actions,
+    };
+    const saved = await attempt(() => api.saveRule(rule), bi(`已创建自动规则「${ruleName}」`, `Created auto rule "${ruleName}"`));
+    if (saved) await onChanged();
+  }, [draft, bi, onChanged]);
 
   const createNewMap = async () => {
     const name = await promptDialog(
@@ -842,30 +992,118 @@ export function MindMapView({
               </button>
             </div>
           </div>
-          <div className="mm-side-list">
-            {!state.mindmaps.length ? (
-              <div className="muted small" style={{ padding: '12px 6px' }}>
-                {bi('新建一张导图，按业务或项目逻辑把相关文件串成树。', 'Create a mind map to connect related files visually.')}
-              </div>
-            ) : (
-              state.mindmaps.map((m) => (
-                <div key={m.id} className={`mm-map-row ${activeId === m.id ? 'on' : ''}`} data-testid={`mm-map-${m.id}`}>
-                  <button type="button" className="mm-map-btn" onClick={() => setActiveId(m.id)}>
-                    <b>{m.name}</b>
-                    <small>{bi(`${m.nodeCount} 节点 · ${m.fileCount} 文件`, `${m.nodeCount} nodes · ${m.fileCount} files`)}</small>
-                  </button>
-                  <div className="mm-map-actions">
-                    <button type="button" className="icon-btn" title={bi('重命名', 'Rename')} onClick={() => void renameCurrentMap(m.id, m.name)}>
-                      <Icon name="text" size={12} />
-                    </button>
-                    <button type="button" className="icon-btn" title={bi('删除导图', 'Delete')} onClick={() => void deleteMap(m.id, m.name)}>
-                      <Icon name="x" size={12} />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
+          <div className="mm-side-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sideTab === 'maps'}
+              className={`mm-side-tab ${sideTab === 'maps' ? 'on' : ''}`}
+              onClick={() => setSideTab('maps')}
+              data-testid="mm-side-tab-maps"
+            >
+              {bi('导图列表', 'Maps')} ({state.mindmaps.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sideTab === 'pool'}
+              className={`mm-side-tab ${sideTab === 'pool' ? 'on' : ''}`}
+              onClick={() => setSideTab('pool')}
+              data-testid="mm-side-tab-pool"
+            >
+              {bi('待整理池', 'Pending Pool')} ({state.counts.inbox + state.counts.uncategorized})
+            </button>
           </div>
+          {sideTab === 'maps' ? (
+            <div className="mm-side-list">
+              {!state.mindmaps.length ? (
+                <div className="muted small" style={{ padding: '12px 6px' }}>
+                  {bi('新建一张导图，按业务或项目逻辑把相关文件串成树。', 'Create a mind map to connect related files visually.')}
+                </div>
+              ) : (
+                state.mindmaps.map((m) => (
+                  <div key={m.id} className={`mm-map-row ${activeId === m.id ? 'on' : ''}`} data-testid={`mm-map-${m.id}`}>
+                    <button type="button" className="mm-map-btn" onClick={() => setActiveId(m.id)}>
+                      <b>{m.name}</b>
+                      <small>{bi(`${m.nodeCount} 节点 · ${m.fileCount} 文件`, `${m.nodeCount} nodes · ${m.fileCount} files`)}</small>
+                    </button>
+                    <div className="mm-map-actions">
+                      <button type="button" className="icon-btn" title={bi('重命名', 'Rename')} onClick={() => void renameCurrentMap(m.id, m.name)}>
+                        <Icon name="text" size={12} />
+                      </button>
+                      <button type="button" className="icon-btn" title={bi('删除导图', 'Delete')} onClick={() => void deleteMap(m.id, m.name)}>
+                        <Icon name="x" size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+            <div className="mm-pool" data-testid="mm-pool-pane">
+              <div className="mm-pool-filters">
+                <button
+                  type="button"
+                  className={`btn btn-xs ${poolMode === 'inbox' ? 'btn-primary' : ''}`}
+                  onClick={() => setPoolMode('inbox')}
+                  data-testid="mm-pool-scope-inbox"
+                >
+                  {bi(`收件箱 (${state.counts.inbox})`, `Inbox (${state.counts.inbox})`)}
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-xs ${poolMode === 'uncat' ? 'btn-primary' : ''}`}
+                  onClick={() => setPoolMode('uncat')}
+                  data-testid="mm-pool-scope-uncat"
+                >
+                  {bi(`未分类 (${state.counts.uncategorized})`, `Uncat (${state.counts.uncategorized})`)}
+                </button>
+              </div>
+              <input
+                className="input input-sm"
+                value={poolQ}
+                onChange={(e) => setPoolQ(e.target.value)}
+                placeholder={bi('筛选待整理文件名…', 'Filter pending files…')}
+                data-testid="mm-pool-search"
+              />
+              <div className="mm-pool-list">
+                {!poolFiles.length ? (
+                  <div className="muted small" style={{ padding: '10px 4px' }}>
+                    {bi('当前范围内暂无待整理文件。', 'No pending files match.')}
+                  </div>
+                ) : (
+                  poolFiles.map((f) => {
+                    const inMap = fileNodeCount.has(f.id);
+                    return (
+                      <div
+                        key={f.id}
+                        className="mm-pool-item"
+                        draggable
+                        onDragStart={(e) => setDragIds(e, [f.id])}
+                        title={`${f.path}\n${bi('可拖拽到导图分支节点，或点右侧 + 挂接', 'Drag onto any branch or click + to attach')}`}
+                        data-testid={`mm-pool-item-${f.id}`}
+                      >
+                        <div className="mm-pool-info" onDoubleClick={() => onPreviewFile(f.id)}>
+                          <b>{f.name}</b>
+                          <small>{inMap ? bi('已在导图', 'In map') : (f.category || bi('待分类', 'Uncategorized'))}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          disabled={!draft}
+                          onClick={() => draft && void attachFilesUnderNode([f.id], selectedId ?? draft.rootId)}
+                          title={bi('挂接到当前选中节点', 'Attach under selected node')}
+                          data-testid={`mm-pool-add-${f.id}`}
+                        >
+                          <Icon name="plus" size={11} />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
         </aside>
       )}
 
@@ -909,6 +1147,41 @@ export function MindMapView({
               <button type="button" className="btn btn-sm" disabled={!future.length} onClick={redo} title="Ctrl+Y" data-testid="mm-redo">
                 <Icon name="redo" size={13} />
               </button>
+              <div className="mm-search-box">
+                <Icon name="search" size={13} />
+                <input
+                  ref={searchInputRef}
+                  className="mm-search-input"
+                  value={searchQ}
+                  onChange={(e) => { setSearchQ(e.target.value); setMatchIdx(0); }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && matchIds.length) {
+                      e.preventDefault();
+                      focusSearchMatch(safeMatchIdx + (e.shiftKey ? -1 : 1));
+                    } else if (e.key === 'Escape') {
+                      setSearchQ('');
+                    }
+                  }}
+                  placeholder={bi('搜导图节点 (Ctrl+F)', 'Find in map (Ctrl+F)')}
+                  data-testid="mm-search-input"
+                />
+                {searchQ.trim() && (
+                  <>
+                    <span className="mm-search-count" data-testid="mm-search-count">
+                      {matchIds.length ? `${safeMatchIdx + 1}/${matchIds.length}` : '0/0'}
+                    </span>
+                    <button type="button" className="icon-btn" disabled={!matchIds.length} onClick={() => focusSearchMatch(safeMatchIdx - 1)} data-testid="mm-search-prev" title={bi('上一个', 'Previous')}>
+                      ↑
+                    </button>
+                    <button type="button" className="icon-btn" disabled={!matchIds.length} onClick={() => focusSearchMatch(safeMatchIdx + 1)} data-testid="mm-search-next" title={bi('下一个', 'Next')}>
+                      ↓
+                    </button>
+                    <button type="button" className="icon-btn" onClick={() => setSearchQ('')} title={bi('清空', 'Clear')}>
+                      <Icon name="x" size={11} />
+                    </button>
+                  </>
+                )}
+              </div>
               <div className="spacer" />
               <button type="button" className="btn btn-sm" onClick={() => void openOrganizeFolders()} data-testid="mm-organize-btn" title={bi('按导图分支结构将托管目录文件移动归位（先预览，可一键撤销）', 'Organize managed folder files by mind map branches (preview & undoable)')}>
                 <Icon name="wand" size={13} /> {bi('整理文件夹', 'Organize Folders')}
@@ -1213,7 +1486,8 @@ export function MindMapView({
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
-                      startEdit(n);
+                      if (meta) onPreviewFile(meta.id);
+                      else startEdit(n);
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault();
@@ -1274,11 +1548,18 @@ export function MindMapView({
                       linkFromId === n.id ? 'is-link-source' : '',
                       dropTargetId === n.id ? 'is-drop-target' : '',
                       isMissing ? 'is-missing' : '',
+                      matchSet.has(n.id) ? 'is-match' : '',
+                      activeMatchId === n.id ? 'is-match-active' : '',
+                      searchQ.trim() && !matchSet.has(n.id) ? 'is-dimmed' : '',
                     ].filter(Boolean).join(' ')}
                     style={{ left: x, top: y, width: w, height: h }}
                   >
                     <div className="mm-node-main">
-                      <Icon name={n.fileId || n.fileName ? 'file' : isRoot ? 'mindmap' : 'layers'} size={14} />
+                      {meta?.kind === 'image' && meta.online && meta.thumb === 'ok' ? (
+                        <img className="mm-node-thumb" src={thumbUrl(meta.id)} alt="" loading="lazy" />
+                      ) : (
+                        <Icon name={nodeIconName(n, isRoot, meta)} size={14} />
+                      )}
                       {editing ? (
                         <input
                           className="mm-inline-input"
@@ -1345,7 +1626,7 @@ export function MindMapView({
             </div>
 
             <div className="mm-hud">
-              <span>{bi('Tab 子节点 · Enter 同级 · F2 重命名 · Ctrl+点选多节点批量拖拽 · 右键更多', 'Tab Child · Enter Sibling · F2 Rename · Ctrl+Click Multi-select · Right-click Menu')}</span>
+              <span>{bi('双击文件预览 · F2 重命名 · Ctrl+F 导图内搜 · Ctrl+点选多节点拖拽 · 右键菜单', 'Double-click File Preview · F2 Rename · Ctrl+F Search · Ctrl+Click Multi-select · Right-click Menu')}</span>
               {showImplicit && (
                 <>
                   <span><i className="mm-legend-dot" data-kind="order" />{bi('同订单', 'Order')}</span>
@@ -1445,6 +1726,37 @@ export function MindMapView({
                     data-testid="mm-bind-tag"
                   />
                 </label>
+                {(() => {
+                  const eff = ancestorBinding(draft, selectedNode.id);
+                  const branchFids = [...new Set(
+                    [...collectDescendantIds(draft, selectedNode.id)]
+                      .map((id) => nodeMap.get(id)?.fileId)
+                      .filter((fid): fid is number => typeof fid === 'number' && fid > 0),
+                  )];
+                  const canRule = selectedNode.id !== draft.rootId || Boolean(eff.bindCategory || eff.bindTag);
+                  return (
+                    <div className="mm-branch-ops">
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        disabled={!branchFids.length || (!eff.bindCategory && !eff.bindTag)}
+                        onClick={() => void syncMetadataForBranch(branchFids, selectedNode.id, draft)}
+                        data-testid="mm-apply-branch-meta"
+                      >
+                        <Icon name="check" size={11} /> {bi(`应用到已有文件 (${branchFids.length})`, `Apply to Files (${branchFids.length})`)}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        disabled={!canRule}
+                        onClick={() => void saveBranchAsRule(selectedNode)}
+                        data-testid="mm-save-branch-rule"
+                      >
+                        <Icon name="wand" size={11} /> {bi('沉淀为自动规则', 'Save as Rule')}
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1468,6 +1780,9 @@ export function MindMapView({
           {(selectedNode.fileId || selectedNode.fileName) && (
             <div>
               <h4>{bi('关联原文件（不改硬盘位置）', 'Linked File (Safe Ref)')}</h4>
+              {selectedFileMeta?.kind === 'image' && selectedFileMeta.online && selectedFileMeta.thumb === 'ok' && (
+                <img className="mm-inspector-thumb" src={thumbUrl(selectedFileMeta.id)} alt={selectedFileMeta.name} />
+              )}
               <div className="muted small" style={{ wordBreak: 'break-all', marginBottom: 8 }}>
                 {selectedFileMeta
                   ? `${bi('分类', 'Category')}: ${selectedFileMeta.category || bi('未分类', 'None')} · ${bi('标签', 'Tags')}: ${selectedFileMeta.tags.join('、') || bi('无', 'None')}`

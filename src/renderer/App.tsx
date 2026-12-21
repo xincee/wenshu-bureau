@@ -1183,6 +1183,8 @@ export function App() {
           {focusId !== null && <Detail id={focusId} dataVersion={dataVersion} state={state} onChanged={refreshAll} onSelect={(id) => setFocusId(id)} onClose={() => setFocusId(null)}
             onProject={(pid, item) => go({ kind: 'project', id: pid, item })}
             onAddToProject={(e, id) => openContextMenu(e, addToProjectItems(state, [id], () => void refreshAll(), (pid) => go({ kind: 'project', id: pid })))}
+            onMindmap={(mid, nid) => go({ kind: 'mindmap', id: mid, nodeId: nid })}
+            onAddToMindmap={(e, id) => openContextMenu(e, addToMindmapItems([id]))}
             onStampFile={(f) => setModal({ type: 'seal', file: f })}
             kb={{ openEntry: (entryId) => openKb({ entryId }), newFromFile: (f) => setKbEdit({ file: f }), aiDraft: (f) => setKbDraft({ scope: { kind: 'files', ids: [f.id] }, label: f.name }), aiAnalyze: (fileIds) => setModal({ type: 'fileai', ids: fileIds }), settings: kbAct.settings }} />}
         </div>
@@ -1229,6 +1231,8 @@ export function App() {
                 else setModal({ type: t.kind });
               } else if (t.kind === 'seal') {
                 setModal({ type: 'seal' });
+              } else if (t.kind === 'settings') {
+                setModal({ type: 'settings', tab: t.tab ?? 'backup' });
               } else if (t.kind === 'projects') {
                 openProjectsNav();
               } else if (t.kind === 'knowledge') {
@@ -1493,7 +1497,23 @@ function SideItem({ icon, dot, label, count, on, onClick, strong, badge, tag, ta
   icon?: string; dot?: string; label: string; count?: number; on?: boolean; onClick: () => void; strong?: boolean; badge?: boolean; tag?: string; tagClass?: string; title?: string; disabled?: boolean; onRemove?: () => void; testid?: string;
 }) {
   return (
-    <div className={`side-item ${on ? 'on' : ''} ${strong ? 'strong' : ''} ${disabled ? 'disabled' : ''}`} onClick={onClick} title={title ?? label} data-testid={testid}>
+    <div
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-current={on ? 'page' : undefined}
+      aria-disabled={disabled || undefined}
+      className={`side-item ${on ? 'on' : ''} ${strong ? 'strong' : ''} ${disabled ? 'disabled' : ''}`}
+      onClick={() => !disabled && onClick()}
+      onKeyDown={(e) => {
+        if (disabled || (e.target as HTMLElement)?.closest('button')) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      title={title ?? label}
+      data-testid={testid}
+    >
       {icon ? <Icon name={icon} size={15} /> : <span className="cat-dot lg" style={{ background: dot }} />}
       <span className="side-label">{label}</span>
       {tag && <span className={`side-tag ${tagClass ?? ''}`}>{tag}</span>}

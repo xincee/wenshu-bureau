@@ -157,6 +157,23 @@ try {
   await nodeHit.click();
   await page.locator('.mm-node.is-selected', { hasText: '合同归档分支' }).waitFor();
 
+  // 5b. Test P1 branch apply-meta, save-branch-rule, and in-map Ctrl+F search
+  await page.getByTestId('mm-apply-branch-meta').click();
+  await delay(200);
+  await page.getByTestId('mm-save-branch-rule').click();
+  await page.locator('.modal input').last().waitFor();
+  await page.keyboard.press('Enter');
+  await page.locator('.modal').waitFor({ state: 'hidden' });
+  const rulesAfter = await call('listRules');
+  assert.ok(rulesAfter.some((r) => r.name.includes('合同归档分支')), 'Branch rule should be persisted');
+
+  await page.keyboard.press('Control+f');
+  await page.getByTestId('mm-search-input').fill('报价');
+  await page.getByTestId('mm-search-count').waitFor();
+  await page.locator('.mm-node.is-match-active').waitFor();
+  await page.getByTestId('mm-search-next').click();
+  await page.getByTestId('mm-search-input').fill('');
+
   // 6. Test Markdown outline & standalone SVG exports via UI buttons + save dialog stub
   const mdOut = path.join(root, 'export-outline.md');
   await app.evaluate(({ dialog }, target) => {
@@ -245,6 +262,24 @@ try {
   await call('undoOrganize', batches[0].id);
   assert.equal(fs.existsSync(pendingPath), true, 'Undo should restore file back to original path');
   assert.equal(fs.readFileSync(pendingPath, 'utf8'), pendingContent);
+
+  // 8. Verify Detail "In Mind Maps" jump back to node + Mind Map Pending Files Pool (+)
+  await page.getByTestId('nav-all').click();
+  await page.getByText('合同_RY26-0832.txt').first().click();
+  await page.getByTestId('detail-mindmaps').waitFor();
+  const mapChip = page.locator('[data-testid="detail-mindmap-chip"]', { hasText: 'RY26-0832 证据树' });
+  await mapChip.waitFor();
+  await mapChip.click();
+  await page.getByTestId('mindmap-view').waitFor();
+  await page.locator('.mm-node.is-selected', { hasText: '合同_RY26-0832.txt' }).waitFor();
+
+  await page.getByTestId('mm-side-tab-pool').click();
+  await page.getByTestId('mm-pool-pane').waitFor();
+  await page.getByTestId('mm-pool-search').fill('待归档合同');
+  const poolAdd = page.locator('[data-testid^="mm-pool-add-"]').first();
+  await poolAdd.waitFor();
+  await poolAdd.click();
+  await page.locator('.mm-node', { hasText: '待归档合同.txt' }).waitFor();
 
   // Confirm read-only disk files were never modified or moved
   assert.equal(fs.readFileSync(quotePath, 'utf8'), quoteContent);

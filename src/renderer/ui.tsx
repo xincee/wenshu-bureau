@@ -77,21 +77,59 @@ export function Icon({ name, size = 16, className = '' }: { name: keyof typeof P
 
 export function Modal({ title, onClose, children, footer, width = 640, className = '' }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; width?: number; className?: string }) {
   const mask = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const frame = requestAnimationFrame(() => {
+      const dlg = dialogRef.current;
+      if (dlg && !dlg.contains(document.activeElement)) {
+        dlg.focus({ preventScroll: true });
+      }
+    });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // Only the top-most dialog closes (nested dialogs, e.g. a confirm over an editor).
       const all = document.querySelectorAll('.modal-mask');
       if (all[all.length - 1] !== mask.current) return;
-      e.stopPropagation();
-      onClose();
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const dlg = dialogRef.current;
+        if (!dlg) return;
+        const focusables = [...dlg.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )].filter((el) => !el.hasAttribute('hidden') && el.getClientRects().length > 0);
+        if (!focusables.length) {
+          e.preventDefault();
+          dlg.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === dlg)) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+      }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKey, true);
+      if (!document.querySelector('.modal-mask') && prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+        prevFocus.focus({ preventScroll: true });
+      }
+    };
+  }, []);
   return (
     <div className="modal-mask" ref={mask} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${className}`} style={{ width }} role="dialog">
+      <div className={`modal ${className}`} ref={dialogRef} tabIndex={-1} style={{ width }} role="dialog" aria-modal="true">
         <div className="modal-head">
           <div className="modal-title">{title}</div>
           <button className="icon-btn" onClick={onClose} title={biText('关闭 (Esc)', 'Close (Esc)')}>
@@ -156,6 +194,33 @@ export function Toasts() {
   );
 }
 
+/** Turn low-level Node/Electron/SQLite/network errors into readable user-facing messages. */
+export function formatUserError(err: unknown): string {
+  let raw = String(err instanceof Error ? err.message : err ?? '').trim();
+  raw = raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i, '');
+  raw = raw.replace(/^Error:\s*/i, '').trim();
+  if (!raw) return biText('操作未完成，请重试', 'Action failed, please try again');
+  if (/\bENOENT\b|no such file or directory/i.test(raw)) {
+    return biText('找不到目标文件或目录（可能已移动、改名或磁盘未连接）', 'Target file or folder not found (moved, renamed, or drive disconnected)');
+  }
+  if (/\b(EPERM|EACCES)\b|permission denied/i.test(raw)) {
+    return biText('没有操作权限，或目标文件正受系统保护', 'Permission denied or target file is system-protected');
+  }
+  if (/\bEBUSY\b|resource busy/i.test(raw)) {
+    return biText('文件正被其他程序占用，请先关闭相关软件后再试', 'File is in use by another app; close it and try again');
+  }
+  if (/\bENOSPC\b|no space left/i.test(raw)) {
+    return biText('磁盘空间不足，无法完成写入', 'Not enough disk space to complete the operation');
+  }
+  if (/SQLITE_BUSY|database is locked/i.test(raw)) {
+    return biText('本地数据库正在写入，请稍候再试', 'Local database is busy; please try again shortly');
+  }
+  if (/\bECONNREFUSED\b|Failed to fetch|ENOTFOUND|ETIMEDOUT/i.test(raw)) {
+    return biText('无法连接服务接口，请检查本地模型/服务是否已启动及地址配置', 'Unable to reach service endpoint; check local service status and URL');
+  }
+  return raw;
+}
+
 /** Run an async action and report errors as a toast. */
 export async function attempt<T>(fn: () => Promise<T>, okText?: string): Promise<T | undefined> {
   try {
@@ -163,7 +228,7 @@ export async function attempt<T>(fn: () => Promise<T>, okText?: string): Promise
     if (okText) toast(okText, 'ok');
     return r;
   } catch (e: any) {
-    toast(e?.message ?? String(e), 'error');
+    toast(formatUserError(e), 'error');
     return undefined;
   }
 }
@@ -224,7 +289,12 @@ export function PromptHost() {
     };
   }, []);
   useEffect(() => {
-    if (req) setTimeout(() => ref.current?.select(), 30);
+    if (req) {
+      setTimeout(() => {
+        ref.current?.focus();
+        ref.current?.select();
+      }, 30);
+    }
   }, [req]);
   if (!req) return null;
   const done = (val: string | null) => {
@@ -245,7 +315,7 @@ export function PromptHost() {
     >
       <label className="form-row">
         <span>{req.label}</span>
-        <input ref={ref} className="input" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done(v.trim() || null)} />
+        <input ref={ref} autoFocus className="input" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done(v.trim() || null)} />
       </label>
     </Modal>
   );

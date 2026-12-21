@@ -63,9 +63,10 @@ export function FieldInput({ field, value, onSave, compact = false }: { field: F
   }
 }
 
-export function Detail({ id, state, onChanged, onSelect, dataVersion = 0, onClose, onProject, onAddToProject, onStampFile, kb }: {
+export function Detail({ id, state, onChanged, onSelect, dataVersion = 0, onClose, onProject, onAddToProject, onMindmap, onAddToMindmap, onStampFile, kb }: {
   id: number; state: AppState; onChanged: () => void; onSelect: (id: number) => void; dataVersion?: number;
   onClose?: () => void; onProject?: (projectId: number, itemId?: string) => void; onAddToProject?: (e: React.MouseEvent, fileId: number) => void;
+  onMindmap?: (mindmapId: number, nodeId?: string) => void; onAddToMindmap?: (e: React.MouseEvent, fileId: number) => void;
   onStampFile?: (f: FileRow) => void;
   kb?: DetailKb;
 }) {
@@ -232,6 +233,15 @@ export function Detail({ id, state, onChanged, onSelect, dataVersion = 0, onClos
           {(d.projects ?? []).length === 0 ? <div className="muted small">还没有放进任何项目。</div> : (
             <div className="tags">{d.projects.map((p) => (
               <button key={p.id} className="chip" onClick={() => onProject?.(p.id, p.itemId)} data-testid="detail-project-chip">{p.name}{p.status === 'archived' ? '（已归档）' : ''}</button>
+            ))}</div>
+          )}
+        </section>
+
+        <section data-testid="detail-mindmaps">
+          <h4><Icon name="mindmap" size={14} /> {bi('所在思维导图', 'In Mind Maps')}{onAddToMindmap && <button className="link" onClick={(e) => onAddToMindmap(e, f.id)} data-testid="detail-add-mindmap">+ {bi('加到导图', 'Add to Map')}</button>}</h4>
+          {(d.mindmaps ?? []).length === 0 ? <div className="muted small">{bi('还没有挂接到任何文件思维导图。', 'Not attached to any file mind map yet.')}</div> : (
+            <div className="tags">{(d.mindmaps ?? []).map((m) => (
+              <button key={m.id} className="chip" onClick={() => onMindmap?.(m.id, m.nodeId)} data-testid="detail-mindmap-chip">{m.name}</button>
             ))}</div>
           )}
         </section>

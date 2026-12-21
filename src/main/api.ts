@@ -395,6 +395,7 @@ export class Api {
       group: this.store.getVersionGroupOf(id),
       dupes,
       projects: projects.projectsForFile(this.store, id),
+      mindmaps: mindmap.mindmapsForFile(this.store, id),
     };
   }
 
@@ -2419,6 +2420,9 @@ export class Api {
     }
     await fsp.writeFile(file, svgContent, 'utf8');
     return { file };
+  }
+  mindmapsForFile(fileId: number) {
+    return mindmap.mindmapsForFile(this.store, Number(fileId));
   }
   async mindmapPlanOrganize(id: number) {
     const preview = await buildMindmapOrganizePlans(this.store, id);

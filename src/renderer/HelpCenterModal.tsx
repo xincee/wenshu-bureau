@@ -23,6 +23,7 @@ export type HelpTarget =
   | { kind: 'attendance' }
   | { kind: 'payroll' }
   | { kind: 'seal' }
+  | { kind: 'settings'; tab?: 'backup' | 'folders' | 'general' }
   | { kind: 'admin'; tab: AdminTab };
 
 interface FlowNode {
@@ -91,6 +92,18 @@ export function HelpCenterModal({
         { id: 'exp', label: bi('报销与备用金', 'Expenses'), hint: bi('选票防重冲借款', 'Claim & advance offset'), target: { kind: 'admin', tab: 'expenses' }, privateOnly: true },
         { id: 'proc', label: bi('请购与比价', 'Procurement'), hint: bi('比价选型自动入库', 'Quotes to restock'), target: { kind: 'admin', tab: 'procurement' } },
         { id: 'seal', label: bi('公章盖章', 'Seal Studio'), hint: bi('PDF放章与骑缝章', 'Stamp PDFs safely'), target: { kind: 'seal' } },
+        { id: 'handover', label: bi('按人交接清单', 'Handover'), hint: bi('离职/还电脑核对', 'Offboarding & assets'), target: { kind: 'admin', tab: 'handover' } },
+        { id: 'commitments', label: bi('周期与车辆', 'Commitments'), hint: bi('房租/年检/续费提醒', 'Leases, fleet & renewals'), target: { kind: 'admin', tab: 'commitments' } },
+        { id: 'phones', label: bi('手机号与社媒', 'SIMs & Social'), hint: bi('工作卡挂接账号', 'Work lines & accounts'), target: { kind: 'admin', tab: 'phones' } },
+      ],
+    },
+    {
+      id: 'security',
+      title: bi('数据安全与迁移', 'Security & Migration'),
+      nodes: [
+        { id: 'batches', label: bi('整理记录与撤销', 'Organize History'), hint: bi('一键还原移动前状态', 'Undo organized batches'), target: { kind: 'batches' } },
+        { id: 'vault', label: bi('密码保险箱', 'Password Vault'), hint: bi('离线 .kdbx 加密保管', 'Encrypted .kdbx store'), target: { kind: 'vault' }, privateOnly: true },
+        { id: 'audit', label: bi('敏感体检与换机单', 'Privacy & Migration'), hint: bi('明文扫雷与换机检查', 'Secret scan & checklist'), target: { kind: 'settings', tab: 'backup' } },
       ],
     },
   ];
@@ -101,7 +114,7 @@ export function HelpCenterModal({
       rows: [
         ['Ctrl + K', bi('命令与「我想做什么」', 'Command & Intent Search')],
         ['? / F1', bi('入口地图与快捷键', 'Feature Map & Shortcuts')],
-        ['Ctrl + F', bi('聚焦顶部文件搜索', 'Focus File Search')],
+        ['Ctrl + F', bi('搜索文件库 / 导图节点', 'Search Files or Mind Map Nodes')],
         ['Ctrl + Shift + P', bi('投屏保护模式', 'Screen-Share Privacy Mode')],
         ['Alt + Space', bi('桌面全局快搜条', 'Global Quick Search Bar')],
       ],
@@ -123,6 +136,8 @@ export function HelpCenterModal({
         ['F2', bi('重命名选中节点', 'Rename Selected Node')],
         ['Delete', bi('移除节点（不删硬盘原件）', 'Remove Node (Safe)')],
         ['Ctrl + Z / Y', bi('撤销 / 重做导图与画布', 'Undo / Redo Edits')],
+        ['Ctrl + Click', bi('导图多选批量拖拽分支', 'Multi-select & Drag Map Nodes')],
+        ['Double-click', bi('导图内双击文件直接预览', 'Preview Linked File in Map')],
         ['Shift + Click', bi('画布多选方案对比', 'Select Cards to Compare')],
       ],
     },

@@ -61,6 +61,7 @@ export interface MindmapFileMeta {
   fields: Record<string, string>;
   online: boolean;
   missing: boolean;
+  thumb?: string;
 }
 
 export interface MindmapRecord extends MindmapSummary {
@@ -468,6 +469,7 @@ export function getMindmap(store: Store, id: number): MindmapRecord | null {
       fields: f.fields,
       online: f.rootOnline,
       missing: false,
+      thumb: f.thumb,
     };
   }
 
@@ -1169,6 +1171,27 @@ export function searchMindmapNodes(store: Store, q: string, limit = 16): Mindmap
     }
   }
 
+  return out;
+}
+
+export function mindmapsForFile(store: Store, fileId: number): { id: number; name: string; nodeId: string }[] {
+  ensureMindmapSchema(store);
+  const rows = store.all<Row>(
+    `SELECT r.mindmap_id, r.node_id, m.name
+     FROM mindmap_file_refs r
+     JOIN mindmaps m ON m.id = r.mindmap_id
+     WHERE r.file_id = ?
+     ORDER BY m.updated_at DESC, m.id DESC`,
+    [fileId],
+  );
+  const seen = new Set<number>();
+  const out: { id: number; name: string; nodeId: string }[] = [];
+  for (const r of rows) {
+    const id = Number(r.mindmap_id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name: String(r.name ?? ''), nodeId: String(r.node_id ?? '') });
+  }
   return out;
 }
 

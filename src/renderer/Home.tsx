@@ -112,6 +112,12 @@ export function HomeView({ state, dataVersion, privacyMode = false, go, onSelect
                 ? 'items'
                 : 'phones';
   const ocrErrors = d.content.errors ?? d.content.roots.reduce((a, b) => a + b.errors, 0);
+  const activateOnKey = (fn: () => void) => (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fn();
+    }
+  };
   const openReminder = (r: Dashboard['reminders'][number]) => {
     if (r.fileId) {
       onSelect(r.fileId);
@@ -204,7 +210,7 @@ export function HomeView({ state, dataVersion, privacyMode = false, go, onSelect
         </div>
       )}
       <div className="dash-kpis">
-        <div className="dash-card stat" onClick={() => go({ kind: 'inbox' })} data-testid="dash-inbox">
+        <div className="dash-card stat" role="button" tabIndex={0} onClick={() => go({ kind: 'inbox' })} onKeyDown={activateOnKey(() => go({ kind: 'inbox' }))} data-testid="dash-inbox">
           <div className="dash-label"><Icon name="inbox" size={15} /> {bi('收件箱', 'Inbox')}</div>
           <div className="dash-num">{c.inbox}</div>
           <div className="dash-meta">{bi('待确认分类', 'Needs review')}</div>
@@ -218,7 +224,7 @@ export function HomeView({ state, dataVersion, privacyMode = false, go, onSelect
             ))}
           </div>
         </div>
-        <div className="dash-card stat" onClick={() => go({ kind: 'reminders' })} data-testid="dash-reminders">
+        <div className="dash-card stat" role="button" tabIndex={0} onClick={() => go({ kind: 'reminders' })} onKeyDown={activateOnKey(() => go({ kind: 'reminders' }))} data-testid="dash-reminders">
           <div className="dash-label"><Icon name="bell" size={15} /> {bi('待处理提醒', 'Alerts')}</div>
           <div className={`dash-num ${d.reminderBadge ? 'warn-text' : ''}`} data-testid="dash-reminder-badge">{d.reminderBadge}</div>
           <div className="dash-meta">
@@ -227,12 +233,12 @@ export function HomeView({ state, dataVersion, privacyMode = false, go, onSelect
               : bi('待处理', 'Pending')}
           </div>
         </div>
-        <div className="dash-card stat" onClick={() => go({ kind: 'social' })}>
+        <div className="dash-card stat" role="button" tabIndex={0} onClick={() => go({ kind: 'social' })} onKeyDown={activateOnKey(() => go({ kind: 'social' }))}>
           <div className="dash-label"><Icon name="share" size={15} /> {bi('社媒', 'Social')}</div>
           <div className="dash-num">{d.publish.待剪 + d.publish.待发}</div>
           <div className="dash-meta">{bi(`待剪 ${d.publish.待剪} · 待发 ${d.publish.待发}`, `Edit ${d.publish.待剪} · Queue ${d.publish.待发}`)}</div>
         </div>
-        <div className="dash-card stat" onClick={() => go({ kind: 'admin', tab: dashAdminTab })} data-testid="dash-admin">
+        <div className="dash-card stat" role="button" tabIndex={0} onClick={() => go({ kind: 'admin', tab: dashAdminTab })} onKeyDown={activateOnKey(() => go({ kind: 'admin', tab: dashAdminTab }))} data-testid="dash-admin">
           <div className="dash-label">
             <Icon name="box" size={15} /> {bi('行政与公章', 'Admin & Seals')}
             <span className="dash-pill">{bi(`用印 ${d.admin?.sealUsageCount ?? 0}`, `${d.admin?.sealUsageCount ?? 0} seals`)}</span>
@@ -261,8 +267,11 @@ export function HomeView({ state, dataVersion, privacyMode = false, go, onSelect
                   <div
                     key={r.key}
                     className={`rem-row st-${r.status}`}
+                    role={clickable ? 'button' : undefined}
+                    tabIndex={clickable ? 0 : undefined}
                     style={clickable ? { cursor: 'pointer' } : undefined}
                     onClick={() => openReminder(r)}
+                    onKeyDown={clickable ? activateOnKey(() => openReminder(r)) : undefined}
                     data-testid="dash-upcoming-row"
                   >
                     <span className="rem-days">{daysText(r.daysLeft)}</span>
@@ -327,7 +336,7 @@ export function HomeView({ state, dataVersion, privacyMode = false, go, onSelect
           {(d.projects ?? []).length === 0 ? <div className="muted small pad-s">{bi('将同项目文件与知识聚于同一画布', 'Group project files & notes on one visual canvas')}</div> : (
             <div className="rem-mini" data-testid="dash-projects">
               {d.projects.map((p) => (
-                <div key={p.id} className="rem-row" onClick={() => go({ kind: 'project', id: p.id })}>
+                <div key={p.id} className="rem-row" role="button" tabIndex={0} onClick={() => go({ kind: 'project', id: p.id })} onKeyDown={activateOnKey(() => go({ kind: 'project', id: p.id }))}>
                   <span className="rem-title"><b>{p.name}</b>{p.description ? <span className="muted"> · {p.description}</span> : null}</span>
                   <span className="muted small nowrap">{bi(`${p.fileCount} 个文件`, `${p.fileCount} files`)} · {fmtDate(p.updatedAt)}</span>
                 </div>

@@ -19,6 +19,7 @@ import {
   generateMindmap,
   getMindmap,
   listMindmaps,
+  mindmapsForFile,
   normalizeMindmapData,
   reparentNode,
   saveMindmap,
@@ -403,6 +404,41 @@ describe('mindmap core module', () => {
     expect(preview.totalMoves).toBe(1);
     const planB = preview.rootPlans.find((rp) => rp.rootId === rB.id)!;
     expect(path.resolve(planB.plan.moves[0].to)).toBe(path.resolve(path.join(rootDirB, 'DirB', 'loose.txt')));
+
+    store.close();
+  });
+
+  it('tracks mindmapsForFile with nodeId in updated_at DESC order and cleans up on unlink or delete', async () => {
+    const store = await Store.open(null, WASM);
+    const dir = tmpDir('suku-mm-file-refs-');
+    makeTree(dir, { 'contract.txt': 'body' });
+    const rt = store.addRoot(dir, 'managed');
+    await scanRoot(store, rt);
+    const [file] = store.query({ allVersions: true, content: false });
+
+    const m1 = createMindmap(store, '早期导图');
+    const added1 = addFilesToMindmap(store, m1.id, [file.id]);
+    const m2 = createMindmap(store, '最新导图');
+    const added2 = addFilesToMindmap(store, m2.id, [file.id]);
+    // Ensure m2 has a strictly newer updated_at even inside the same millisecond
+    store.run('UPDATE mindmaps SET updated_at = ? WHERE id = ?', [Date.now() - 5000, m1.id]);
+
+    const refs = mindmapsForFile(store, file.id);
+    expect(refs).toHaveLength(2);
+    expect(refs[0].id).toBe(m2.id);
+    expect(refs[0].name).toBe('最新导图');
+    expect(refs[0].nodeId).toBe(added2.nodeIds[0]);
+    expect(refs[1].id).toBe(m1.id);
+    expect(refs[1].nodeId).toBe(added1.nodeIds[0]);
+
+    unlinkMindmapFiles(store, [file.id]);
+    expect(mindmapsForFile(store, file.id)).toEqual([]);
+
+    // Re-attach and verify deleteMindmap removes references
+    addFilesToMindmap(store, m2.id, [file.id]);
+    expect(mindmapsForFile(store, file.id)).toHaveLength(1);
+    deleteMindmap(store, m2.id);
+    expect(mindmapsForFile(store, file.id)).toEqual([]);
 
     store.close();
   });
