@@ -1,4 +1,5 @@
 import type { SqlValue } from 'sql.js';
+import type { Plan } from './organize';
 import { getBoard, getProject } from './projects';
 import type { FileRow, Store } from './store';
 
@@ -1162,4 +1163,20 @@ export function searchMindmapNodes(store: Store, q: string, limit = 16): Mindmap
   }
 
   return out;
+}
+
+export interface MindmapOrganizeRootPlan {
+  rootId: number;
+  rootLabel: string;
+  rootMode: 'managed' | 'readonly';
+  plan: Plan;
+}
+
+export interface MindmapOrganizePreview {
+  mindmapId: number;
+  mindmapName: string;
+  totalMoves: number;
+  totalSkipped: number;
+  totalUnchanged: number;
+  rootPlans: MindmapOrganizeRootPlan[];
 }

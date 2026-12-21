@@ -976,6 +976,25 @@ export function App() {
                     <h1>{navTitle(nav, state, locale)}</h1>
                     <span className="count">{loading ? '…' : bi(`${rows.length} 个文件`, `${rows.length} files`)}</span>
                     <div className="spacer" />
+                    {(nav.kind === 'root' || nav.kind === 'category' || nav.kind === 'all') && rows.length > 0 && (
+                      <button
+                        className="btn btn-sm"
+                        data-testid="folder-to-mindmap"
+                        title={bi('按思维导图查看并整理当前文件/文件夹', 'View & organize these files in a Mind Map')}
+                        onClick={() => void attempt(async () => {
+                          const created = await api.mindmapGenerate(
+                            nav.kind === 'root'
+                              ? { mode: 'folder', rootId: nav.id }
+                              : { mode: 'category' },
+                          );
+                          await refreshAll();
+                          toast(bi(`已转为导图「${created.name}」`, `Opened Mind Map "${created.name}"`), 'ok');
+                          go({ kind: 'mindmap', id: created.id });
+                        })}
+                      >
+                        <Icon name="mindmap" size={14} /> {bi('导图整理', 'Mind Map')}
+                      </button>
+                    )}
                     {(nav.kind === 'inbox' || nav.kind === 'uncategorized') && rows.length > 0 && (
                       <button
                         className="btn btn-sm"
@@ -1149,6 +1168,7 @@ export function App() {
                 privacyMode={privacyMode}
                 onPreviewFile={(id) => void openQuickLook(id)}
                 onLocateFile={(id, name) => jumpToFile(id, name)}
+                onOpenBatches={() => go({ kind: 'batches' })}
                 onChanged={refreshAll}
               />
             ) : nav.kind === 'knowledge' ? (

@@ -15,6 +15,7 @@ import {
   type MindmapLink,
   type MindmapLinkKind,
   type MindmapNode,
+  type MindmapOrganizePreview,
   type MindmapRecord,
 } from '../core/mindmap';
 import { api, fmtDate, type AppState, type FileRow } from './api';
@@ -126,6 +127,7 @@ export function MindMapView({
   privacyMode = false,
   onPreviewFile,
   onLocateFile,
+  onOpenBatches,
   onChanged,
 }: {
   state: AppState;
@@ -134,6 +136,7 @@ export function MindMapView({
   privacyMode?: boolean;
   onPreviewFile: (id: number) => void;
   onLocateFile: (id: number, name: string) => void;
+  onOpenBatches?: () => void;
   onChanged: () => Promise<void> | void;
 }) {
   const { bi } = useLocale();
@@ -152,6 +155,7 @@ export function MindMapView({
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
+  const [organizePreview, setOrganizePreview] = useState<MindmapOrganizePreview | null>(null);
   const [linkDialog, setLinkDialog] = useState<{ fromId: string; toId: string } | null>(null);
   const [focusNonce, setFocusNonce] = useState(0);
   const pendingFocusRef = useRef<string | null>(initialNodeId ?? null);
@@ -480,7 +484,7 @@ export function MindMapView({
   }, [layout]);
 
   const onViewportKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!draft || editingId || attachOpen || linkDialog || generateOpen) return;
+    if (!draft || editingId || attachOpen || linkDialog || generateOpen || organizePreview) return;
     const tgt = e.target as HTMLElement;
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -713,6 +717,13 @@ export function MindMapView({
     if (res?.file) toast(bi(`已导出 SVG：${res.file}`, `Exported SVG: ${res.file}`), 'ok');
   };
 
+  const openOrganizeFolders = async () => {
+    if (!activeId) return;
+    await flushSave();
+    const prev = await attempt(() => api.mindmapPlanOrganize(activeId));
+    if (prev) setOrganizePreview(prev);
+  };
+
   return (
     <div className="mm-shell" data-testid="mindmap-view">
       {sidebarOpen && (
@@ -796,6 +807,9 @@ export function MindMapView({
                 <Icon name="redo" size={13} />
               </button>
               <div className="spacer" />
+              <button type="button" className="btn btn-sm" onClick={() => void openOrganizeFolders()} data-testid="mm-organize-btn" title={bi('按导图分支结构将托管目录文件移动归位（先预览，可一键撤销）', 'Organize managed folder files by mind map branches (preview & undoable)')}>
+                <Icon name="wand" size={13} /> {bi('整理文件夹', 'Organize Folders')}
+              </button>
               <button type="button" className="btn btn-sm" onClick={() => void exportMarkdown()} data-testid="mm-export-md" title={bi('导出 Markdown 逻辑大纲', 'Export Markdown Outline')}>
                 <Icon name="word" size={13} /> {bi('导出 MD', 'Export MD')}
               </button>
@@ -1353,6 +1367,31 @@ export function MindMapView({
         />
       )}
 
+      {organizePreview && activeId && (
+        <OrganizePreviewModal
+          preview={organizePreview}
+          onClose={() => setOrganizePreview(null)}
+          onExecute={async () => {
+            const res = await attempt(() => api.mindmapExecuteOrganize(activeId));
+            if (res) {
+              setOrganizePreview(null);
+              if (res.record) {
+                setRecord(res.record);
+                setDraft(res.record.data);
+              }
+              await onChanged();
+              toast(
+                bi(`已按导图整理 ${res.moved} 个文件（可随时一键撤销）`, `Organized ${res.moved} file(s) by Mind Map (undoable)`),
+                'ok',
+                res.batchIds.length && onOpenBatches
+                  ? { label: bi('查看/撤销记录', 'View / Undo'), onClick: onOpenBatches }
+                  : undefined,
+              );
+            }
+          }}
+        />
+      )}
+
       {linkDialog && draft && (
         <LinkModal
           fromTitle={nodeMap.get(linkDialog.fromId)?.title ?? ''}
@@ -1635,6 +1674,93 @@ function AutoGenerateModal({
             data-testid="mm-gen-name"
           />
         </label>
+      </div>
+    </Modal>
+  );
+}
+
+function OrganizePreviewModal({
+  preview,
+  onClose,
+  onExecute,
+}: {
+  preview: MindmapOrganizePreview;
+  onClose: () => void;
+  onExecute: () => Promise<void>;
+}) {
+  const { bi } = useLocale();
+  const [busy, setBusy] = useState(false);
+
+  const run = async () => {
+    if (!preview.totalMoves || busy) return;
+    setBusy(true);
+    try {
+      await onExecute();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={<><Icon name="wand" /> {bi(`按导图整理文件夹：${preview.mindmapName}`, `Organize Folders by "${preview.mindmapName}"`)}</>}
+      onClose={onClose}
+      width={680}
+      footer={
+        <>
+          <button type="button" className="btn btn-sm" onClick={onClose}>{bi('取消', 'Cancel')}</button>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={!preview.totalMoves || busy}
+            onClick={() => void run()}
+            data-testid="mm-organize-confirm"
+          >
+            <Icon name="check" size={13} /> {busy ? bi('正在移动…', 'Organizing…') : bi(`确认移动 (${preview.totalMoves})`, `Apply Moves (${preview.totalMoves})`)}
+          </button>
+        </>
+      }
+    >
+      <div style={{ display: 'grid', gap: 10 }} data-testid="mm-organize-modal">
+        <div className="mm-org-summary">
+          <span>{bi(`将移动 ${preview.totalMoves} 个文件`, `${preview.totalMoves} move(s)`)}</span>
+          <span>{bi(`跳过 ${preview.totalSkipped} 个`, `${preview.totalSkipped} skipped`)}</span>
+          <span>{bi(`已在目标位置 ${preview.totalUnchanged} 个`, `${preview.totalUnchanged} unchanged`)}</span>
+        </div>
+        <div className="muted small">
+          {bi(
+            '安全保障：仅移动「托管文件夹」内的文件，绝不删除或覆盖同名文件；「只读文件夹」自动跳过；执行后可在「整理记录」整批一键撤销。',
+            'Safety: Moves files only inside Managed folders (never deletes or overwrites). Read-only folders are skipped. Fully undoable in History.',
+          )}
+        </div>
+        <div className="mm-org-list">
+          {preview.rootPlans.map((rp) => (
+            <div key={rp.rootId} className="mm-org-group">
+              <div className="mm-org-group-head">
+                <b>{rp.rootLabel}</b>
+                <span className="mm-chip">{rp.rootMode === 'managed' ? bi('托管', 'Managed') : bi('只读（跳过移动）', 'Read-only')}</span>
+              </div>
+              {rp.plan.moves.map((m) => (
+                <div key={`mv-${m.fileId}`} className="mm-org-row" data-testid="mm-org-move-row">
+                  <span className="mm-org-badge is-move">{bi('移动', 'MOVE')}</span>
+                  <div className="mm-org-path">
+                    <div>{m.from}</div>
+                    <div className="muted small">→ {m.to}</div>
+                  </div>
+                </div>
+              ))}
+              {rp.plan.skipped.map((s) => (
+                <div key={`sk-${s.fileId}-${s.reason}`} className="mm-org-row" data-testid="mm-org-skip-row">
+                  <span className="mm-org-badge is-skip">{bi('跳过', 'SKIP')}</span>
+                  <div className="mm-org-path">
+                    <div>{s.path}</div>
+                    <div className="muted small">{s.reason}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
     </Modal>
   );

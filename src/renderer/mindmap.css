@@ -551,3 +551,69 @@
   line-height: 1.4;
   color: var(--muted);
 }
+
+.mm-org-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mm-org-list {
+  max-height: 48vh;
+  overflow: auto;
+  display: grid;
+  gap: 10px;
+}
+
+.mm-org-group {
+  display: grid;
+  gap: 6px;
+}
+
+.mm-org-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.mm-org-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  font-size: 12px;
+}
+
+.mm-org-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+
+.mm-org-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.mm-org-badge.is-move {
+  background: color-mix(in srgb, var(--ok) 16%, var(--panel));
+  color: var(--ok);
+}
+
+.mm-org-badge.is-skip {
+  background: color-mix(in srgb, var(--warn) 14%, var(--panel));
+  color: var(--warn);
+}

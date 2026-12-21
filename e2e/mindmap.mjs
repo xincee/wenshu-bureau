@@ -180,11 +180,58 @@ try {
   assert.ok(svgText.includes('合同归档分支'));
   assert.ok(svgText.includes('</svg>'));
 
-  // Confirm disk files were never modified or moved
+  // 7. Test Folder -> Mind Map one-click conversion & preview -> execute -> undo organization
+  const managedDir = path.join(root, 'managed-org');
+  fs.mkdirSync(managedDir);
+  const pendingPath = path.join(managedDir, '待归档合同.txt');
+  const pendingContent = '待按导图移动归档然后撤销';
+  fs.writeFileSync(pendingPath, pendingContent, 'utf8');
+  await call('addRoot', managedDir, 'managed', 'text');
+  for (let i = 0; i < 50; i++) {
+    const r = await call('fileIdsByPaths', [pendingPath]);
+    if (r.ids.length === 1) break;
+    await delay(100);
+  }
+  await page.reload();
+  await page.getByTestId('nav-workbench').waitFor();
+  await page.keyboard.press('Control+k');
+  await page.getByTestId('palette-input').fill('managed-org');
+  await page.locator('[data-testid="palette-item"]', { hasText: 'managed-org' }).first().click();
+  await page.getByTestId('folder-to-mindmap').click();
+  await page.getByTestId('mindmap-view').waitFor();
+
+  await page.getByTestId('mm-node-root').click();
+  await page.getByTestId('mm-add-child').click();
+  await page.getByTestId('mm-inline-input').fill('已分类归档');
+  await page.getByTestId('mm-inline-input').press('Enter');
+  await page.locator('.mm-node-title', { hasText: '已分类归档' }).waitFor();
+
+  const fileNode = page.locator('.mm-node', { hasText: '待归档合同.txt' });
+  const branchNode = page.locator('.mm-node', { hasText: '已分类归档' });
+  await fileNode.dragTo(branchNode);
+  await delay(350);
+
+  await page.getByTestId('mm-organize-btn').click();
+  await page.getByTestId('mm-organize-modal').waitFor();
+  await page.getByTestId('mm-org-move-row').waitFor();
+  await page.getByTestId('mm-organize-confirm').click();
+  await page.getByTestId('mm-organize-modal').waitFor({ state: 'hidden' });
+
+  const movedPath = path.join(managedDir, '已分类归档', '待归档合同.txt');
+  assert.equal(fs.existsSync(movedPath), true, 'Managed file should move into mind map branch folder');
+  assert.equal(fs.existsSync(pendingPath), false, 'Old path should be moved');
+
+  const batches = await call('listBatches');
+  assert.ok(batches.length >= 1, 'Mind map organize must record an undoable batch');
+  await call('undoOrganize', batches[0].id);
+  assert.equal(fs.existsSync(pendingPath), true, 'Undo should restore file back to original path');
+  assert.equal(fs.readFileSync(pendingPath, 'utf8'), pendingContent);
+
+  // Confirm read-only disk files were never modified or moved
   assert.equal(fs.readFileSync(quotePath, 'utf8'), quoteContent);
   assert.equal(fs.readFileSync(contractPath, 'utf8'), contractContent);
   assert.deepEqual(errors, []);
-  console.log('PASS: HelpCenter, Ctrl+K intents+node search, MindMap CRUD+AutoBuild, Drag+Sync, Links, Implicit Relations, MD/SVG Export & Persistence');
+  console.log('PASS: HelpCenter, Ctrl+K intents+node search, MindMap CRUD+AutoBuild+Organize+Undo, Drag+Sync, Links, Implicit Relations, MD/SVG Export & Persistence');
 } finally {
   await app?.close();
   fs.rmSync(root, { recursive: true, force: true });

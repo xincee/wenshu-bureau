@@ -5,6 +5,8 @@ import { makeBackup, readBackup, backupDbBytes } from '../src/core/backup';
 import { scanRoot } from '../src/core/indexer';
 import { saveEntry } from '../src/core/knowledge';
 import { createProject, saveBoard } from '../src/core/projects';
+import { runPlan, undoBatch } from '../src/core/service';
+import { buildMindmapOrganizePlans } from '../src/core/mindmap-organize';
 import {
   addFilesToMindmap,
   ancestorBinding,
@@ -280,6 +282,74 @@ describe('mindmap core module', () => {
     expect(hitsNote.some((h) => h.mindmapId === projMap.id && h.matchIn === 'note')).toBe(true);
     const hitsFile = searchMindmapNodes(store, '报价单_A.txt');
     expect(hitsFile.length).toBeGreaterThanOrEqual(2);
+
+    store.close();
+  });
+
+  it('plans, executes, and cleanly undoes folder moves driven by mind map branch hierarchy', async () => {
+    const dir = tmpDir('suku-mm-org-');
+    const managedDir = path.join(dir, 'managed');
+    const roDir = path.join(dir, 'readonly');
+    makeTree(managedDir, {
+      '待整理合同.txt': 'contract-body',
+      '双分支文件.txt': 'ambiguous-body',
+    });
+    makeTree(roDir, {
+      '只读参考.txt': 'readonly-body',
+    });
+
+    const store = await Store.open(null, WASM);
+    const managedRoot = store.addRoot(managedDir, 'managed', '托管目录');
+    const roRoot = store.addRoot(roDir, 'readonly', '只读目录');
+    await scanRoot(store, store.getRoot(managedRoot.id)!);
+    await scanRoot(store, store.getRoot(roRoot.id)!);
+
+    const files = store.query({ allVersions: true, content: false });
+    const fContract = files.find((f) => f.name === '待整理合同.txt')!;
+    const fDup = files.find((f) => f.name === '双分支文件.txt')!;
+    const fRo = files.find((f) => f.name === '只读参考.txt')!;
+
+    const mm = createMindmap(store, '目录整理导图');
+    saveMindmap(store, mm.id, {
+      data: {
+        rootId: 'root',
+        nodes: [
+          { id: 'root', parentId: null, title: '目录整理导图', order: 0 },
+          { id: 'c1', parentId: 'root', title: '客户A', order: 0 },
+          { id: 'c1_sub', parentId: 'c1', title: '正式合同', order: 0 },
+          { id: 'b_dup1', parentId: 'root', title: '分支甲', order: 1 },
+          { id: 'b_dup2', parentId: 'root', title: '分支乙', order: 2 },
+          { id: 'b_ro', parentId: 'root', title: '只读分组', order: 3 },
+          { id: 'fc', parentId: 'c1_sub', title: fContract.name, order: 0, fileId: fContract.id, fileName: fContract.name, filePath: fContract.path },
+          { id: 'fd1', parentId: 'b_dup1', title: fDup.name, order: 0, fileId: fDup.id, fileName: fDup.name, filePath: fDup.path },
+          { id: 'fd2', parentId: 'b_dup2', title: fDup.name, order: 0, fileId: fDup.id, fileName: fDup.name, filePath: fDup.path },
+          { id: 'fro', parentId: 'b_ro', title: fRo.name, order: 0, fileId: fRo.id, fileName: fRo.name, filePath: fRo.path },
+        ],
+        links: [],
+      },
+    });
+
+    const preview = await buildMindmapOrganizePlans(store, mm.id);
+    expect(preview.totalMoves).toBe(1);
+    expect(preview.totalSkipped).toBe(2); // 1 readonly + 1 ambiguous multi-branch
+
+    const managedPlan = preview.rootPlans.find((rp) => rp.rootId === managedRoot.id)!;
+    const roPlan = preview.rootPlans.find((rp) => rp.rootId === roRoot.id)!;
+    expect(roPlan.plan.skipped[0]?.reason).toContain('只读');
+    expect(managedPlan.plan.skipped.some((s) => s.reason.includes('多个'))).toBe(true);
+
+    const expectedDest = path.join(managedDir, '客户A', '正式合同', '待整理合同.txt');
+    expect(path.resolve(managedPlan.plan.moves[0].to)).toBe(path.resolve(expectedDest));
+
+    const log = await runPlan(store, managedPlan.plan);
+    expect(fs.existsSync(expectedDest)).toBe(true);
+    expect(fs.existsSync(path.join(managedDir, '待整理合同.txt'))).toBe(false);
+    expect(fs.existsSync(path.join(roDir, '只读参考.txt'))).toBe(true);
+
+    await undoBatch(store, log.batchId);
+    expect(fs.existsSync(path.join(managedDir, '待整理合同.txt'))).toBe(true);
+    expect(fs.existsSync(expectedDest)).toBe(false);
+    expect(fs.readFileSync(path.join(managedDir, '待整理合同.txt'), 'utf8')).toBe('contract-body');
 
     store.close();
   });

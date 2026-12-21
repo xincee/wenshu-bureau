@@ -77,8 +77,8 @@ import type {
 } from '../core/procurement';
 import type {
   ImplicitFileRelation, MindmapData, MindmapFileMeta, MindmapGenerateMode,
-  MindmapGenerateOptions, MindmapLink, MindmapLinkKind, MindmapNode, MindmapRecord,
-  MindmapSearchHit, MindmapSummary,
+  MindmapGenerateOptions, MindmapLink, MindmapLinkKind, MindmapNode, MindmapOrganizePreview,
+  MindmapOrganizeRootPlan, MindmapRecord, MindmapSearchHit, MindmapSummary,
 } from '../core/mindmap';
 import type {
   AuditFinding, MigrationCheckItem, MigrationChecklist, PrivacyAuditReport,
@@ -150,8 +150,8 @@ export type {
 };
 export type {
   ImplicitFileRelation, MindmapData, MindmapFileMeta, MindmapGenerateMode,
-  MindmapGenerateOptions, MindmapLink, MindmapLinkKind, MindmapNode, MindmapRecord,
-  MindmapSearchHit, MindmapSummary,
+  MindmapGenerateOptions, MindmapLink, MindmapLinkKind, MindmapNode, MindmapOrganizePreview,
+  MindmapOrganizeRootPlan, MindmapRecord, MindmapSearchHit, MindmapSummary,
 };
 export type {
   AuditFinding, MigrationCheckItem, MigrationChecklist, PrivacyAuditReport,
@@ -702,6 +702,10 @@ export const api = {
     call<{ file: string; markdown: string } | null>('mindmapExportMd', id, opts),
   mindmapExportSvg: (id: number, svgContent: string, targetPath?: string) =>
     call<{ file: string } | null>('mindmapExportSvg', id, svgContent, targetPath),
+  mindmapPlanOrganize: (id: number) =>
+    call<MindmapOrganizePreview>('mindmapPlanOrganize', id),
+  mindmapExecuteOrganize: (id: number) =>
+    call<{ batchIds: string[]; moved: number; skipped: number; record: MindmapRecord | null }>('mindmapExecuteOrganize', id),
   privacyAudit: (opts: { excludePersonal?: boolean } = {}) =>
     call<PrivacyAuditReport>('privacyAudit', opts),
   migrationChecklist: (opts: { excludePersonal?: boolean } = {}) =>

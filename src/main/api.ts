@@ -34,6 +34,7 @@ import * as commitments from '../core/commitments';
 import * as expenses from '../core/expenses';
 import * as procurement from '../core/procurement';
 import * as mindmap from '../core/mindmap';
+import { buildMindmapOrganizePlans } from '../core/mindmap-organize';
 import * as privacyAudit from '../core/privacy-audit';
 import { createHash, randomUUID } from 'node:crypto';
 import * as invoices from '../core/invoices';
@@ -589,6 +590,10 @@ export class Api {
     const plan = this.plans.get(planId);
     if (!plan) throw new Error('预览已过期，请重新预览');
     this.plans.delete(planId);
+    return this.executePlanObject(plan);
+  }
+
+  private async executePlanObject(plan: Plan) {
     this.busyRoots.add(plan.rootId);
     const w = this.watchers.get(plan.rootId);
     if (w) w.paused = true;
@@ -2413,6 +2418,27 @@ export class Api {
     }
     await fsp.writeFile(file, svgContent, 'utf8');
     return { file };
+  }
+  async mindmapPlanOrganize(id: number) {
+    return buildMindmapOrganizePlans(this.store, id);
+  }
+  async mindmapExecuteOrganize(id: number) {
+    const preview = await buildMindmapOrganizePlans(this.store, id);
+    const batchIds: string[] = [];
+    let moved = 0;
+    let skipped = 0;
+    for (const rp of preview.rootPlans) {
+      if (rp.rootMode !== 'managed' || !rp.plan.moves.length) {
+        skipped += rp.plan.skipped.length;
+        continue;
+      }
+      const log = await this.executePlanObject(rp.plan);
+      batchIds.push(log.batchId);
+      moved += log.entries.length;
+      skipped += log.skipped.length;
+    }
+    const record = mindmap.getMindmap(this.store, id);
+    return { batchIds, moved, skipped, record };
   }
   projectsForFile(fileId: number) {
     return projects.projectsForFile(this.store, fileId);
