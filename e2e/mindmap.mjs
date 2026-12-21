@@ -134,11 +134,57 @@ try {
   await page.getByText('合同归档分支', { exact: true }).first().waitFor();
   await page.getByText('报价对应合同', { exact: true }).waitFor();
 
+  // 4. Test Auto Build (By Category & By Order No.)
+  await page.getByTestId('mm-auto-build').click();
+  await page.getByTestId('mm-generate-modal').waitFor();
+  await page.getByTestId('mm-gen-mode-category').click();
+  await page.getByTestId('mm-gen-submit').click();
+  await page.getByText('按分类自动导图', { exact: true }).first().waitFor();
+  await page.locator('.mm-node-title', { hasText: '合同单据' }).waitFor();
+
+  await page.getByTestId('mm-auto-build').click();
+  await page.getByTestId('mm-generate-modal').waitFor();
+  await page.getByTestId('mm-gen-mode-order').click();
+  await page.getByTestId('mm-gen-name').fill('订单自动汇聚图');
+  await page.getByTestId('mm-gen-submit').click();
+  await page.locator('.mm-node', { hasText: 'RY26-0832' }).first().waitFor();
+
+  // 5. Test Ctrl+K live Mind Map node search -> jumps directly to node in first map
+  await page.keyboard.press('Control+k');
+  await page.getByTestId('palette-input').fill('合同归档分支');
+  const nodeHit = page.locator('[data-testid="palette-item"]', { hasText: '合同归档分支' }).first();
+  await nodeHit.waitFor();
+  await nodeHit.click();
+  await page.locator('.mm-node.is-selected', { hasText: '合同归档分支' }).waitFor();
+
+  // 6. Test Markdown outline & standalone SVG exports via UI buttons + save dialog stub
+  const mdOut = path.join(root, 'export-outline.md');
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: target });
+  }, mdOut);
+  await page.getByTestId('mm-export-md').click();
+  await delay(300);
+  const mdText = fs.readFileSync(mdOut, 'utf8');
+  assert.ok(mdText.includes('# RY26-0832 证据树'));
+  assert.ok(mdText.includes('合同归档分支'));
+  assert.ok(mdText.includes('报价对应合同'));
+
+  const svgOut = path.join(root, 'export-diagram.svg');
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: target });
+  }, svgOut);
+  await page.getByTestId('mm-export-svg').click();
+  await delay(300);
+  const svgText = fs.readFileSync(svgOut, 'utf8');
+  assert.ok(svgText.startsWith('<svg '));
+  assert.ok(svgText.includes('合同归档分支'));
+  assert.ok(svgText.includes('</svg>'));
+
   // Confirm disk files were never modified or moved
   assert.equal(fs.readFileSync(quotePath, 'utf8'), quoteContent);
   assert.equal(fs.readFileSync(contractPath, 'utf8'), contractContent);
   assert.deepEqual(errors, []);
-  console.log('PASS: HelpCenter, Ctrl+K intents, MindMap CRUD, Drag+Sync, Links, Implicit Relations & Persistence');
+  console.log('PASS: HelpCenter, Ctrl+K intents+node search, MindMap CRUD+AutoBuild, Drag+Sync, Links, Implicit Relations, MD/SVG Export & Persistence');
 } finally {
   await app?.close();
   fs.rmSync(root, { recursive: true, force: true });

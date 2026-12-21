@@ -35,6 +35,8 @@ export function Project(p:any){
  <div style={{height:'72vh',display:'flex',flexDirection:'column'}}><MA {...p}/></div></Modal>}</>
 }
 export {Sidebar} from './Sidebar';
+export {MindMapView} from '../../src/renderer/MindMapView';
+export {HelpCenterModal} from '../../src/renderer/HelpCenterModal';
 export function Office({state,type,onClose,orderId,contacts}:any){
  const [crm,set]=useState(false),[id,select]=useState(orderId||''),[orders,list]=useState<any[]>([]),[err,error]=useState('');
  useEffect(()=>{if(contacts)void follow()},[contacts]);

@@ -15,14 +15,18 @@ export interface PaletteAction {
 
 export function CommandPalette({
   actions,
+  asyncSearch,
   onClose,
 }: {
   actions: PaletteAction[];
+  asyncSearch?: (q: string) => Promise<PaletteAction[]>;
   onClose: () => void;
 }) {
   const { bi } = useLocale();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  const [extraActions, setExtraActions] = useState<PaletteAction[]>([]);
+  const searchSeqRef = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -36,17 +40,42 @@ export function CommandPalette({
   }, [actions, q]);
 
   useEffect(() => {
+    const seq = ++searchSeqRef.current;
+    const trimmed = q.trim();
+    if (!asyncSearch || !trimmed) {
+      setExtraActions([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void asyncSearch(trimmed)
+        .then((hits) => {
+          if (seq === searchSeqRef.current) setExtraActions(hits);
+        })
+        .catch(() => {
+          if (seq === searchSeqRef.current) setExtraActions([]);
+        });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [q, asyncSearch]);
+
+  const combined = useMemo(() => {
+    if (!extraActions.length) return filtered;
+    const seenIds = new Set(filtered.map((a) => a.id));
+    return [...filtered, ...extraActions.filter((a) => !seenIds.has(a.id))];
+  }, [filtered, extraActions]);
+
+  useEffect(() => {
     setActive(0);
   }, [q]);
 
   useEffect(() => {
-    if (active >= filtered.length && filtered.length > 0) setActive(filtered.length - 1);
-  }, [filtered.length, active]);
+    if (active >= combined.length && combined.length > 0) setActive(combined.length - 1);
+  }, [combined.length, active]);
 
   useEffect(() => {
     const el = listRef.current?.querySelector<HTMLElement>('.pal-item.on');
     el?.scrollIntoView({ block: 'nearest' });
-  }, [active, filtered]);
+  }, [active, combined]);
 
   useEffect(() => {
     setTimeout(() => inputRef.current?.focus(), 10);
@@ -59,6 +88,7 @@ export function CommandPalette({
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -67,29 +97,29 @@ export function CommandPalette({
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (filtered.length) setActive((i) => (i + 1) % filtered.length);
+      if (combined.length) setActive((i) => (i + 1) % combined.length);
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (filtered.length) setActive((i) => (i - 1 + filtered.length) % filtered.length);
+      if (combined.length) setActive((i) => (i - 1 + combined.length) % combined.length);
       return;
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      runAction(filtered[active]);
+      runAction(combined[active]);
     }
   };
 
   const grouped = useMemo(() => {
     const map = new Map<string, PaletteAction[]>();
-    for (const a of filtered) {
+    for (const a of combined) {
       const arr = map.get(a.group);
       if (arr) arr.push(a);
       else map.set(a.group, [a]);
     }
     return [...map.entries()];
-  }, [filtered]);
+  }, [combined]);
 
   return (
     <div
@@ -112,7 +142,7 @@ export function CommandPalette({
           <kbd className="kbd-light">Esc</kbd>
         </div>
         <div className="pal-list" ref={listRef}>
-          {!filtered.length ? (
+          {!combined.length ? (
             <div className="muted small pad" style={{ textAlign: 'center', padding: '24px 12px' }}>
               {bi('没有匹配的命令，换个关键词试试。', 'No matching commands.')}
             </div>
@@ -121,7 +151,7 @@ export function CommandPalette({
               <div key={group}>
                 <div className="pal-group">{group}</div>
                 {list.map((a) => {
-                  const idx = filtered.indexOf(a);
+                  const idx = combined.indexOf(a);
                   return (
                     <button
                       key={a.id}
@@ -149,7 +179,7 @@ export function CommandPalette({
           <span><kbd className="kbd-light">Enter</kbd> {bi('执行', 'Run')}</span>
           <span><kbd className="kbd-light">Esc</kbd> {bi('关闭', 'Close')}</span>
           <span className="spacer" />
-          <span className="muted">{filtered.length} {bi('条可用命令', 'commands')}</span>
+          <span className="muted">{combined.length} {bi('条可用命令', 'commands')}</span>
         </div>
       </div>
     </div>

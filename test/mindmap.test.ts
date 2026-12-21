@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { makeBackup, readBackup, backupDbBytes } from '../src/core/backup';
 import { scanRoot } from '../src/core/indexer';
 import { saveEntry } from '../src/core/knowledge';
+import { createProject, saveBoard } from '../src/core/projects';
 import {
   addFilesToMindmap,
   ancestorBinding,
@@ -12,11 +13,14 @@ import {
   deleteSubtree,
   detectMindmapRelations,
   ensureMindmapSchema,
+  formatMindmapMarkdown,
+  generateMindmap,
   getMindmap,
   listMindmaps,
   normalizeMindmapData,
   reparentNode,
   saveMindmap,
+  searchMindmapNodes,
   unlinkMindmapFiles,
   type MindmapData,
 } from '../src/core/mindmap';
@@ -181,6 +185,101 @@ describe('mindmap core module', () => {
     expect(missingNode).toBeTruthy();
     expect(missingNode?.fileId).toBeNull();
     expect(missingNode?.filePath).toBe(fContract.path);
+
+    store.close();
+  });
+
+  it('auto-generates mind maps by category, folder, order, and project board; formats Markdown outline; searches nodes', async () => {
+    const dir = tmpDir('suku-mm-gen-');
+    makeTree(dir, {
+      '报价/2026/报价单_A.txt': '报价 A',
+      '合同_B.txt': '合同 B',
+      '说明书.txt': '产品说明书',
+    });
+
+    const store = await Store.open(null, WASM);
+    const root = store.addRoot(dir, 'readonly', '导图生成库');
+    await scanRoot(store, store.getRoot(root.id)!);
+
+    const files = store.query({ allVersions: true, content: false });
+    const fQuote = files.find((f) => f.name === '报价单_A.txt')!;
+    const fContract = files.find((f) => f.name === '合同_B.txt')!;
+    const fManual = files.find((f) => f.name === '说明书.txt')!;
+
+    store.setCategory([fQuote.id], '报价单据');
+    store.setCategory([fContract.id], '合同单据');
+
+    // Empty order fields -> clear error
+    expect(() => generateMindmap(store, { mode: 'order' })).toThrow(/订单号/);
+
+    const orderField = store.listFields().find((f) => f.name === '订单号')!;
+    store.setFieldValue([fQuote.id, fContract.id], orderField.id, 'ORD-7788');
+
+    // 1. Category mode
+    const catMap = generateMindmap(store, { mode: 'category' });
+    expect(catMap.name).toBe('按分类自动导图');
+    expect(catMap.fileCount).toBe(3);
+    const catBranch = catMap.data.nodes.find((n) => n.title === '报价单据');
+    expect(catBranch?.bindCategory).toBe('报价单据');
+    expect(catMap.data.nodes.some((n) => n.title === '未分类')).toBe(true);
+
+    // 2. Folder mode (single root nested subfolders + 根目录 bucket)
+    const folderMap = generateMindmap(store, { mode: 'folder', rootId: root.id });
+    expect(folderMap.name).toContain('导图生成库');
+    const bQuoteDir = folderMap.data.nodes.find((n) => n.title === '报价');
+    const bYearDir = folderMap.data.nodes.find((n) => n.title === '2026' && n.parentId === bQuoteDir?.id);
+    expect(bYearDir).toBeTruthy();
+    expect(folderMap.data.nodes.some((n) => n.parentId === bYearDir?.id && n.fileId === fQuote.id)).toBe(true);
+    expect(folderMap.data.nodes.some((n) => n.title === '根目录')).toBe(true);
+
+    // 3. Order mode
+    const orderMap = generateMindmap(store, { mode: 'order' });
+    const ordBranch = orderMap.data.nodes.find((n) => n.title === 'ORD-7788');
+    expect(ordBranch?.note).toContain('订单号：ORD-7788');
+    expect(orderMap.fileCount).toBe(2);
+
+    // 4. Project board mode
+    const proj = createProject(store, '中东客户专项', '迪拜采购跟进');
+    const entry = saveEntry(store, {
+      question: '迪拜货柜付款比例',
+      answer: '30% 前TT',
+      type: '客户习惯',
+      owner: 'company',
+      status: 'active',
+      sources: [{ fileId: fQuote.id }],
+    });
+    saveBoard(store, proj.id, {
+      items: [
+        { id: 'i1', type: 'file', x: 10, y: 10, w: 180, h: 90, z: 1, color: '', text: fManual.name, fileId: fManual.id, fileName: fManual.name, filePath: fManual.path, kbId: null },
+        { id: 'i2', type: 'note', x: 240, y: 10, w: 180, h: 90, z: 2, color: 'amber', text: '客户要求下周确认柜型\n补充防潮包装说明', fileId: null, fileName: '', filePath: '', kbId: null },
+        { id: 'i3', type: 'knowledge', x: 460, y: 10, w: 180, h: 90, z: 3, color: '', text: entry.question, fileId: null, fileName: '', filePath: '', kbId: entry.id },
+      ],
+      edges: [
+        { id: 'e1', from: 'i1', to: 'i2', label: '关键结论', arrow: 'end', color: '', kind: 'synthesis' },
+      ],
+      viewport: null,
+    });
+    const projMap = generateMindmap(store, { mode: 'project', projectId: proj.id });
+    expect(projMap.name).toBe('中东客户专项 · 思维导图');
+    expect(projMap.data.nodes.some((n) => n.title === '关联文件')).toBe(true);
+    expect(projMap.data.nodes.some((n) => n.title === '便签与要点')).toBe(true);
+    expect(projMap.data.nodes.some((n) => n.title === '知识卡片')).toBe(true);
+    expect(projMap.data.links).toHaveLength(1);
+    expect(projMap.data.links[0]).toMatchObject({ kind: 'supports', label: '关键结论' });
+
+    // 5. Markdown outline export formatting
+    const md = formatMindmapMarkdown(projMap, []);
+    expect(md).toContain('# 中东客户专项 · 思维导图');
+    expect(md).toContain('## 手动跨分支关联');
+    expect(md).toContain('关键结论');
+
+    // 6. Global node search
+    const hitsOrder = searchMindmapNodes(store, 'ORD-7788');
+    expect(hitsOrder.some((h) => h.mindmapId === orderMap.id && h.nodeId === ordBranch?.id)).toBe(true);
+    const hitsNote = searchMindmapNodes(store, '防潮包装');
+    expect(hitsNote.some((h) => h.mindmapId === projMap.id && h.matchIn === 'note')).toBe(true);
+    const hitsFile = searchMindmapNodes(store, '报价单_A.txt');
+    expect(hitsFile.length).toBeGreaterThanOrEqual(2);
 
     store.close();
   });

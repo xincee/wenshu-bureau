@@ -1,5 +1,6 @@
 import type { SqlValue } from 'sql.js';
-import type { Store } from './store';
+import { getBoard, getProject } from './projects';
+import type { FileRow, Store } from './store';
 
 type Row = Record<string, SqlValue>;
 
@@ -699,6 +700,465 @@ export function detectMindmapRelations(
   for (const g of byEntry.values()) {
     const shortQ = g.question.length > 20 ? `${g.question.slice(0, 20)}…` : g.question;
     if (g.fids.length >= 2) emitPairs(g.fids, 'knowledge', `同知识引用：${shortQ}`, g.question);
+  }
+
+  return out;
+}
+
+export type MindmapGenerateMode = 'category' | 'folder' | 'order' | 'project';
+
+export interface MindmapGenerateOptions {
+  mode: MindmapGenerateMode;
+  name?: string;
+  rootId?: number;
+  projectId?: number;
+  maxFiles?: number;
+}
+
+export interface MindmapSearchHit {
+  mindmapId: number;
+  mindmapName: string;
+  nodeId: string;
+  nodeTitle: string;
+  fileId: number | null;
+  matchIn: 'map' | 'node' | 'note' | 'file';
+}
+
+const BRANCH_COLORS = ['blue', 'green', 'amber', 'rose', 'violet'] as const;
+
+export function generateMindmap(store: Store, opts: MindmapGenerateOptions): MindmapRecord {
+  ensureMindmapSchema(store);
+  const cap = Math.max(10, Math.min(240, Math.trunc(opts.maxFiles ?? 120)));
+  const nodes: MindmapNode[] = [];
+  const links: MindmapLink[] = [];
+  let defaultTitle = '文件思维导图';
+  let desc = '';
+
+  const pushRoot = (rootTitle: string) => {
+    nodes.push({ id: 'root', parentId: null, title: rootTitle, order: 0 });
+  };
+
+  if (opts.mode === 'category') {
+    defaultTitle = '按分类自动导图';
+    desc = '自动按文件分类整理的非破坏性逻辑树';
+    const files = store.query({ sort: 'mtime_desc', allVersions: false, content: false, limit: cap });
+    if (!files.length) throw new Error('文件库中暂无已索引文件，请先关联文件夹');
+
+    pushRoot(cleanText(opts.name, 120) || defaultTitle);
+    const groups = new Map<string, FileRow[]>();
+    for (const f of files) {
+      const cat = f.category ?? '';
+      const arr = groups.get(cat) ?? [];
+      arr.push(f);
+      groups.set(cat, arr);
+    }
+    const sorted = [...groups.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'zh-CN'));
+    sorted.forEach(([cat, list], idx) => {
+      const bid = nextMindmapId('b');
+      nodes.push({
+        id: bid,
+        parentId: 'root',
+        title: cat || '未分类',
+        order: idx,
+        color: BRANCH_COLORS[idx % BRANCH_COLORS.length],
+        ...(cat ? { bindCategory: cat } : {}),
+      });
+      list.forEach((f, fIdx) => {
+        nodes.push({
+          id: nextMindmapId('f'),
+          parentId: bid,
+          title: f.name,
+          order: fIdx,
+          fileId: f.id,
+          fileName: f.name,
+          filePath: f.path,
+        });
+      });
+    });
+  } else if (opts.mode === 'folder') {
+    const allRoots = store.listRoots();
+    const targetRoots = opts.rootId
+      ? allRoots.filter((r) => r.id === opts.rootId)
+      : allRoots;
+    if (opts.rootId && !targetRoots.length) throw new Error('未找到指定文件夹');
+    if (!targetRoots.length) throw new Error('尚未关联任何文件夹');
+
+    defaultTitle = targetRoots.length === 1 ? `${targetRoots[0].label} · 目录导图` : '按文件夹自动导图';
+    desc = '自动按目录层级整理的逻辑树（仅建立索引映射）';
+    const files = opts.rootId
+      ? store.query({ rootId: opts.rootId, sort: 'mtime_desc', allVersions: false, content: false, limit: cap })
+      : store.query({ sort: 'mtime_desc', allVersions: false, content: false, limit: cap });
+    if (!files.length) throw new Error('所选文件夹下暂无已索引文件');
+
+    pushRoot(cleanText(opts.name, 120) || defaultTitle);
+    const childOrder = new Map<string, number>();
+    const nextOrder = (pid: string) => {
+      const n = childOrder.get(pid) ?? 0;
+      childOrder.set(pid, n + 1);
+      return n;
+    };
+
+    const attachFolderFiles = (rootParentId: string, rootFiles: FileRow[]) => {
+      const folderCache = new Map<string, string>();
+      const hasSubdirs = rootFiles.some((f) => f.relPath.replace(/\\/g, '/').split('/').length > 1);
+      let rootBucketId: string | null = null;
+      let colorIdx = 0;
+
+      for (const f of rootFiles) {
+        const parts = f.relPath.replace(/\\/g, '/').split('/').slice(0, -1).filter(Boolean).slice(0, 2);
+        let targetParentId = rootParentId;
+        if (parts.length === 0) {
+          if (hasSubdirs) {
+            if (!rootBucketId) {
+              rootBucketId = nextMindmapId('b');
+              nodes.push({
+                id: rootBucketId,
+                parentId: rootParentId,
+                title: '根目录',
+                order: nextOrder(rootParentId),
+                color: BRANCH_COLORS[colorIdx++ % BRANCH_COLORS.length],
+              });
+            }
+            targetParentId = rootBucketId;
+          }
+        } else {
+          let pathAcc = '';
+          let curParent = rootParentId;
+          for (let d = 0; d < parts.length; d++) {
+            pathAcc = pathAcc ? `${pathAcc}/${parts[d]}` : parts[d];
+            let existingId = folderCache.get(pathAcc);
+            if (!existingId) {
+              existingId = nextMindmapId('b');
+              folderCache.set(pathAcc, existingId);
+              nodes.push({
+                id: existingId,
+                parentId: curParent,
+                title: parts[d],
+                order: nextOrder(curParent),
+                ...(curParent === 'root' ? { color: BRANCH_COLORS[colorIdx++ % BRANCH_COLORS.length] } : {}),
+              });
+            }
+            curParent = existingId;
+          }
+          targetParentId = curParent;
+        }
+        nodes.push({
+          id: nextMindmapId('f'),
+          parentId: targetParentId,
+          title: f.name,
+          order: nextOrder(targetParentId),
+          fileId: f.id,
+          fileName: f.name,
+          filePath: f.path,
+        });
+      }
+    };
+
+    if (targetRoots.length === 1) {
+      attachFolderFiles('root', files);
+    } else {
+      targetRoots.forEach((rt, rIdx) => {
+        const rFiles = files.filter((f) => f.rootId === rt.id);
+        if (!rFiles.length) return;
+        const rNodeId = nextMindmapId('b');
+        nodes.push({
+          id: rNodeId,
+          parentId: 'root',
+          title: rt.label,
+          order: rIdx,
+          color: BRANCH_COLORS[rIdx % BRANCH_COLORS.length],
+        });
+        attachFolderFiles(rNodeId, rFiles);
+      });
+    }
+  } else if (opts.mode === 'order') {
+    defaultTitle = '按订单号自动导图';
+    desc = '自动按订单号 / 合同号 / 项目号聚合关联文件';
+    const fieldPh = ORDER_FIELD_NAMES.map(() => '?').join(',');
+    const fieldRows = store.all<Row>(
+      `SELECT fv.file_id, fd.name AS field_name, fv.value
+       FROM field_values fv
+       JOIN fields fd ON fd.id = fv.field_id
+       WHERE fd.name IN (${fieldPh}) AND TRIM(fv.value) <> ''
+       ORDER BY fv.value ASC`,
+      [...ORDER_FIELD_NAMES],
+    );
+    const groups = new Map<string, { fieldName: string; value: string; fids: Set<number> }>();
+    const allFids = new Set<number>();
+    for (const r of fieldRows) {
+      const fid = Number(r.file_id);
+      const val = String(r.value ?? '').trim();
+      const fieldName = String(r.field_name ?? '');
+      if (!fid || !val) continue;
+      const key = `${fieldName}::${val.toLowerCase()}`;
+      const g = groups.get(key) ?? { fieldName, value: val, fids: new Set<number>() };
+      g.fids.add(fid);
+      groups.set(key, g);
+      allFids.add(fid);
+    }
+    if (!groups.size) {
+      throw new Error('当前没有带订单号或合同号字段的文件，可改用「按分类」或「按文件夹」建图');
+    }
+
+    const fileRows = store.query({ ids: [...allFids].slice(0, cap * 2), allVersions: true, content: false });
+    const fileMap = new Map(fileRows.map((f) => [f.id, f]));
+    pushRoot(cleanText(opts.name, 120) || defaultTitle);
+
+    const sortedGroups = [...groups.values()].sort(
+      (a, b) => b.fids.size - a.fids.size || a.value.localeCompare(b.value, 'zh-CN'),
+    );
+    let attached = 0;
+    let bIdx = 0;
+    for (const g of sortedGroups) {
+      if (attached >= cap) break;
+      const matched = [...g.fids].map((fid) => fileMap.get(fid)).filter((f): f is FileRow => Boolean(f));
+      if (!matched.length) continue;
+      const bid = nextMindmapId('b');
+      nodes.push({
+        id: bid,
+        parentId: 'root',
+        title: g.value,
+        note: `${g.fieldName}：${g.value}`,
+        order: bIdx,
+        color: BRANCH_COLORS[bIdx % BRANCH_COLORS.length],
+      });
+      bIdx++;
+      matched.forEach((f, fIdx) => {
+        if (attached >= cap) return;
+        attached++;
+        nodes.push({
+          id: nextMindmapId('f'),
+          parentId: bid,
+          title: f.name,
+          order: fIdx,
+          fileId: f.id,
+          fileName: f.name,
+          filePath: f.path,
+        });
+      });
+    }
+  } else {
+    if (!opts.projectId) throw new Error('请选择有效的项目看板');
+    const proj = getProject(store, opts.projectId);
+    if (!proj) throw new Error('请选择有效的项目看板');
+    const board = getBoard(store, opts.projectId);
+
+    defaultTitle = `${proj.name} · 思维导图`;
+    desc = proj.description ? `从项目看板导入：${proj.description}` : `从项目看板「${proj.name}」导入`;
+    pushRoot(cleanText(opts.name, 120) || defaultTitle);
+
+    const items = board.items.slice(0, cap);
+    const fileItems = items.filter((it) => it.type === 'file');
+    const kbItems = items.filter((it) => it.type === 'knowledge');
+    const noteItems = items.filter((it) => it.type === 'note' || it.type === 'text' || it.type === 'frame');
+    const itemToNodeId = new Map<string, string>();
+    let branchOrder = 0;
+
+    if (fileItems.length) {
+      const bid = nextMindmapId('b');
+      nodes.push({ id: bid, parentId: 'root', title: '关联文件', order: branchOrder++, color: 'blue' });
+      fileItems.forEach((it, idx) => {
+        const nid = nextMindmapId('f');
+        itemToNodeId.set(it.id, nid);
+        nodes.push({
+          id: nid,
+          parentId: bid,
+          title: it.fileName || it.text || '文件',
+          order: idx,
+          ...(it.fileId !== null ? { fileId: it.fileId } : { fileId: null }),
+          ...(it.fileName ? { fileName: it.fileName } : {}),
+          ...(it.filePath ? { filePath: it.filePath } : {}),
+          ...(it.text && it.fileName && it.text !== it.fileName ? { note: it.text } : {}),
+        });
+      });
+    }
+
+    if (noteItems.length) {
+      const bid = nextMindmapId('b');
+      nodes.push({ id: bid, parentId: 'root', title: '便签与要点', order: branchOrder++, color: 'amber' });
+      noteItems.forEach((it, idx) => {
+        const raw = it.text.trim();
+        const firstLine = raw.split(/\r?\n/)[0]?.trim() ?? '';
+        const title = firstLine ? firstLine.slice(0, 60) : '看板便签';
+        const nid = nextMindmapId('n');
+        itemToNodeId.set(it.id, nid);
+        nodes.push({
+          id: nid,
+          parentId: bid,
+          title,
+          order: idx,
+          ...(raw && (raw !== title || raw.includes('\n')) ? { note: raw } : {}),
+        });
+      });
+    }
+
+    if (kbItems.length) {
+      const bid = nextMindmapId('b');
+      nodes.push({ id: bid, parentId: 'root', title: '知识卡片', order: branchOrder++, color: 'violet' });
+      kbItems.forEach((it, idx) => {
+        const nid = nextMindmapId('n');
+        itemToNodeId.set(it.id, nid);
+        nodes.push({
+          id: nid,
+          parentId: bid,
+          title: it.text.trim() || '知识条目',
+          order: idx,
+        });
+      });
+    }
+
+    for (const edge of board.edges) {
+      const fromId = itemToNodeId.get(edge.from);
+      const toId = itemToNodeId.get(edge.to);
+      if (!fromId || !toId || fromId === toId) continue;
+      links.push({
+        id: nextMindmapId('l'),
+        fromId,
+        toId,
+        label: edge.label || edge.meta?.relationType || '',
+        kind: edge.kind === 'synthesis' ? 'supports' : 'relates',
+      });
+    }
+  }
+
+  const title = cleanMapName(opts.name || defaultTitle);
+  const data = normalizeMindmapData({ rootId: 'root', nodes, links, autoSyncMeta: true }, title);
+  const now = Date.now();
+  store.transaction(() => {
+    store.db.run(
+      'INSERT INTO mindmaps (name, description, data_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      [title, desc.slice(0, 400), JSON.stringify(data), now, now],
+    );
+  });
+  const id = store.lastId();
+  store.transaction(() => syncRefs(store, id, data));
+  store.touch();
+  return getMindmap(store, id)!;
+}
+
+export function formatMindmapMarkdown(rec: MindmapRecord, relations: ImplicitFileRelation[] = []): string {
+  const { data } = rec;
+  const byId = new Map(data.nodes.map((n) => [n.id, n]));
+  const childrenMap = new Map<string, MindmapNode[]>();
+  for (const n of data.nodes) {
+    if (!n.parentId) continue;
+    const arr = childrenMap.get(n.parentId) ?? [];
+    arr.push(n);
+    childrenMap.set(n.parentId, arr);
+  }
+  for (const arr of childrenMap.values()) arr.sort((a, b) => a.order - b.order);
+
+  const lines: string[] = [`# ${rec.name}`, ''];
+  if (rec.description) lines.push(`> ${rec.description}`, '');
+  lines.push(`- 节点数：${rec.nodeCount} · 关联文件：${rec.fileCount}`, '');
+
+  const walk = (node: MindmapNode, depth: number) => {
+    const indent = '  '.repeat(depth);
+    const metaTags: string[] = [];
+    if (node.bindCategory) metaTags.push(`分类: ${node.bindCategory}`);
+    if (node.bindTag) metaTags.push(`标签: ${node.bindTag}`);
+    if (node.fileName || node.filePath) {
+      const f = node.fileId ? rec.fileInfo[node.fileId] : undefined;
+      if (node.fileId && f) {
+        metaTags.push(`文件: \`${f.path || node.fileName}\``);
+      } else {
+        metaTags.push(`文件: \`${node.fileName || node.filePath}\` (已移出索引)`);
+      }
+    }
+    const suffix = metaTags.length ? `  （${metaTags.join(' · ')}）` : '';
+    const titleFmt = depth === 0 ? `**${node.title}**` : node.title;
+    lines.push(`${indent}- ${titleFmt}${suffix}`);
+    if (node.note) {
+      for (const noteLine of node.note.split(/\r?\n/)) {
+        if (noteLine.trim()) lines.push(`${indent}  > ${noteLine.trim()}`);
+      }
+    }
+    for (const k of childrenMap.get(node.id) ?? []) {
+      walk(k, depth + 1);
+    }
+  };
+
+  const root = byId.get(data.rootId);
+  if (root) {
+    for (const child of childrenMap.get(root.id) ?? []) {
+      walk(child, 0);
+    }
+  }
+
+  if (data.links.length) {
+    lines.push('', '## 手动跨分支关联', '');
+    for (const lk of data.links) {
+      const a = byId.get(lk.fromId)?.title ?? lk.fromId;
+      const b = byId.get(lk.toId)?.title ?? lk.toId;
+      const lbl = lk.label || lk.kind;
+      lines.push(`- ${a} → ${b}（${lbl}）`);
+    }
+  }
+
+  if (relations.length) {
+    lines.push('', '## 自动发现的文件关联', '');
+    const seen = new Set<string>();
+    for (const rel of relations) {
+      const f1 = rec.fileInfo[rel.fromFileId]?.name ?? `#${rel.fromFileId}`;
+      const f2 = rec.fileInfo[rel.toFileId]?.name ?? `#${rel.toFileId}`;
+      const line = `- ${f1} ↔ ${f2}：${rel.label}`;
+      if (seen.has(line)) continue;
+      seen.add(line);
+      lines.push(line);
+    }
+  }
+
+  lines.push('');
+  return lines.join('\n');
+}
+
+export function searchMindmapNodes(store: Store, q: string, limit = 16): MindmapSearchHit[] {
+  ensureMindmapSchema(store);
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [];
+
+  const rows = store.all<Row>('SELECT id, name, description, data_json FROM mindmaps ORDER BY updated_at DESC, id DESC');
+  const out: MindmapSearchHit[] = [];
+
+  for (const r of rows) {
+    if (out.length >= limit) break;
+    const mindmapId = Number(r.id);
+    const mindmapName = String(r.name ?? '');
+    const mapDesc = String(r.description ?? '');
+    let data: MindmapData;
+    try {
+      data = normalizeMindmapData(JSON.parse(String(r.data_json ?? '')), mindmapName);
+    } catch {
+      continue;
+    }
+
+    for (const n of data.nodes) {
+      if (out.length >= limit) break;
+      const hay = [
+        n.title,
+        n.note ?? '',
+        n.fileName ?? '',
+        n.bindCategory ?? '',
+        n.bindTag ?? '',
+        n.id === data.rootId ? `${mindmapName} ${mapDesc}` : '',
+      ].join(' ').toLowerCase();
+
+      if (!terms.every((t) => hay.includes(t))) continue;
+
+      let matchIn: MindmapSearchHit['matchIn'] = 'node';
+      if (n.fileName && terms.some((t) => n.fileName!.toLowerCase().includes(t))) matchIn = 'file';
+      else if (n.note && terms.some((t) => n.note!.toLowerCase().includes(t))) matchIn = 'note';
+      else if (n.id === data.rootId && !terms.every((t) => n.title.toLowerCase().includes(t))) matchIn = 'map';
+
+      out.push({
+        mindmapId,
+        mindmapName,
+        nodeId: n.id,
+        nodeTitle: n.title,
+        fileId: typeof n.fileId === 'number' && n.fileId > 0 ? n.fileId : null,
+        matchIn,
+      });
+    }
   }
 
   return out;

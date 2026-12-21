@@ -76,8 +76,9 @@ import type {
   RequisitionQuote, RequisitionQuoteInput, RequisitionStatus, RequisitionStatusOpts, RequisitionUrgency,
 } from '../core/procurement';
 import type {
-  ImplicitFileRelation, MindmapData, MindmapFileMeta, MindmapLink, MindmapLinkKind,
-  MindmapNode, MindmapRecord, MindmapSummary,
+  ImplicitFileRelation, MindmapData, MindmapFileMeta, MindmapGenerateMode,
+  MindmapGenerateOptions, MindmapLink, MindmapLinkKind, MindmapNode, MindmapRecord,
+  MindmapSearchHit, MindmapSummary,
 } from '../core/mindmap';
 import { getCurrentLocale } from './i18n';
 
@@ -145,8 +146,9 @@ export type {
   RequisitionQuote, RequisitionQuoteInput, RequisitionStatus, RequisitionStatusOpts, RequisitionUrgency,
 };
 export type {
-  ImplicitFileRelation, MindmapData, MindmapFileMeta, MindmapLink, MindmapLinkKind,
-  MindmapNode, MindmapRecord, MindmapSummary,
+  ImplicitFileRelation, MindmapData, MindmapFileMeta, MindmapGenerateMode,
+  MindmapGenerateOptions, MindmapLink, MindmapLinkKind, MindmapNode, MindmapRecord,
+  MindmapSearchHit, MindmapSummary,
 };
 
 export interface QuickSearchStatus { enabled: boolean; shortcut: string; registered: boolean; error: string | null }
@@ -688,6 +690,12 @@ export const api = {
   mindmapDelete: (id: number) => call<void>('mindmapDelete', id),
   mindmapAddFiles: (id: number, fileIds: number[], parentNodeId?: string) => call<{ added: number; nodeIds: string[]; record: MindmapRecord }>('mindmapAddFiles', id, fileIds, parentNodeId),
   mindmapDetectRelations: (fileIds: number[], opts: { excludePersonal?: boolean } = {}) => call<ImplicitFileRelation[]>('mindmapDetectRelations', fileIds, opts),
+  mindmapGenerate: (opts: MindmapGenerateOptions) => call<MindmapRecord>('mindmapGenerate', opts),
+  mindmapSearch: (q: string, limit = 16) => call<MindmapSearchHit[]>('mindmapSearch', q, limit),
+  mindmapExportMd: (id: number, opts: { excludePersonal?: boolean; targetPath?: string } = {}) =>
+    call<{ file: string; markdown: string } | null>('mindmapExportMd', id, opts),
+  mindmapExportSvg: (id: number, svgContent: string, targetPath?: string) =>
+    call<{ file: string } | null>('mindmapExportSvg', id, svgContent, targetPath),
 };
 
 export const mediaUrl = (id: number) => `suku://app/media/${id}`;

@@ -2310,6 +2310,56 @@ export class Api {
   mindmapDetectRelations(fileIds: number[], opts: { excludePersonal?: boolean } = {}) {
     return mindmap.detectMindmapRelations(this.store, fileIds, opts);
   }
+  mindmapGenerate(opts: mindmap.MindmapGenerateOptions) {
+    const r = mindmap.generateMindmap(this.store, opts);
+    this.store.save();
+    return r;
+  }
+  mindmapSearch(q: string, limit = 16) {
+    return mindmap.searchMindmapNodes(this.store, q, limit);
+  }
+  async mindmapExportMd(id: number, opts: { excludePersonal?: boolean; targetPath?: string } = {}) {
+    const rec = mindmap.getMindmap(this.store, id);
+    if (!rec) throw new Error('思维导图不存在');
+    const fileIds = rec.data.nodes.map((n) => n.fileId).filter((x): x is number => typeof x === 'number' && x > 0);
+    const relations = mindmap.detectMindmapRelations(this.store, fileIds, { excludePersonal: opts.excludePersonal });
+    const markdown = mindmap.formatMindmapMarkdown(rec, relations);
+    let file = opts.targetPath;
+    if (!file) {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const safe = rec.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'mindmap';
+      const result = await dialog.showSaveDialog(win, {
+        title: '导出思维导图大纲',
+        defaultPath: `${safe}-思维导图.md`,
+        filters: [{ name: 'Markdown 文档', extensions: ['md'] }],
+      });
+      if (result.canceled || !result.filePath) return null;
+      file = result.filePath;
+    }
+    await fsp.writeFile(file, markdown, 'utf8');
+    return { file, markdown };
+  }
+  async mindmapExportSvg(id: number, svgContent: string, targetPath?: string) {
+    if (typeof svgContent !== 'string' || !svgContent.trim().startsWith('<svg') || svgContent.length > 10_000_000) {
+      throw new Error('SVG 内容无效');
+    }
+    const rec = mindmap.getMindmap(this.store, id);
+    if (!rec) throw new Error('思维导图不存在');
+    let file = targetPath;
+    if (!file) {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const safe = rec.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'mindmap';
+      const result = await dialog.showSaveDialog(win, {
+        title: '导出思维导图 SVG',
+        defaultPath: `${safe}-思维导图.svg`,
+        filters: [{ name: 'SVG 矢量图', extensions: ['svg'] }],
+      });
+      if (result.canceled || !result.filePath) return null;
+      file = result.filePath;
+    }
+    await fsp.writeFile(file, svgContent, 'utf8');
+    return { file };
+  }
   projectsForFile(fileId: number) {
     return projects.projectsForFile(this.store, fileId);
   }

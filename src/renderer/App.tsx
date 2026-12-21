@@ -86,7 +86,7 @@ type Nav =
   | { kind: 'all' } | { kind: 'inbox' } | { kind: 'category'; value: string } | { kind: 'uncategorized' } | { kind: 'favorites' } | { kind: 'recent' }
   | { kind: 'smart'; id: number } | { kind: 'root'; id: number } | { kind: 'versions' } | { kind: 'dupes' } | { kind: 'batches' }
   | { kind: 'home' } | { kind: 'workbench' } | { kind: 'unfinished'; value: UnfinishedKind } | { kind: 'reminders' } | { kind: 'rules' } | { kind: 'social' } | { kind: 'admin'; tab?: AdminTab; recordId?: string } | { kind: 'vault' }
-  | { kind: 'projects' } | { kind: 'project'; id: number; item?: string } | { kind: 'mindmap'; id?: number } | { kind: 'knowledge' } | { kind: 'worklog' };
+  | { kind: 'projects' } | { kind: 'project'; id: number; item?: string } | { kind: 'mindmap'; id?: number; nodeId?: string } | { kind: 'knowledge' } | { kind: 'worklog' };
 
 interface Filters {
   q: string;
@@ -1145,6 +1145,7 @@ export function App() {
               <MindMapView
                 state={state}
                 initialId={nav.id}
+                initialNodeId={nav.nodeId}
                 privacyMode={privacyMode}
                 onPreviewFile={(id) => void openQuickLook(id)}
                 onLocateFile={(id, name) => jumpToFile(id, name)}
@@ -1204,6 +1205,18 @@ export function App() {
         {paletteOpen && (
           <CommandPalette
             onClose={() => setPaletteOpen(false)}
+            asyncSearch={async (q) => {
+              const hits = await api.mindmapSearch(q, 10);
+              return hits.map((h): PaletteAction => ({
+                id: `mm-node-${h.mindmapId}-${h.nodeId}`,
+                group: bi('思维导图节点', 'Mind Map Nodes'),
+                icon: 'mindmap',
+                label: h.nodeTitle,
+                hint: h.mindmapName,
+                keywords: `${h.mindmapName} ${h.nodeTitle} mindmap`,
+                run: () => go({ kind: 'mindmap', id: h.mindmapId, nodeId: h.nodeId }),
+              }));
+            }}
             actions={[
               { id: 'intent-seal', group: bi('我想做什么', 'I Want To…'), icon: 'review', label: bi('给合同 / PDF 盖公章或骑缝章', 'Stamp PDF or contract with seal'), keywords: '我想 盖章 合同 pdf 骑缝章 公章 stamp seal', run: () => setModal({ type: 'seal' }) },
               { id: 'intent-mindmap', group: bi('我想做什么', 'I Want To…'), icon: 'mindmap', label: bi('用思维导图按逻辑组织关联文件', 'Organize related files in a mind map'), keywords: '我想 思维导图 导图 逻辑 关联 树 mindmap tree', run: () => go({ kind: 'mindmap' }) },

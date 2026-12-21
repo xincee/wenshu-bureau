@@ -495,3 +495,59 @@
 .mm-picker-row:hover {
   border-color: var(--primary);
 }
+
+.mm-side-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mm-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.mm-gen-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mm-gen-mode {
+  text-align: left;
+  border: 1.5px solid var(--line);
+  background: var(--raised);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  display: grid;
+  gap: 4px;
+  font: inherit;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.mm-gen-mode:hover {
+  border-color: var(--primary);
+}
+
+.mm-gen-mode.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.mm-gen-mode-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+}
+
+.mm-gen-mode span {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}

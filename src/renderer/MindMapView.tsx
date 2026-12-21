@@ -10,6 +10,8 @@ import {
   reparentNode,
   type ImplicitFileRelation,
   type MindmapData,
+  type MindmapGenerateMode,
+  type MindmapGenerateOptions,
   type MindmapLink,
   type MindmapLinkKind,
   type MindmapNode,
@@ -24,6 +26,27 @@ const NODE_W = 208;
 const H_GAP = 64;
 const V_GAP = 16;
 const MM_DRAG_MIME = 'application/x-mm-node';
+
+const SVG_NAMED_ACCENTS: Record<string, string> = {
+  blue: 'royalblue',
+  green: 'mediumseagreen',
+  amber: 'darkorange',
+  rose: 'crimson',
+  violet: 'mediumpurple',
+};
+
+function escapeXml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function truncateSvgText(s: string, maxChars: number): string {
+  return s.length > maxChars ? `${s.slice(0, maxChars - 1)}…` : s;
+}
 
 interface LayoutNode {
   node: MindmapNode;
@@ -99,6 +122,7 @@ function computeTreeLayout(data: MindmapData): { nodes: LayoutNode[]; width: num
 export function MindMapView({
   state,
   initialId,
+  initialNodeId,
   privacyMode = false,
   onPreviewFile,
   onLocateFile,
@@ -106,10 +130,11 @@ export function MindMapView({
 }: {
   state: AppState;
   initialId?: number;
+  initialNodeId?: string;
   privacyMode?: boolean;
   onPreviewFile: (id: number) => void;
   onLocateFile: (id: number, name: string) => void;
-  onChanged: () => void;
+  onChanged: () => Promise<void> | void;
 }) {
   const { bi } = useLocale();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -126,7 +151,10 @@ export function MindMapView({
   const [implicit, setImplicit] = useState<ImplicitFileRelation[]>([]);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
+  const [generateOpen, setGenerateOpen] = useState(false);
   const [linkDialog, setLinkDialog] = useState<{ fromId: string; toId: string } | null>(null);
+  const [focusNonce, setFocusNonce] = useState(0);
+  const pendingFocusRef = useRef<string | null>(initialNodeId ?? null);
 
   const [vp, setVp] = useState({ x: 0, y: 0, scale: 1 });
   const [panning, setPanning] = useState(false);
@@ -140,9 +168,21 @@ export function MindMapView({
   }, [initialId]);
 
   useEffect(() => {
-    if (activeId && state.mindmaps.some((m) => m.id === activeId)) return;
-    setActiveId(state.mindmaps[0]?.id ?? null);
-  }, [state.mindmaps, activeId]);
+    if (initialNodeId) {
+      pendingFocusRef.current = initialNodeId;
+      setFocusNonce((n) => n + 1);
+    }
+  }, [initialNodeId, initialId]);
+
+  useEffect(() => {
+    if (activeId === null) {
+      if (state.mindmaps[0]) setActiveId(state.mindmaps[0].id);
+      return;
+    }
+    if (state.mindmaps.length && !state.mindmaps.some((m) => m.id === activeId) && record?.id !== activeId) {
+      setActiveId(state.mindmaps[0]?.id ?? null);
+    }
+  }, [state.mindmaps, activeId, record?.id]);
 
   const flushSave = useCallback(async () => {
     if (saveTimerRef.current !== null) {
@@ -262,7 +302,7 @@ export function MindMapView({
     await flushSave();
     const created = await attempt(() => api.mindmapCreate(name, ''), bi(`已创建「${name}」`, `Created "${name}"`));
     if (created) {
-      onChanged();
+      await onChanged();
       setActiveId(created.id);
     }
   };
@@ -440,7 +480,7 @@ export function MindMapView({
   }, [layout]);
 
   const onViewportKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!draft || editingId || attachOpen || linkDialog) return;
+    if (!draft || editingId || attachOpen || linkDialog || generateOpen) return;
     const tgt = e.target as HTMLElement;
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -529,15 +569,164 @@ export function MindMapView({
     return draft.nodes.filter((n) => !forbidden.has(n.id));
   }, [draft, selectedNode]);
 
+  // Center & expand ancestors whenever jumping directly to a searched node
+  useEffect(() => {
+    const targetId = pendingFocusRef.current;
+    if (!targetId || !draft || !record || record.id !== activeId) return;
+    if (!nodeMap.has(targetId)) {
+      pendingFocusRef.current = null;
+      return;
+    }
+    const collapsedAncestors = new Set<string>();
+    let cur = nodeMap.get(targetId)?.parentId ?? null;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const anc = nodeMap.get(cur);
+      if (!anc) break;
+      if (anc.collapsed) collapsedAncestors.add(anc.id);
+      cur = anc.parentId;
+    }
+    if (collapsedAncestors.size) {
+      setDraft((prev) => (prev
+        ? { ...prev, nodes: prev.nodes.map((n) => (collapsedAncestors.has(n.id) ? { ...n, collapsed: false } : n)) }
+        : prev));
+      return;
+    }
+    const ln = posById.get(targetId);
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!ln || !rect || rect.width < 10) return;
+    setSelectedId(targetId);
+    setVp((curVp) => {
+      const scale = Math.max(0.85, Math.min(1.15, curVp.scale));
+      return {
+        scale,
+        x: Math.round(rect.width / 2 - (ln.x + ln.w / 2) * scale),
+        y: Math.round(rect.height / 2 - (ln.y + ln.h / 2) * scale),
+      };
+    });
+    pendingFocusRef.current = null;
+  }, [draft, record, activeId, nodeMap, posById, focusNonce]);
+
+  const buildStandaloneSvg = useCallback((): string => {
+    if (!draft || !layout.nodes.length) throw new Error(bi('当前导图为空', 'Mind map is empty'));
+    const cs = viewportRef.current ? getComputedStyle(viewportRef.current) : null;
+    const cssVar = (prop: string, fallback: string) => cs?.getPropertyValue(prop).trim() || fallback;
+    const bgCol = cssVar('--bg', 'white');
+    const panelCol = cssVar('--raised', cssVar('--panel', 'whitesmoke'));
+    const textCol = cssVar('--text', 'black');
+    const mutedCol = cssVar('--muted', 'dimgray');
+    const lineCol = cssVar('--line', 'silver');
+    const primaryCol = cssVar('--primary', 'steelblue');
+    const primarySoft = cssVar('--primary-soft', 'aliceblue');
+    const warnCol = cssVar('--warn', 'crimson');
+
+    const pad = 48;
+    const minX = Math.min(...layout.nodes.map((n) => n.x)) - pad;
+    const minY = Math.min(...layout.nodes.map((n) => n.y)) - pad - 24;
+    const maxX = Math.max(...layout.nodes.map((n) => n.x + n.w)) + pad;
+    const maxY = Math.max(...layout.nodes.map((n) => n.y + n.h)) + pad + (implicitArcs.length ? 48 : 0);
+    const w = Math.max(400, Math.round(maxX - minX));
+    const h = Math.max(260, Math.round(maxY - minY));
+    const parts: string[] = [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${Math.round(minX)} ${Math.round(minY)} ${w} ${h}">`,
+      `<rect x="${Math.round(minX)}" y="${Math.round(minY)}" width="${w}" height="${h}" fill="${escapeXml(bgCol)}" />`,
+      `<text x="${Math.round(minX + 18)}" y="${Math.round(minY + 26)}" fill="${escapeXml(mutedCol)}" font-size="12" font-family="system-ui, sans-serif">${escapeXml(record?.name ?? draft.nodes[0]?.title ?? 'WenShu')} · ${escapeXml(bi('文枢文件思维导图', 'WenShu File Mind Map'))}</text>`,
+    ];
+
+    for (const ln of layout.nodes) {
+      if (!ln.node.parentId) continue;
+      const p = posById.get(ln.node.parentId);
+      if (!p) continue;
+      const x1 = p.x + p.w;
+      const y1 = p.y + p.h / 2;
+      const x2 = ln.x;
+      const y2 = ln.y + ln.h / 2;
+      const cx = (x1 + x2) / 2;
+      parts.push(`<path d="M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}" fill="none" stroke="${escapeXml(mutedCol)}" stroke-opacity="0.55" stroke-width="2" />`);
+    }
+
+    for (const lk of draft.links) {
+      const a = posById.get(lk.fromId);
+      const b = posById.get(lk.toId);
+      if (!a || !b) continue;
+      const x1 = a.x + a.w / 2;
+      const y1 = a.y + (a.y <= b.y ? a.h : 0);
+      const x2 = b.x + b.w / 2;
+      const y2 = b.y + (b.y >= a.y ? 0 : b.h);
+      const arch = Math.min(140, 48 + Math.abs(x2 - x1) * 0.18);
+      const cy = Math.min(y1, y2) - arch;
+      const mx = 0.25 * x1 + 0.5 * ((x1 + x2) / 2) + 0.25 * x2;
+      const my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+      const stroke = lk.kind === 'conflicts' ? warnCol : lk.kind === 'depends' ? 'deepskyblue' : primaryCol;
+      parts.push(`<path d="M ${x1} ${y1} Q ${(x1 + x2) / 2} ${cy}, ${x2} ${y2}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="2" stroke-dasharray="6 4" />`);
+      parts.push(`<text x="${Math.round(mx)}" y="${Math.round(my)}" text-anchor="middle" fill="${escapeXml(textCol)}" font-size="11" font-family="system-ui, sans-serif">${escapeXml(lk.label || linkKindLabel(lk.kind))}</text>`);
+    }
+
+    for (const arc of implicitArcs) {
+      const x1 = arc.from.x + arc.from.w / 2;
+      const y1 = arc.from.y + arc.from.h;
+      const x2 = arc.to.x + arc.to.w / 2;
+      const y2 = arc.to.y + arc.to.h;
+      const cy = Math.max(y1, y2) + 56;
+      const mx = 0.25 * x1 + 0.5 * ((x1 + x2) / 2) + 0.25 * x2;
+      const my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+      const stroke = arc.rel.kind === 'order' ? 'deepskyblue' : arc.rel.kind === 'version' ? 'mediumpurple' : 'darkorange';
+      parts.push(`<path d="M ${x1} ${y1} Q ${(x1 + x2) / 2} ${cy}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-dasharray="3 4" opacity="0.8" />`);
+      parts.push(`<text x="${Math.round(mx)}" y="${Math.round(my + 4)}" text-anchor="middle" fill="${escapeXml(mutedCol)}" font-size="10.5" font-family="system-ui, sans-serif">${escapeXml(arc.rel.label)}</text>`);
+    }
+
+    for (const ln of layout.nodes) {
+      const n = ln.node;
+      const isRoot = n.id === draft.rootId;
+      const fill = isRoot ? primarySoft : panelCol;
+      const stroke = isRoot ? primaryCol : lineCol;
+      const metaBits: string[] = [];
+      if (n.fileName) metaBits.push(n.fileId ? 'FILE' : 'MISSING');
+      if (n.bindCategory) metaBits.push(n.bindCategory);
+      if (n.bindTag) metaBits.push(`#${n.bindTag}`);
+      parts.push(`<rect x="${ln.x}" y="${ln.y}" width="${ln.w}" height="${ln.h}" rx="10" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="1.5" />`);
+      if (n.color && SVG_NAMED_ACCENTS[n.color]) {
+        parts.push(`<rect x="${ln.x}" y="${ln.y + 4}" width="4" height="${ln.h - 8}" rx="2" fill="${SVG_NAMED_ACCENTS[n.color]}" />`);
+      }
+      const titleY = metaBits.length ? ln.y + 22 : ln.y + ln.h / 2 + 4;
+      parts.push(`<text x="${ln.x + 12}" y="${titleY}" fill="${escapeXml(textCol)}" font-size="13" font-weight="${isRoot ? 700 : 500}" font-family="system-ui, sans-serif">${escapeXml(truncateSvgText(n.title, 22))}</text>`);
+      if (metaBits.length) {
+        parts.push(`<text x="${ln.x + 12}" y="${ln.y + 44}" fill="${escapeXml(mutedCol)}" font-size="10.5" font-family="system-ui, sans-serif">${escapeXml(truncateSvgText(metaBits.join(' · '), 28))}</text>`);
+      }
+    }
+    parts.push('</svg>');
+    return parts.join('\n');
+  }, [draft, layout, record?.name, implicitArcs, posById, linkKindLabel, bi]);
+
+  const exportMarkdown = async () => {
+    if (!activeId) return;
+    await flushSave();
+    const res = await attempt(() => api.mindmapExportMd(activeId, { excludePersonal: privacyMode }));
+    if (res?.file) toast(bi(`已导出大纲：${res.file}`, `Exported outline: ${res.file}`), 'ok');
+  };
+
+  const exportSvg = async () => {
+    if (!activeId) return;
+    await flushSave();
+    const res = await attempt(() => api.mindmapExportSvg(activeId, buildStandaloneSvg()));
+    if (res?.file) toast(bi(`已导出 SVG：${res.file}`, `Exported SVG: ${res.file}`), 'ok');
+  };
+
   return (
     <div className="mm-shell" data-testid="mindmap-view">
       {sidebarOpen && (
         <aside className="mm-sidebar" data-testid="mm-sidebar">
           <div className="mm-side-head">
             <h3>{bi('文件思维导图', 'File Mind Maps')}</h3>
-            <button type="button" className="btn btn-xs btn-primary" onClick={() => void createNewMap()} data-testid="mm-new-map">
-              <Icon name="plus" size={12} /> {bi('新建', 'New')}
-            </button>
+            <div className="mm-side-btns">
+              <button type="button" className="btn btn-xs" onClick={() => setGenerateOpen(true)} data-testid="mm-auto-build" title={bi('按分类 / 文件夹 / 订单 / 看板一键生成', 'Auto-build mind map')}>
+                <Icon name="wand" size={12} /> {bi('自动', 'Auto')}
+              </button>
+              <button type="button" className="btn btn-xs btn-primary" onClick={() => void createNewMap()} data-testid="mm-new-map">
+                <Icon name="plus" size={12} /> {bi('新建', 'New')}
+              </button>
+            </div>
           </div>
           <div className="mm-side-list">
             {!state.mindmaps.length ? (
@@ -607,6 +796,13 @@ export function MindMapView({
                 <Icon name="redo" size={13} />
               </button>
               <div className="spacer" />
+              <button type="button" className="btn btn-sm" onClick={() => void exportMarkdown()} data-testid="mm-export-md" title={bi('导出 Markdown 逻辑大纲', 'Export Markdown Outline')}>
+                <Icon name="word" size={13} /> {bi('导出 MD', 'Export MD')}
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => void exportSvg()} data-testid="mm-export-svg" title={bi('导出独立 SVG 矢量图', 'Export SVG Vector Diagram')}>
+                <Icon name="image" size={13} /> {bi('导出 SVG', 'Export SVG')}
+              </button>
+              <span className="sep" />
               <button type="button" className="btn btn-sm" onClick={() => setVp((v) => ({ ...v, scale: Math.max(0.35, +(v.scale - 0.15).toFixed(2)) }))}>
                 <Icon name="zoomOut" size={13} />
               </button>
@@ -638,9 +834,14 @@ export function MindMapView({
             <Icon name="mindmap" size={34} />
             <h3>{bi('按思维导图组织有关联的文件', 'Organize Connected Files by Mind Map')}</h3>
             <p>{bi('建一棵逻辑树把合同、报价、图纸或交付记录挂到对应分支，绝不移动或删除硬盘原文件。', 'Build a logic tree linking contracts, quotes, and assets without moving or deleting disk files.')}</p>
-            <button type="button" className="btn btn-primary" onClick={() => void createNewMap()} data-testid="mm-empty-new">
-              <Icon name="plus" size={14} /> {bi('新建第一张文件思维导图', 'Create First Mind Map')}
-            </button>
+            <div className="mm-empty-actions">
+              <button type="button" className="btn btn-primary" onClick={() => void createNewMap()} data-testid="mm-empty-new">
+                <Icon name="plus" size={14} /> {bi('新建第一张文件思维导图', 'Create First Mind Map')}
+              </button>
+              <button type="button" className="btn" onClick={() => setGenerateOpen(true)} data-testid="mm-empty-auto">
+                <Icon name="wand" size={14} /> {bi('一键自动生成', 'Auto Build')}
+              </button>
+            </div>
           </div>
         ) : (
           <div
@@ -1129,6 +1330,29 @@ export function MindMapView({
         />
       )}
 
+      {generateOpen && (
+        <AutoGenerateModal
+          state={state}
+          onClose={() => setGenerateOpen(false)}
+          onGenerated={async (opts) => {
+            await flushSave();
+            const created = await attempt(() => api.mindmapGenerate(opts));
+            if (created) {
+              setGenerateOpen(false);
+              await onChanged();
+              setActiveId(created.id);
+              toast(
+                bi(
+                  `已生成导图「${created.name}」（${created.nodeCount} 节点 · ${created.fileCount} 文件）`,
+                  `Generated "${created.name}" (${created.nodeCount} nodes · ${created.fileCount} files)`,
+                ),
+                'ok',
+              );
+            }
+          }}
+        />
+      )}
+
       {linkDialog && draft && (
         <LinkModal
           fromTitle={nodeMap.get(linkDialog.fromId)?.title ?? ''}
@@ -1274,6 +1498,141 @@ function LinkModal({
             placeholder={bi('例：同批次报价依据 / 违约金冲突', 'e.g. Same quote batch / Term conflict')}
             autoFocus
             data-testid="mm-link-label"
+          />
+        </label>
+      </div>
+    </Modal>
+  );
+}
+
+function AutoGenerateModal({
+  state,
+  onClose,
+  onGenerated,
+}: {
+  state: AppState;
+  onClose: () => void;
+  onGenerated: (opts: MindmapGenerateOptions) => Promise<void>;
+}) {
+  const { bi } = useLocale();
+  const [mode, setMode] = useState<MindmapGenerateMode>('category');
+  const [name, setName] = useState('');
+  const [rootId, setRootId] = useState<number>(0);
+  const [projectId, setProjectId] = useState<number>(() => state.projects[0]?.id ?? 0);
+  const [busy, setBusy] = useState(false);
+
+  const modes: { id: MindmapGenerateMode; icon: string; title: string; desc: string }[] = [
+    {
+      id: 'category',
+      icon: 'tag',
+      title: bi('按文件分类', 'By Category'),
+      desc: bi('以分类为一级分支并绑定分类同步，归类最省心', 'Group by category with auto branch category sync'),
+    },
+    {
+      id: 'folder',
+      icon: 'folder',
+      title: bi('按文件夹结构', 'By Folder Tree'),
+      desc: bi('映射真实目录层级关系，不移动硬盘原文件', 'Mirror folder hierarchy with zero disk changes'),
+    },
+    {
+      id: 'order',
+      icon: 'layers',
+      title: bi('按订单 / 合同号', 'By Order / Contract No.'),
+      desc: bi('按订单号、合同号或项目号聚合同一单据全套材料', 'Cluster files sharing order, contract, or project IDs'),
+    },
+    {
+      id: 'project',
+      icon: 'board',
+      title: bi('从项目看板导入', 'From Project Board'),
+      desc: bi('将画布文件、便签要点、知识卡和连线导入导图', 'Convert canvas files, notes, KB cards, and links'),
+    },
+  ];
+
+  const canSubmit = !busy && (mode !== 'project' || Boolean(projectId));
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setBusy(true);
+    try {
+      await onGenerated({
+        mode,
+        name: name.trim() || undefined,
+        ...(mode === 'folder' && rootId ? { rootId } : {}),
+        ...(mode === 'project' && projectId ? { projectId } : {}),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={<><Icon name="wand" /> {bi('一键自动生成文件思维导图', 'Auto-Build File Mind Map')}</>}
+      onClose={onClose}
+      width={560}
+      footer={
+        <>
+          <button type="button" className="btn btn-sm" onClick={onClose}>{bi('取消', 'Cancel')}</button>
+          <button type="button" className="btn btn-sm btn-primary" disabled={!canSubmit} onClick={() => void submit()} data-testid="mm-gen-submit">
+            <Icon name="wand" size={13} /> {busy ? bi('生成中…', 'Building…') : bi('立即生成导图', 'Generate Mind Map')}
+          </button>
+        </>
+      }
+    >
+      <div style={{ display: 'grid', gap: 12 }} data-testid="mm-generate-modal">
+        <div className="mm-gen-modes">
+          {modes.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`mm-gen-mode ${mode === m.id ? 'on' : ''}`}
+              onClick={() => setMode(m.id)}
+              data-testid={`mm-gen-mode-${m.id}`}
+            >
+              <div className="mm-gen-mode-head">
+                <Icon name={m.icon} size={15} />
+                <b>{m.title}</b>
+              </div>
+              <span>{m.desc}</span>
+            </button>
+          ))}
+        </div>
+
+        {mode === 'folder' && (
+          <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <span>{bi('选择来源文件夹', 'Source Folder')}</span>
+            <select className="input" value={rootId} onChange={(e) => setRootId(Number(e.target.value))} data-testid="mm-gen-root">
+              <option value={0}>{bi('全部已关联文件夹', 'All Linked Folders')}</option>
+              {state.roots.map((r) => (
+                <option key={r.id} value={r.id}>{r.label} ({r.fileCount})</option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {mode === 'project' && (
+          <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <span>{bi('选择来源项目看板', 'Source Project Board')}</span>
+            <select className="input" value={projectId} onChange={(e) => setProjectId(Number(e.target.value))} data-testid="mm-gen-project">
+              {!state.projects.length ? (
+                <option value={0}>{bi('暂无可用项目看板', 'No project boards available')}</option>
+              ) : (
+                state.projects.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} ({p.itemCount})</option>
+                ))
+              )}
+            </select>
+          </label>
+        )}
+
+        <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          <span>{bi('导图名称（留空则自动命名）', 'Map Title (Optional)')}</span>
+          <input
+            className="input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={modes.find((m) => m.id === mode)?.title ?? ''}
+            data-testid="mm-gen-name"
           />
         </label>
       </div>

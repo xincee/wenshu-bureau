@@ -2,6 +2,7 @@ import {ensureProcurementSchema} from '../../src/core/procurement';
 import {ensureExpensesSchema} from '../../src/core/expenses';
 import {ensureCommitmentsSchema} from '../../src/core/commitments';
 import {ensureHrSchema} from '../../src/core/hr';
+import {ensureMindmapSchema,listMindmaps} from '../../src/core/mindmap';
 import {Api} from '../../src/main/api';
 import {ContentIndex} from '../../src/core/content';
 export {sanitizeItemMeta,sanitizeEdgeMeta} from '../../src/core/projects';
@@ -10,6 +11,7 @@ export function call(api:any,name:string,args:any[]){
  if(!ext||ext.store!==api.store){
   ensureHrSchema(api.store);ensureCommitmentsSchema(api.store);
   ensureExpensesSchema(api.store);ensureProcurementSchema(api.store);
+  ensureMindmapSchema(api.store);
   ext=new Api(api.store,api.paths,api.emit,api.reopen,null);
  }
  ext.hooks=api.hooks;
@@ -39,7 +41,7 @@ export function call(api:any,name:string,args:any[]){
  if(api.content&&!api.content.textRevisions)api.content.textRevisions=ContentIndex.prototype.textRevisions;
  if(name==='getState'||name==='dashboard'){
    const base=api[name]();
-   return {...base,ops:ext.opsSummary()};
+   return {...base,ops:ext.opsSummary(),mindmaps:listMindmaps(api.store)};
  }
  return ext[name](...args);
 }
