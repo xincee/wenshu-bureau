@@ -80,6 +80,9 @@ import type {
   MindmapGenerateOptions, MindmapLink, MindmapLinkKind, MindmapNode, MindmapRecord,
   MindmapSearchHit, MindmapSummary,
 } from '../core/mindmap';
+import type {
+  AuditFinding, MigrationCheckItem, MigrationChecklist, PrivacyAuditReport,
+} from '../core/privacy-audit';
 import { getCurrentLocale } from './i18n';
 
 export type { SpreadsheetPreview, FileRow, QueryFilter, RootRec, SmartFolder, AppConfig, VersionGroupInfo, FieldDef, NewFieldDef, Plan, OpLog, NamingRule, BatchRec, StartupView, InvoiceClaimInfo, AttendanceLoadOptions, CarryFixedPayResult, OfficeSheetFile };
@@ -149,6 +152,9 @@ export type {
   ImplicitFileRelation, MindmapData, MindmapFileMeta, MindmapGenerateMode,
   MindmapGenerateOptions, MindmapLink, MindmapLinkKind, MindmapNode, MindmapRecord,
   MindmapSearchHit, MindmapSummary,
+};
+export type {
+  AuditFinding, MigrationCheckItem, MigrationChecklist, PrivacyAuditReport,
 };
 
 export interface QuickSearchStatus { enabled: boolean; shortcut: string; registered: boolean; error: string | null }
@@ -696,6 +702,12 @@ export const api = {
     call<{ file: string; markdown: string } | null>('mindmapExportMd', id, opts),
   mindmapExportSvg: (id: number, svgContent: string, targetPath?: string) =>
     call<{ file: string } | null>('mindmapExportSvg', id, svgContent, targetPath),
+  privacyAudit: (opts: { excludePersonal?: boolean } = {}) =>
+    call<PrivacyAuditReport>('privacyAudit', opts),
+  migrationChecklist: (opts: { excludePersonal?: boolean } = {}) =>
+    call<MigrationChecklist>('migrationChecklist', opts),
+  exportMigrationChecklist: (opts: { excludePersonal?: boolean; targetPath?: string } = {}) =>
+    call<{ file: string; markdown: string } | null>('exportMigrationChecklist', opts),
 };
 
 export const mediaUrl = (id: number) => `suku://app/media/${id}`;

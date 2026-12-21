@@ -1230,6 +1230,7 @@ export function App() {
               ] : []),
               { id: 'intent-procurement', group: bi('我想做什么', 'I Want To…'), icon: 'layers', label: bi('从请购比价到验收自动入库', 'Compare vendor quotes & restock inventory'), keywords: '我想 请购 比价 采购 验收 入库 procurement', run: () => go({ kind: 'admin', tab: 'procurement' }) },
               { id: 'intent-setup', group: bi('我想做什么', 'I Want To…'), icon: 'wand', label: bi('十分钟理好桌面与下载文件夹（不删原件）', '10-minute safe folder cleanup (never deletes)'), keywords: '我想 整理 桌面 下载 文件夹 向导 setup cleanup', run: () => setModal({ type: 'onboarding' }) },
+              { id: 'intent-privacy-audit', group: bi('我想做什么', 'I Want To…'), icon: 'lock', label: bi('敏感信息体检与换电脑 / 还电脑检查单', 'Privacy audit & PC migration checklist'), keywords: '我想 敏感 体检 密码 泄露 换电脑 还电脑 迁移 交接 备份 privacy audit migration', run: () => setModal({ type: 'settings', tab: 'backup' }) },
               { id: 'intent-help', group: bi('我想做什么', 'I Want To…'), icon: 'help', label: bi('查看文枢入口地图与全部快捷键', 'Open Feature Map & Keyboard Shortcuts'), shortcut: '?', keywords: '我想 帮助 怎么用 功能 入口 地图 快捷键 help map shortcuts', run: () => setHelpOpen(true) },
               { id: 'go-home', group: bi('页面导航', 'Navigation'), icon: 'home', label: bi('首页看板', 'Dashboard'), keywords: '首页 dashboard home', run: () => go({ kind: 'home' }) },
               { id: 'go-workbench', group: bi('页面导航', 'Navigation'), icon: 'grid', label: bi('工作台总览', 'Workbench Overview'), keywords: '工作台 workbench overview modules', run: () => go({ kind: 'workbench' }) },

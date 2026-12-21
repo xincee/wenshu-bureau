@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, fmtDate, fmtSize, type AiStatus, type AppState, type ContentMode, type ContentStatus, type FieldDef, type LoginItemStatus, type NamingRule, type NewFieldDef, type StartupView, type TagInfo, type TriageKey } from './api';
+import { api, fmtDate, fmtSize, type AiStatus, type AppState, type ContentMode, type ContentStatus, type FieldDef, type LoginItemStatus, type MigrationChecklist, type NamingRule, type NewFieldDef, type PrivacyAuditReport, type StartupView, type TagInfo, type TriageKey } from './api';
 import { displayCategory, displayContentMode, displayFieldType, LOCALE_HINT, LOCALE_IDS, LOCALE_LABEL, normalizeLocale, themeDisplayHint, themeDisplayLabel, useLocale, type Locale } from './i18n';
 import { applyTheme, THEME_IDS, type ThemeId } from './theme';
 import { attempt, confirmDialog, Icon, Modal, toast } from './ui';
@@ -78,7 +78,7 @@ export function SettingsModal({
           {tab === 'general' && <GeneralTab state={state} onChanged={onChanged} privacyMode={privacyMode} onTogglePrivacy={onTogglePrivacy} />}
           {tab === 'ai' && <AiTab onChanged={onChanged} platform={state.platform} />}
           {tab === 'theme' && <ThemeTab state={state} onChanged={onChanged} />}
-          {tab === 'backup' && <BackupTab state={state} onChanged={onChanged} />}
+          {tab === 'backup' && <BackupTab state={state} onChanged={onChanged} privacyMode={privacyMode} />}
           {tab === 'about' && <AboutTab state={state} />}
         </div>
       </div>
@@ -412,12 +412,16 @@ interface DbIntegrityResult {
 
 const BACKUP_KEEP_OPTIONS = [7, 14, 30] as const;
 
-function BackupTab({ state, onChanged }: { state: AppState; onChanged: () => void }) {
+function BackupTab({ state, onChanged, privacyMode = false }: { state: AppState; onChanged: () => void; privacyMode?: boolean }) {
   const { locale, bi } = useLocale();
   const [list, setList] = useState<Awaited<ReturnType<typeof api.listAutoBackups>>>([]);
   const [restoringPath, setRestoringPath] = useState<string | null>(null);
   const [checkingDb, setCheckingDb] = useState(false);
   const [integrity, setIntegrity] = useState<DbIntegrityResult | null>(null);
+  const [auditing, setAuditing] = useState(false);
+  const [auditReport, setAuditReport] = useState<PrivacyAuditReport | null>(null);
+  const [checkingMig, setCheckingMig] = useState(false);
+  const [checklist, setChecklist] = useState<MigrationChecklist | null>(null);
   const keepCount = (state.config as AppState['config'] & { autoBackupKeep?: number }).autoBackupKeep ?? 7;
   const load = async () => setList(await api.listAutoBackups());
   useEffect(() => {
@@ -486,6 +490,36 @@ function BackupTab({ state, onChanged }: { state: AppState; onChanged: () => voi
       `Data Dir: ${state.dataDir}`,
     ].join('\n');
     await attempt(() => api.copyText(summary), bi('已复制诊断信息（不含密码或敏感凭据）', 'Copied diagnostics summary (no secrets included)'));
+  };
+  const runPrivacyAudit = async () => {
+    setAuditing(true);
+    try {
+      const r = await attempt(() => api.privacyAudit({ excludePersonal: privacyMode }));
+      if (r) {
+        setAuditReport(r);
+        toast(
+          r.high + r.medium === 0
+            ? bi('敏感信息体检完成：未发现高风险明文凭据', 'Privacy audit clean: no plain secrets found')
+            : bi(`体检完成：${r.high} 项高风险 · ${r.medium} 项提示（已脱敏展示）`, `Audit complete: ${r.high} high · ${r.medium} medium`),
+          r.high > 0 ? 'error' : r.medium > 0 ? 'info' : 'ok',
+        );
+      }
+    } finally {
+      setAuditing(false);
+    }
+  };
+  const runMigrationChecklist = async () => {
+    setCheckingMig(true);
+    try {
+      const r = await attempt(() => api.migrationChecklist({ excludePersonal: privacyMode }));
+      if (r) setChecklist(r);
+    } finally {
+      setCheckingMig(false);
+    }
+  };
+  const exportChecklist = async () => {
+    const r = await attempt(() => api.exportMigrationChecklist({ excludePersonal: privacyMode }));
+    if (r?.file) toast(bi(`已导出换机清单：${r.file}`, `Exported migration checklist: ${r.file}`), 'ok');
   };
   return (
     <div>
@@ -597,6 +631,81 @@ function BackupTab({ state, onChanged }: { state: AppState; onChanged: () => voi
           {!list.length && <tr><td colSpan={3} className="muted pad">{bi('暂无自动备份（运行 1 分钟后自动生成）', 'No automatic backups yet (created after 1 min uptime)')}</td></tr>}
         </tbody>
       </table>
+
+      <div className="diag-card" data-testid="privacy-audit-card">
+        <div className="row between center">
+          <div>
+            <b>{bi('敏感信息体检', 'Sensitive Info Audit')}</b>
+            <div className="muted small">{bi('仅在本机只读扫描：明文口令文件、API Key、私钥、身份证与银行卡（结果自动脱敏）。', 'Offline read-only scan for plaintext credential files, API keys, private keys, and IDs (masked output).')}</div>
+          </div>
+          <button type="button" className="btn btn-sm" disabled={auditing} onClick={() => void runPrivacyAudit()} data-testid="privacy-audit-run">
+            <Icon name="lock" size={13} /> {auditing ? bi('体检中…', 'Scanning…') : bi('一键体检', 'Run Audit')}
+          </button>
+        </div>
+        {auditReport && (
+          <div style={{ marginTop: 10 }}>
+            <div className="muted small" data-testid="privacy-audit-summary">
+              {bi(
+                `高风险 ${auditReport.high} · 提示 ${auditReport.medium} · 已扫描 ${auditReport.counts.files} 文件 / ${auditReport.counts.kb} 知识 / ${auditReport.counts.mindmaps} 导图 / ${auditReport.counts.projects} 看板`,
+                `${auditReport.high} high · ${auditReport.medium} notices · Scanned ${auditReport.counts.files} files / ${auditReport.counts.kb} KB / ${auditReport.counts.mindmaps} maps / ${auditReport.counts.projects} boards`,
+              )}
+            </div>
+            {auditReport.findings.length > 0 && (
+              <div className="audit-list">
+                {auditReport.findings.slice(0, 20).map((f) => (
+                  <div key={f.id} className="audit-row" data-testid="audit-finding-row">
+                    <span className={`audit-sev is-${f.severity}`}>{f.severity === 'high' ? bi('高风险', 'HIGH') : bi('提示', 'WARN')}</span>
+                    <div className="audit-main">
+                      <div><b>{f.title}</b> <code className="audit-mask">{f.maskedPreview}</code></div>
+                      <div className="muted small">{f.location} · {f.advice}</div>
+                    </div>
+                    {f.source === 'file' && f.filePath && (
+                      <button type="button" className="btn btn-xs" onClick={() => void attempt(() => api.revealPath(f.filePath!))}>
+                        {bi('定位', 'Locate')}
+                      </button>
+                    )}
+                    {f.category === 'vault_unlocked' && (
+                      <button type="button" className="btn btn-xs" onClick={() => void attempt(async () => { await api.vaultLock(); toast(bi('已锁定密码保险箱', 'Vault locked'), 'ok'); onChanged(); await runPrivacyAudit(); })}>
+                        {bi('立即锁定', 'Lock Vault')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="diag-card" data-testid="migration-checklist-card">
+        <div className="row between center">
+          <div>
+            <b>{bi('换电脑 / 还电脑检查单', 'PC Migration & Handover Checklist')}</b>
+            <div className="muted small">{bi('汇总数据库体检、最近备份、保险箱 .kdbx 提醒、盘符清单与未还行政物资。', 'Summarizes DB health, latest backup, Vault .kdbx notice, folder paths, and open asset loans.')}</div>
+          </div>
+          <div className="set-row-ctrl">
+            <button type="button" className="btn btn-sm" disabled={checkingMig} onClick={() => void runMigrationChecklist()} data-testid="migration-check-run">
+              <Icon name="review" size={13} /> {checkingMig ? bi('生成中…', 'Checking…') : bi('生成检查单', 'Build Checklist')}
+            </button>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => void exportChecklist()} data-testid="migration-export-md">
+              <Icon name="word" size={13} /> {bi('导出交接清单 (.md)', 'Export (.md)')}
+            </button>
+          </div>
+        </div>
+        {checklist && (
+          <div className="mig-list">
+            {checklist.items.map((it) => (
+              <div key={it.id} className="mig-row" data-testid={`migration-item-${it.id}`}>
+                <span className={`audit-sev is-${it.status === 'ok' ? 'ok' : 'medium'}`}>{it.status === 'ok' ? bi('就绪', 'OK') : bi('注意', 'CHECK')}</span>
+                <div className="audit-main">
+                  <b>{it.label}</b>
+                  <div className="muted small">{it.detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="diag-card" data-testid="diagnostics-card">
         <div className="row between center">

@@ -1835,3 +1835,13 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .help-key-card li{display:flex;align-items:center;gap:8px;justify-content:space-between;font-size:12.5px}
 .help-key-card kbd{font-family:var(--mono,ui-monospace,monospace);font-size:11.5px;padding:2px 6px;border-radius:5px;border:1px solid var(--line);background:var(--raised);color:var(--text);white-space:nowrap}
 .help-key-card span{color:var(--text-2);text-align:right}
+
+/* Sensitive Info Audit & PC Migration Checklist */
+.audit-list,.mig-list{display:grid;gap:6px;margin-top:8px}
+.audit-row,.mig-row{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--raised)}
+.audit-main{flex:1;min-width:0;overflow-wrap:anywhere}
+.audit-mask{font-family:var(--mono,ui-monospace,monospace);font-size:11.5px;padding:1px 5px;border-radius:4px;background:var(--panel);border:1px solid var(--line);color:var(--text-2)}
+.audit-sev{font-size:11px;font-weight:600;padding:2px 6px;border-radius:5px;white-space:nowrap;margin-top:1px}
+.audit-sev.is-high{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-border,var(--warn))}
+.audit-sev.is-medium{background:color-mix(in srgb,var(--warn) 12%,var(--panel));color:var(--warn)}
+.audit-sev.is-ok{background:color-mix(in srgb,var(--ok) 15%,var(--panel));color:var(--ok)}

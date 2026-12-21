@@ -34,7 +34,8 @@ import * as commitments from '../core/commitments';
 import * as expenses from '../core/expenses';
 import * as procurement from '../core/procurement';
 import * as mindmap from '../core/mindmap';
-import { randomUUID } from 'node:crypto';
+import * as privacyAudit from '../core/privacy-audit';
+import { createHash, randomUUID } from 'node:crypto';
 import * as invoices from '../core/invoices';
 import * as trades from '../core/trade';
 import type {FileKind, OrderInput, TradeKind} from '../core/trade-types';
@@ -728,6 +729,59 @@ export class Api {
   }
   dbIntegrityCheck() {
     return checkDbIntegrity(this.store);
+  }
+  privacyAudit(opts: { excludePersonal?: boolean } = {}) {
+    return privacyAudit.runPrivacyAudit(this.store, {
+      excludePersonal: opts.excludePersonal,
+      vaultUnlocked: this.vault.status().unlocked,
+    });
+  }
+  migrationChecklist(opts: { excludePersonal?: boolean } = {}) {
+    const vs = this.vault.status();
+    return privacyAudit.buildMigrationChecklist(this.store, {
+      appVersion: app.getVersion(),
+      dataDir: this.paths.userData,
+      backupsDir: this.paths.backups,
+      vaultExists: vs.exists,
+      vaultUnlocked: vs.unlocked,
+      vaultPath: vs.file,
+      excludePersonal: opts.excludePersonal,
+    });
+  }
+  async exportMigrationChecklist(opts: { excludePersonal?: boolean; targetPath?: string } = {}) {
+    const vs = this.vault.status();
+    const checklist = privacyAudit.buildMigrationChecklist(this.store, {
+      appVersion: app.getVersion(),
+      dataDir: this.paths.userData,
+      backupsDir: this.paths.backups,
+      vaultExists: vs.exists,
+      vaultUnlocked: vs.unlocked,
+      vaultPath: vs.file,
+      excludePersonal: opts.excludePersonal,
+    });
+    const audit = privacyAudit.runPrivacyAudit(this.store, {
+      excludePersonal: opts.excludePersonal,
+      vaultUnlocked: vs.unlocked,
+    });
+    let backupSha256: string | undefined;
+    const latest = listBackups(this.paths.backups)[0];
+    if (latest && fs.existsSync(latest.path)) {
+      backupSha256 = createHash('sha256').update(fs.readFileSync(latest.path)).digest('hex');
+    }
+    const markdown = privacyAudit.formatMigrationChecklistMarkdown(checklist, audit, backupSha256);
+    let file = opts.targetPath;
+    if (!file) {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const r = await dialog.showSaveDialog(win, {
+        title: '导出换电脑与敏感体检清单',
+        defaultPath: `文枢换机与体检清单-${stamp()}.md`,
+        filters: [{ name: 'Markdown 文档', extensions: ['md'] }],
+      });
+      if (r.canceled || !r.filePath) return null;
+      file = r.filePath;
+    }
+    await fsp.writeFile(file, markdown, 'utf8');
+    return { file, markdown };
   }
   async importBackup(source?: string) {
     let file = source;
