@@ -37,6 +37,10 @@ export function call(api:any,name:string,args:any[]){
  ext.tradeList=api.tradeList.bind(api);
  ext.content=api.content;
  if(api.content&&!api.content.textRevisions)api.content.textRevisions=ContentIndex.prototype.textRevisions;
+ if(name==='getState'||name==='dashboard'){
+   const base=api[name]();
+   return {...base,ops:ext.opsSummary()};
+ }
  return ext[name](...args);
 }
 

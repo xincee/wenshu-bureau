@@ -45,6 +45,7 @@ try {
   // 1. Navigate to 行政台账 -> 物料登记与领用
   await page.getByTestId('nav-admin').click();
   await page.getByRole('region', {name:'办公待办'}).waitFor({ timeout: 5000 });
+  await page.getByTestId('domain-items').click();
   await page.getByTestId('admin-tab-items').click();
   await page.getByTestId('admin-item-new').click();
   await page.getByTestId('item-name-input').fill('iPhone 15 拍摄机 #2');
@@ -94,6 +95,7 @@ try {
 
   // 2. Register work phone number & nest multiple social accounts beneath it
   await page.getByTestId('nav-admin').click();
+  await page.getByTestId('domain-handover').click();
   await page.getByTestId('admin-tab-phones').click();
   await page.getByTestId('admin-phone-new').click();
   await page.getByTestId('phone-number-input').fill('138-0013-8801');
@@ -152,6 +154,7 @@ try {
   );
 
   // 4. Return loan and verify stock restores, then run batch checkout + batch return
+  await page.getByTestId('domain-items').click();
   await page.getByTestId('admin-tab-items').click();
   await page.getByTestId('admin-loan-return').first().click();
   await page.getByTestId('return-submit').click();

@@ -75,6 +75,22 @@ export function AdminView({
   onChanged: () => void;
 }) {
   const { isEn, bi } = useLocale();
+  const domains:[string,AdminTab[]][]=[
+    [bi('办公','Office'),['agenda','skills','forms']],
+    [bi('业务与财务','Finance'),['sales','purchases','invoices','expenses','counterparties']],
+    [bi('人事与交接','People'),['handover','hr','phones']],
+    [bi('资产与采购','Assets'),['items','procurement','commitments','seals']],
+  ];
+  const labels:Record<AdminTab,string>={
+    agenda:bi('办公待办','Work Queue'),skills:bi('办公技能','Office Skills'),forms:bi('自动制表与归档','Forms & Archive'),
+    sales:bi('销售台账','Sales'),purchases:bi('供应商付款','Purchases'),invoices:bi('发票档案','Invoices'),
+    expenses:bi('报销与备用金','Expenses & Advances'),counterparties:bi('客户/达人往来','Counterparties'),
+    hr:bi('员工花名册','HR Roster'),handover:bi('按人交接清单','Handover'),
+    phones:bi('手机号与社媒','Phones & Social')+' ('+state.admin.phoneCount+')',
+    items:bi('物料登记与领用','Supplies & Assets')+' ('+state.admin.itemCount+')',
+    procurement:bi('请购与比价','Procurement'),commitments:bi('周期与车辆台账','Commitments & Fleet'),
+    seals:bi('公章与用印','Seals & Stamping')+' ('+state.admin.sealCount+')'
+  };
   const [formKey,setFormKey]=useState('');
   const [procPrefillItem, setProcPrefillItem] = useState<AdminItem | null>(null);
   const sanitizeTab = useCallback(
@@ -289,50 +305,15 @@ export function AdminView({
     <div className="page v5-admin" data-testid="admin">
       <div className="office-mast">
         <h2>{bi('行政台账', 'Office records')}</h2>
-        <nav className="office-nav v5-office-nav-groups" aria-label={bi('办公模块', 'Office Modules')}>
-          <div className="v5-office-nav-row">
-            <span className="v5-office-nav-label">{bi('业务与财务', 'Business & Finance')}</span>
-            <button data-testid="admin-tab-agenda" className={tab==='agenda'?'on':''} onClick={()=>setTab('agenda')}>{bi('办公待办','Work Queue')}</button>
-            <button data-testid="admin-tab-skills" className={tab==='skills'?'on':''} onClick={()=>setTab('skills')}>{bi('办公技能','Office Skills')}</button>
-            <button data-testid="admin-tab-invoices" className={tab==='invoices'?'on':''} onClick={()=>setTab('invoices')}>{bi('发票档案','Invoices')}</button>
-            <button data-testid="admin-tab-sales" className={tab==='sales'?'on':''} onClick={()=>setTab('sales')}>{bi('销售台账','Sales')}</button>
-            <button data-testid="admin-tab-purchases" className={tab==='purchases'?'on':''} onClick={()=>setTab('purchases')}>{bi('供应商付款','Purchases')}</button>
-            <button data-testid="admin-tab-forms" className={tab === 'forms' ? 'on' : ''} onClick={() => setTab('forms')}>{bi('自动制表与归档','Forms & Archive')}</button>
-            {!privacyMode && (
-              <button data-testid="admin-tab-expenses" className={tab === 'expenses' ? 'on' : ''} onClick={() => setTab('expenses')}>
-                {bi('报销与备用金', 'Expenses & Advances')}
-              </button>
-            )}
-          </div>
-          <div className="v5-office-nav-row">
-            <span className="v5-office-nav-label">{bi('人事与行政', 'HR & Admin')}</span>
-            {!privacyMode && (
-              <button data-testid="admin-tab-hr" className={tab === 'hr' ? 'on' : ''} onClick={() => setTab('hr')}>
-                {bi('员工花名册', 'HR Roster')}
-              </button>
-            )}
-            <button data-testid="admin-tab-commitments" className={tab === 'commitments' ? 'on' : ''} onClick={() => setTab('commitments')}>
-              {bi('周期与车辆台账', 'Commitments & Fleet')}
-            </button>
-            <button data-testid="admin-tab-procurement" className={tab === 'procurement' ? 'on' : ''} onClick={() => setTab('procurement')}>
-              {bi('请购与比价', 'Procurement')}
-            </button>
-            <button className={tab === 'phones' ? 'on' : ''} onClick={() => setTab('phones')} data-testid="admin-tab-phones">
-              {bi('手机号与社媒', 'Phones & Social')} ({state.admin.phoneCount})
-            </button>
-            <button className={tab === 'seals' ? 'on' : ''} onClick={() => setTab('seals')} data-testid="admin-tab-seals">
-              {bi('公章与用印', 'Seals & Stamping')} ({state.admin.sealCount})
-            </button>
-            <button className={tab === 'items' ? 'on' : ''} onClick={() => setTab('items')} data-testid="admin-tab-items">
-              {bi('物料登记与领用', 'Supplies & Assets')} ({state.admin.itemCount})
-            </button>
-            <button className={tab === 'counterparties' ? 'on' : ''} onClick={() => setTab('counterparties')} data-testid="admin-tab-counterparties">
-              {bi('客户/达人往来', 'Counterparties')}
-            </button>
-            <button className={tab === 'handover' ? 'on' : ''} onClick={() => setTab('handover')} data-testid="admin-tab-handover">
-              {bi('按人交接清单', 'Handover')}
-            </button>
-          </div>
+        <nav className="ws-office-nav" aria-label={bi('办公模块','Office modules')}>
+          <div className="ws-domains">{domains.map(([name,keys])=>
+            <button type="button" key={name} aria-pressed={keys.includes(tab)}
+              data-testid={'domain-'+keys[0]} onClick={()=>{if(!keys.includes(tab))setTab(keys[0])}}>{name}</button>)}</div>
+          {domains.map(([name,keys])=><div key={name} className="ws-subpages" hidden={!keys.includes(tab)}>
+            {keys.filter(key=>!privacyMode||!['hr','expenses'].includes(key)).map(key=>
+              <button key={key} data-testid={'admin-tab-'+key} className={tab===key?'on':''}
+                aria-current={tab===key?'page':undefined} onClick={()=>setTab(key)}>{labels[key]}</button>)}
+          </div>)}
         </nav>
       </div>
 

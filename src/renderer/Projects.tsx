@@ -2082,10 +2082,10 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
             setSel(new Set([target.id]));
             centerOn(target);
           }}>返回分析卡</button>}
-        {!clue&&orderCards.length>0&&<button className="btn btn-sm" data-testid="order-desk" onClick={()=>setOrderFocus('')}>
+        {orderCards.length>0&&<button className="btn btn-sm" data-testid="order-desk" onClick={()=>setOrderFocus('')}>
           订单决策 · 待处理 {orderCards.filter(it=>orderIssues[it.id]||fulfillment[it.id]||needsDecision(it.meta!.orderDecision!)).length}
         </button>}
-        {!clue&&(comparisonCards.length>0||!readOnly&&!archived&&items.filter(canCompare).length>=2)&&
+        {(comparisonCards.length>0||!readOnly&&!archived&&items.filter(canCompare).length>=2)&&
          <button className="btn btn-sm" data-testid="compare-desk" onClick={()=>comparisonCards.length?showComparisons(true):startComparison()}>
           方案对比{compareDue?' · 待处理 '+compareDue:''}
          </button>}
@@ -2299,7 +2299,7 @@ function BoardCanvas({ projectId, skin, archived, closed, state, dataVersion, on
         {!readOnly && (selItems.length > 0 || edge) && (
           <div className="pb-selbar" role="group" aria-label={edge ? "连线操作" : "选中卡片操作"} onMouseDown={(e) => e.stopPropagation()} data-testid="board-selbar">
             {selItems.length > 0 && <b>已选 {selItems.length}</b>}
-            {!clue&&!archived&&validSelection&&<button className="btn btn-xs" data-testid="compare-selection" onClick={startComparison}>对比方案</button>}
+            {!archived&&validSelection&&<button className="btn btn-xs" data-testid="compare-selection" onClick={startComparison}>对比方案</button>}
             {canPairAnalyze && (
               <button
                 className="btn btn-xs v5-btn-relation"

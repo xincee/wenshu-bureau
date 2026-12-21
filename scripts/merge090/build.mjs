@@ -7,11 +7,11 @@ const d='../wenshu-merge-090/',base=d+'merged/',r=base+'dist/renderer/',read=f=>
 fs.rmSync(base,{recursive:true,force:true});
 fs.cpSync(d+'app',base,{recursive:true});
 const manifest=JSON.parse(read(base+'package.json'));
-write(base+'package.json',JSON.stringify({...manifest,version:'0.10.0'},null,2));
+write(base+'package.json',JSON.stringify({...manifest,version:'0.10.1'},null,2));
 let main=read(base+'dist/main.js'),ui=read(d+'ui.js');
 function change(s,a,b){if(s.split(a).length!==2)throw Error(a+' matches '+(s.split(a).length-1));return s.replace(a,()=>b)}
 const m=(a,b)=>main=change(main,a,b),u=(a,b)=>ui=change(ui,a,b);
-const extra=("restoreBackupFile dbIntegrityCheck invoiceList invoiceDelete invoiceSaveCsv showPathInFolder revealPath openUrl previewDocText retryFailedContent attendanceCarryFixedPay payrollSaveCsv listOfficeSheets hrList hrSave hrDelete hrChecklists hrToggleChecklist hrAddChecklist hrDeleteChecklist hrOffboardingPack hrSummary hrSaveCsv commitList commitSave commitDelete commitLogs commitComplete commitSummary commitSaveCsv advList advSave advDelete advSettle expList expGet expSave expSetStatus expDelete expSummary expSaveCsv expCreateForm reqList reqGet reqSave reqDelete reqSaveQuote reqDeleteQuote reqSelectQuote reqSetStatus reqReceive reqSummary reqSaveCsv reqCreateForm decisionAgenda recheckOrder saveComparison recordOrderChoice previewOrderCard postOrderCard boardFileTextState customerLog lineRules ledgerSettings attendanceMonth chooseOfficeSheet officeSheets projectTemplates projectReviewFocus projectScheduleDecision latticeFileDates latticeFileValues retryBoardText getBoard previewProjectShare previewShareDiagram discardShareDiagram saveProjectShare boardHarvestAnalyze boardHarvestApply boardAnalyzeRelation latticeFileRecovery projectDeadlineLimit projectBudgetLimit latticeFileCheck latticePreview latticeRun latticeRevoke latticeReview boardAnalyzeSynthesis boardDiscoverConnections boardUpdateItemMeta").split(" ");
+const extra=("getState dashboard restoreBackupFile dbIntegrityCheck invoiceList invoiceDelete invoiceSaveCsv showPathInFolder revealPath openUrl previewDocText retryFailedContent attendanceCarryFixedPay payrollSaveCsv listOfficeSheets hrList hrSave hrDelete hrChecklists hrToggleChecklist hrAddChecklist hrDeleteChecklist hrOffboardingPack hrSummary hrSaveCsv commitList commitSave commitDelete commitLogs commitComplete commitSummary commitSaveCsv advList advSave advDelete advSettle expList expGet expSave expSetStatus expDelete expSummary expSaveCsv expCreateForm reqList reqGet reqSave reqDelete reqSaveQuote reqDeleteQuote reqSelectQuote reqSetStatus reqReceive reqSummary reqSaveCsv reqCreateForm decisionAgenda recheckOrder saveComparison recordOrderChoice previewOrderCard postOrderCard boardFileTextState customerLog lineRules ledgerSettings attendanceMonth chooseOfficeSheet officeSheets projectTemplates projectReviewFocus projectScheduleDecision latticeFileDates latticeFileValues retryBoardText getBoard previewProjectShare previewShareDiagram discardShareDiagram saveProjectShare boardHarvestAnalyze boardHarvestApply boardAnalyzeRelation latticeFileRecovery projectDeadlineLimit projectBudgetLimit latticeFileCheck latticePreview latticeRun latticeRevoke latticeReview boardAnalyzeSynthesis boardDiscoverConnections boardUpdateItemMeta").split(" ");
 m('this.lastContent = { id: Number(r.id), name: String(r.name),','this.emit({type:"file-text-updated",fileId:Number(r.id)});this.lastContent = { id: Number(r.id), name: String(r.name),');
 m('this.lastContent = { id, name: String(f?.name ?? ""),','this.emit({type:"file-text-updated",fileId:id});this.lastContent = { id, name: String(f?.name ?? ""),');
 console.log(extra.join(' '));
@@ -104,7 +104,7 @@ u('各保留最近 7 份。完整备份可以','按所选份数轮换保留。�
 u('the last 7 of each are kept','retention follows your selection');
 u('先在左侧「添加文件夹」','先用顶部「添加文件夹」');
 u('可在左侧「整理记录」','可在「更多工具 → 整理记录」');
-u('## 0.9.0（2026-12）','## 0.10.0（2026-12）\n- 左侧保留五个常用入口。文件夹和收件箱在文件中心，其余模块可从工作台搜索。\n- 业务订单支持按成交和实际发货月份筛选。修正 Excel 回款公式列位置。\n- 行政台账可查报销关联，考勤支持同步花名册。\n\n## 0.9.0（2026-12）');
+u('## 0.9.0（2026-12）','## 0.10.1（2026-12）\n- 补齐办公预警、快捷入口联动、多选拖出与文字识别重试。行政模块分组显示。\n- 左侧保留五个常用入口。文件夹和收件箱在文件中心，其余模块可从工作台搜索。\n- 业务订单支持按成交和实际发货月份筛选。修正 Excel 回款公式列位置。\n- 行政台账可查报销关联，考勤支持同步花名册。\n\n## 0.9.0（2026-12）');
 write(base+'dist/main.js',main);
 const launch='(0, PA.createRoot)(document.getElementById("root")).render((0, FA.jsx)(_A, {}));';
 u('za.length > 0 && (0, me.jsxs)("div", { className: "trade-ship"',`o&&e.sale&&(0,me.jsx)("div",{className:"trade-grid",children:Object.entries(${JSON.stringify(fields)}).filter(([k])=>e.sale[k]).map(([k,v])=>(0,me.jsxs)("div",{children:[v,"　",k==="closedAt"?e.sale[k].replace("T"," "):e.sale[k]]},k))}),za.length > 0 && (0, me.jsxs)("div", { className: "trade-ship"`);
@@ -123,7 +123,7 @@ const code=await es.build({entryPoints:['scripts/merge090/unified.tsx'],bundle:t
 u(launch,`window.wsLocale=Je;window.wsReact={core:ht(),jsx:_e()}; window.wsExtract=async text=>{const approval=await ml({purpose:"trade-extract",text});return approval?await A.tradeExtract(text,approval):null};window.wsOrders=wE;window.wsTools=MA;
 ${code.outputFiles[0].text}
 ${launch}`);
-u('(0, G.jsx)(IE, { state: e, onGo: aa,','(0, G.jsx)(Unified.Home, { refreshProjects:()=>et(),showCard:(id,item)=>{Be({kind:"project",id,item});ca()},open:(type,orderId)=>N({type,orderId}),state: e, onGo: aa,');
+u('(0, G.jsx)(IE, { state: e, onGo: aa,','(0, G.jsx)(Unified.Home, { navigate:Be,openSeal:sealId=>N({type:"seal",sealId}),refreshProjects:()=>et(),showCard:(id,item)=>{Be({kind:"project",id,item});ca()},open:(type,orderId)=>N({type,orderId}),state: e, onGo: aa,');
 u('(0, G.jsx)(MA, { projectId: n.id,','(0, G.jsx)(Unified.Project, { openOrder:Ke?undefined:(orderId)=>N({type:"business",orderId}),projectId: n.id,');
 u('b?.type === "seal" && (0, G.jsx)(RE,','(0,G.jsx)(Unified.Hosts,{}),!Ke&&["business","payroll","attendance"].includes(b?.type)&&(0,G.jsx)(Unified.Office,{state:e,type:b.type,contacts:b.contacts,orderId:b.orderId,onClose:()=>{N(null);window.dispatchEvent(new Event("sales-update"))}},b.type),b?.type === "seal" && (0, G.jsx)(RE,');
 const social='(0, G.jsx)(Qa, { icon: "share", label: ue("社媒素材"';
@@ -143,6 +143,12 @@ const closeOrder='(0, st.jsx)("button", { onClick: i, children: "关闭" })] }),
 u(closeOrder,'(0,st.jsxs)("div",{className:"ws-order-actions",children:[(0,st.jsx)("button",{onClick:i,children:"关闭"}),'+action+']})] }), r && s && !t');
 u('(0, G.jsxs)("nav", { className: "sidebar", children:', '(0, G.jsxs)(Unified.Sidebar, { nav:n,modal:b,privateMode:Ke,english:ce==="en",go:N, children:');
 u('title: d ?? a, "data-testid": p, children: [e ?', 'title: d ?? a, role:"button", tabIndex:m?-1:0, "aria-current":s?"page":void 0, onKeyDown:event=>{if(!m&&event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){event.preventDefault();event.currentTarget.click()}}, "data-testid": p, children: [e ?');
+u('go: Yi, onSelect: (L) => u(L)', 'go:route=>route.kind==="admin"?Be({kind:"admin",open:{tab:route.tab,id:route.recordId}}):Yi(route), onSelect: (L) => u(L)');
+u('function ZD({ f: e, selected:', 'function ZD({ dragIds, f: e, selected:');
+u('window.suku.startDrag([e.id])','window.suku.startDrag(dragIds||[e.id])');
+u('(0, tt.jsx)(ZD, { f: q,','(0, tt.jsx)(ZD, { dragIds:t.has(q.id)?[...t]:[q.id],f: q,');
+u('re && re.total > re.done && (0, G.jsxs)("span", { className: "scan-status"', '(0,G.jsx)(Unified.FailedText,{status:re,english:ce==="en"}),re && re.total > re.done && (0, G.jsxs)("span", { className: "scan-status"');
+u('n.kind === "home" && !e.roots.length ?', 'n.kind === "home" && !e.roots.length && !Unified.hasOfficeWork(e.ops,Ke) ?');
 // Swap only views with matching contracts. Preserve legacy sales, split shipments and full backups.
 for(const [native,view] of Object.entries({Dx:'HomeView',tT:'WorkLogView',Vx:'RulesView',Nx:'SocialView',DE:'VaultView',xx:'KnowledgeView',Ix:'Detail',$x:'QuickLook',vx:'RemindersView'})){
  u('(0, G.jsx)('+native+', {','(0, G.jsx)(Unified.'+view+', {'+(native==='Dx'?'privacyMode:Ke,':native==='vx'?'onNavigate:route=>Be(route.kind==="project"?{kind:"project",id:route.projectId,item:route.itemId}:route.kind==="admin"?{kind:"admin",open:{tab:route.tab,id:route.recordId}}:{kind:"social"}),':''));

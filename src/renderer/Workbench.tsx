@@ -37,11 +37,13 @@ interface WbCard {
 export function WorkbenchView({
   state,
   onGo,
+  openSection,
   onNewProject,
   onOpenSealStudio,
   privacyMode = false,
 }: {
   state: AppState;
+  openSection?: (id:string)=>void;
   onGo: (target: WorkbenchTarget) => void;
   onNewProject: () => void;
   onOpenSealStudio: () => void;
@@ -260,7 +262,15 @@ export function WorkbenchView({
 
   const [query,setQuery]=React.useState('');
   const term=query.trim().toLowerCase();
-  const matching=groups.map(g=>({...g,cards:g.cards.filter(c=>[g.title,c.title,c.desc].join(' ').toLowerCase().includes(term))}));
+  const aliases:Record<string,string>={payroll:'工资 工资条 月薪 奖金 五险一金 工资核算 salary',attendance:'打卡 排班 请假 缺勤 加班',business:'业务 订单编号 货款 首付款 尾款 运费 型号 客户跟进',hr:'员工档案 劳动合同 社保 入职 离职',dupes:'重复文件 去重'};
+  const shortcuts=[
+    ['inbox','收件箱','Inbox'],['agenda','办公待办','Work queue'],['skills','办公技能','Office skills'],
+    ['forms','自动制表与归档 签字单据库','Forms & archive'],['sales','销售台账','Sales'],['purchases','供应商付款','Purchases'],
+    ['invoices','发票档案','Invoices'],['phones','手机号与社媒','Phones & social'],['items','物料登记与领用','Supplies'],
+    ['seals','公章与用印','Seals'],['counterparties','客户/达人往来','Counterparties'],['handover','按人交接清单','Handover']
+  ].filter(row=>term&&openSection&&row.join(' ').toLowerCase().includes(term));
+  const urgent=groups.flatMap(g=>g.cards).filter(c=>c.warn&&c.badge);
+  const matching=groups.map(g=>({...g,cards:g.cards.filter(c=>[g.title,c.title,c.desc,aliases[c.id]].join(' ').toLowerCase().includes(term))}));
   return (
     <div className="page v5-workbench" data-searching={!!term} data-testid="workbench-page">
       <div className="home-head">
@@ -269,7 +279,9 @@ export function WorkbenchView({
         </div>
         <input type="search" aria-label={bi('查找功能','Find a tool')} placeholder={bi('查找功能，如考勤、报销','Find a tool')} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){setQuery('');e.stopPropagation()}}}/>
       </div>
-      {term&&!matching.some(g=>g.cards.length>0)&&<p role="status">{bi('没有匹配的功能','No tools found')} <button className="btn" onClick={()=>setQuery('')}>{bi('显示全部','Show all')}</button></p>}
+      {shortcuts.length>0&&<div className="ws-links">{shortcuts.map(([id,cn,en])=><button className="btn" key={id} data-testid={'find-'+id} onClick={()=>openSection?.(id)}>{bi(cn,en)} ↗</button>)}</div>}
+      {!term&&urgent.length>0&&<section className="ws-links"><strong>{bi('优先处理','Needs attention')}</strong>{urgent.map(c=><button key={c.id} className="btn" onClick={c.onClick}>{c.title} · {c.badge}</button>)}</section>}
+      {term&&!shortcuts.length&&!matching.some(g=>g.cards.length>0)&&<p role="status">{bi('没有匹配的功能','No tools found')} <button className="btn" onClick={()=>setQuery('')}>{bi('显示全部','Show all')}</button></p>}
 
       {matching.filter(g=>g.cards.length).map((g) => (
         <section key={g.id} className="v5-wb-section" data-testid={`wb-group-${g.id}`}>

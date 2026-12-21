@@ -106,6 +106,7 @@ try {
 
   // 1. Navigate to 公章与用印 tab & record cabinet seal
   await page.getByTestId('nav-admin').click();
+  await page.getByTestId('domain-items').click();
   await page.getByTestId('admin-tab-seals').click();
   await page.getByTestId('admin-seal-card').filter({ hasText: '文枢贸易公章' }).waitFor({ timeout: 5000 });
 

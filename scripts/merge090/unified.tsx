@@ -1,7 +1,4 @@
-import {ProcurementDesk} from '../../src/renderer/ProcurementDesk';
-import {ExpenseDesk} from '../../src/renderer/ExpenseDesk';
-import {CommitmentsDesk} from '../../src/renderer/CommitmentsDesk';
-import {HrRosterView} from '../../src/renderer/HrRoster';
+import {AdminView} from '../../src/renderer/Admin';
 import React,{useState,useEffect} from 'react';
 import {WorkbenchView} from '../../src/renderer/Workbench';
 import {ProjectView} from '../../src/renderer/Projects';
@@ -15,19 +12,24 @@ const Orders=(window as any).wsOrders,MA=(window as any).wsTools;
 export function Hosts(){return <><ConfirmHost/><PromptHost/><ContextMenuHost/><Toasts/></>}
 export function Home(p:any){
  const [tab,choose]=useState(''),[revision,bump]=useState(0);
- const pages:Record<string,[string,React.ComponentType<any>]>={hr:['员工花名册',HrRosterView],commitments:['到期事项与车辆',CommitmentsDesk],expenses:['报销与备用金',ExpenseDesk],procurement:['请购与比价',ProcurementDesk]};
- const [label,Page]=pages[tab]||[];
+ const pages:Record<string,string>={hr:'员工花名册',commitments:'到期事项与车辆',expenses:'报销与备用金',procurement:'请购与比价'};
+ const label=pages[tab];
+ const leave=(key:string)=>{choose('');p.onGo(key)};
  useEffect(()=>{if(p.privacyMode)choose('')},[p.privacyMode]);
  return <OrderLink.Provider value={p.privacyMode?undefined:id=>p.open('business',id)}>
-  <WorkbenchView {...p} onGo={(k:any)=>pages[k]?choose(k):['business','attendance','payroll'].includes(k)?p.open(k):p.onGo(k)}/>
-  {Page&&!p.privacyMode&&<Modal title={label} width={1200} onClose={()=>choose('')}>
-   <div style={{maxHeight:'74vh',overflow:'auto'}}><Page dataVersion={revision} onSelectFile={(id:number)=>api.openFile(id)} onChanged={()=>bump(x=>x+1)}/></div>
+  <WorkbenchView {...p} openSection={key=>p.navigate(key==='inbox'?{kind:'inbox'}:{kind:'admin',open:{tab:key}})} onGo={(k:any)=>pages[k]?choose(k):['business','attendance','payroll'].includes(k)?p.open(k):p.onGo(k)}/>
+  {label&&!p.privacyMode&&<Modal title={label} width={1200} onClose={()=>choose('')}>
+   <div className="ws-office-dialog" style={{height:'72vh',overflow:'auto'}}>
+    <AdminView initialTab={tab as React.ComponentProps<typeof AdminView>['initialTab']} state={p.state}
+     dataVersion={revision} onSelectFile={id=>api.openFile(id)} onChanged={()=>{bump(x=>x+1);p.refreshProjects()}}
+     onOpenSocial={()=>leave('social')} onOpenVault={()=>leave('vault')} onOpenSealStudio={id=>{choose('');p.openSeal(id)}}/>
+   </div>
   </Modal>}
  </OrderLink.Provider>
 }
 export function Project(p:any){
  const [tools,show]=useState(false),[revision,update]=useState(0);
- if(p.state.projects.find((x:any)=>x.id===p.projectId)?.boardSkin==='clue')return <MA {...p}/>;
+
  return <><OrderLink.Provider value={p.openOrder}><ProjectView key={revision} {...p} openTools={()=>show(true)}/></OrderLink.Provider>{tools&&<Modal title="图表、情景推演与语义关联" width={1360} onClose={()=>{show(false);update(v=>v+1);p.onChanged()}}>
  <div style={{height:'72vh',display:'flex',flexDirection:'column'}}><MA {...p}/></div></Modal>}</>
 }
@@ -183,4 +185,23 @@ export function Integrity({state,refresh,backups}:{state:any;refresh:()=>void;ba
   catch(e){setResult(String(e))}
   finally{lock(false)}
  }}>恢复快照</button></div>)}</details>}</>
+}
+
+export function FailedText({status,english}:any){
+ const [busy,setBusy]=useState(false);
+ const [message,setMessage]=useState('');
+ const count=status?.errors??status?.roots?.reduce((n:number,r:any)=>n+Number(r.errors||0),0);
+ if(!count)return null;
+ return <span className="scan-status warn-text" data-testid="content-errors" role="status">
+  {english?'OCR failed '+count:'识别失败 '+count}
+  <button className="link" disabled={busy} onClick={async()=>{
+   setBusy(true);
+   try{const n=await api.retryFailedContent();setMessage((english?'Queued ':'已排队 ')+n)}
+   catch(e){setMessage(String(e))}finally{setBusy(false)}
+  }}>{english?'Retry':'重试'}</button>{message}
+ </span>
+}
+export function hasOfficeWork(ops:any,privacy:boolean){
+ return ops&&(ops.agendaTotal||ops.commitOverdue||ops.commitDue30||ops.procInFlight||
+   (!privacy&&(ops.hrAlerts||ops.expPending||ops.advOpen)));
 }

@@ -28,6 +28,10 @@ await desktopTest('directory',async({page,snap,call})=>{
     const tabs=await page.locator('[data-testid^=admin-tab-]').evaluateAll(nodes=>nodes.map(n=>n.dataset.testid));
     assert.ok(tabs.length===15);
     for(const tab of tabs){
+      if(!await el(tab).isVisible()){
+        const index=await el(tab).evaluate(n=>Array.from(n.parentElement.parentElement.children).indexOf(n.parentElement)-1);
+        await page.locator('.ws-domains button').nth(index).click();
+      }
       await el(tab).click();
       if(tab==='admin-tab-invoices')await el('invoice-export-csv').waitFor();
       assert.equal(await el(tab).getAttribute('class'),'on');

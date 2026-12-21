@@ -1,6 +1,6 @@
-## 重建 v0.10.0 双平台整合版
+## 重建 v0.10.1 双平台整合版
 
-整合包沿用 0.9.0 桌面运行文件。侧栏和单据核对在本目录实现。工作台、行政、人事、薪资和项目看板引用 src/renderer 组件。订单继续使用桌面运行文件中的多行产品与分批发货模块。侧栏版本、应用内版本、Mac 应用版本和发布标签均为 0.10.0。
+整合包沿用 0.9.0 桌面运行文件。侧栏和单据核对在本目录实现。工作台、行政、人事、薪资和项目看板引用 src/renderer 组件。订单继续使用桌面运行文件中的多行产品与分批发货模块。侧栏版本、应用内版本、Mac 应用版本和发布标签均为 0.10.1。
 
 ## 在项目根目录重建
 
@@ -36,7 +36,7 @@ node scripts/merge090/guide.mjs qa-release.log suite-release.log
 node scripts/merge090/check-guide.mjs
 ```
 
-构建产物位于 `../wenshu-merge-090`。Mac 版本使用本机 Electron 和临时签名。运行 `python3 scripts/merge090/package.py` 会用整合包替换桌面同名 Windows 压缩包，内含使用说明及已生成的离线图文指南。将通过验收的 Mac 应用复制到桌面后，再运行 `python3 scripts/merge090/verify-packages.py`。本轮核验脚本还会检查 `before-read` 中备份的旧产物。
+构建产物位于 `../wenshu-merge-090`。Mac 版本使用本机 Electron 和临时签名。运行 `python3 scripts/merge090/package.py` 会用整合包替换桌面同名 Windows 压缩包，内含使用说明及已生成的离线图文指南。将通过验收的 Mac 应用复制到桌面后，再运行 `python3 scripts/merge090/verify-packages.py`。另运行 `node scripts/merge090/file-recovery.mjs` 验证损坏文档重试和多选拖出事件。此测试在临时应用进程中捕获拖出文件列表，不向外部应用投递。
 
 `verify.mjs` 逐项运行当前目录的桌面测试、集成回归及独立退出检查，分目录保留日志和 results.json。加上脚本短名可以单测，例如 `node scripts/merge090/verify.mjs continuous posting`。图文指南只接受全套通过、应用代码一致且截图新鲜的报告。测试中的模型服务在本机模拟，验证发送范围、引文校验、响应变化及写入限制。独立退出测试使用临时副本，检查不连接调试器的关窗流程。Windows 安装环境仍需单独实机验收。
 

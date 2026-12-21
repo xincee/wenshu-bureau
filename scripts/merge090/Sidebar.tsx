@@ -66,7 +66,7 @@ export function Sidebar({children,nav,modal,go,english,privateMode}:any){
    </button>
    <button className="ws-entry" onClick={()=>go({type:'settings'})}>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
-    {tr('设置','Settings')}<small>v0.10.0</small>
+    {tr('设置','Settings')}<small>v0.10.1</small>
    </button>
   </div>
   <dialog className="ws-drawer" data-panel={panel} aria-label={title} ref={drawer} onClose={()=>setPanel(null)} onClick={e=>{
