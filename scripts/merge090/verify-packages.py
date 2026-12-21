@@ -59,13 +59,19 @@ with ZipFile(win) as z, ZipFile(base / 'original.zip') as orig:
     pe = struct.unpack_from('<I', exe, 0x3c)[0]
     assert exe[pe:pe+4] == b'PE\x00\x00'
     assert struct.unpack_from('<H', exe, pe+4)[0] == 0x8664
-assert digest((base / 'before-read/文枢-整合版.app/Contents/Resources/app.asar').read_bytes()) == digest((base / 'before-read/app.asar').read_bytes())
-with ZipFile(base / 'before-read/文枢-整合版-win-x64.zip') as old:
-    assert old.testzip() is None
+maczip = desktop / '文枢-整合版-mac-arm64.zip'
+with ZipFile(maczip) as z:
+    assert z.testzip() is None
+    files = [n for n in z.namelist() if not n.startswith('__MACOSX/')]
+    packages = [n for n in files if n.endswith('/Contents/Resources/app.asar')]
+    guides = [n for n in files if n.endswith('.html') and '/' not in n.split('/', 1)[1]]
+    assert len(packages) == 1 and z.read(packages[0]) == code
+    assert len(guides) == 1 and z.read(guides[0]) == guide.read_bytes()
+print('Mac ZIP', digest(maczip.read_bytes()))
 print(json.dumps({
     'app_sha256':sha,'mac_cpu':architecture,'codesign_deep_strict':True,
     'win_zip_sha256':digest(win.read_bytes()),'win_cpu':'x64','win_zip_entries':len(names),
     'win_crc_ok':True,'runtime_matches_original':True,'same_app_code':True,
     'windows_runtime_tested':False,'guide_sha256':digest(guide.read_bytes()),
-    'previous_desktop_packages_checked':True,'kit_sha256':digest(kit.read_bytes()),'offline_samples':4
+    'mac_zip_checked':True,'kit_sha256':digest(kit.read_bytes()),'offline_samples':4
 },indent=2))

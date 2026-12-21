@@ -147,3 +147,40 @@ export function TracePanel({id}:any){
  </>}
  </div>
 }
+
+// The installed desktop must use the same review and navigation controls as the source app.
+export {HomeView} from '../../src/renderer/Home';
+export {WorkLogView} from '../../src/renderer/WorkLog';
+export {RemindersView} from '../../src/renderer/Reminders';
+export {KnowledgeView} from '../../src/renderer/Knowledge';
+export {RulesView} from '../../src/renderer/Rules';
+export {SocialView} from '../../src/renderer/Social';
+export {VaultView} from '../../src/renderer/Vault';
+export {QuickLook} from '../../src/renderer/QuickLook';
+export {Detail} from '../../src/renderer/Detail';
+export {AdminView} from '../../src/renderer/Admin';
+export function Integrity({state,refresh,backups}:{state:any;refresh:()=>void;backups:Array<{name:string;path:string}>}){
+ const snapshots=backups.filter(b=>b.name.endsWith('.sukubak'));
+ const [result,setResult]=useState(''),[busy,lock]=useState(false);
+ return <><div className="set-row"><label>自动备份保留份数　<select data-testid="backup-keep-select" disabled={busy} value={state.config.autoBackupKeep??7} onChange={async e=>{
+   lock(true);
+   try{await api.saveConfig({autoBackupKeep:Number(e.target.value)});refresh()}
+   catch(e){setResult(String(e))}
+   finally{lock(false)}
+ }}>{[7,14,30].map(n=><option key={n} value={n}>{n} 份</option>)}</select></label>
+ <button className="btn btn-sm" data-testid="check-db"  disabled={busy} onClick={async()=>{
+  lock(true);
+  try{const r=await api.dbIntegrityCheck();setResult(r.ok?'数据库正常 · '+r.files+' 个文件 · '+r.tables+' 张表':r.details)}
+  catch(e){setResult(String(e))}
+  finally{lock(false)}
+ }}>{busy?'检查中…':'检查数据库完整性'}</button><span role="status">{result}</span></div>
+ {!!snapshots.length&&<details><summary>从自动快照恢复（{snapshots.length}）</summary>
+ {snapshots.map(b=><div className="set-row" key={b.path}><span>{b.name}</span>
+ <button className="btn btn-sm" disabled={busy} onClick={async()=>{
+  if(!window.confirm('从 '+b.name+' 恢复？将替换当前索引、台账与设置，原件不受影响。'))return;
+  lock(true);
+  try{await api.restoreBackupFile(b.path);refresh();setResult('已恢复快照')}
+  catch(e){setResult(String(e))}
+  finally{lock(false)}
+ }}>恢复快照</button></div>)}</details>}</>
+}

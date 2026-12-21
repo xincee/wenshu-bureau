@@ -258,16 +258,20 @@ export function WorkbenchView({
     },
   ];
 
+  const [query,setQuery]=React.useState('');
+  const term=query.trim().toLowerCase();
+  const matching=groups.map(g=>({...g,cards:g.cards.filter(c=>[g.title,c.title,c.desc].join(' ').toLowerCase().includes(term))}));
   return (
-    <div className="page v5-workbench" data-testid="workbench-page">
+    <div className="page v5-workbench" data-searching={!!term} data-testid="workbench-page">
       <div className="home-head">
         <div>
-          <h2>{bi('工作台总览', 'Workbench Overview')}</h2>
-          <p className="muted small">{bi('按场景分组的常用模块', 'Modules grouped by workflow')}</p>
+          <h2>{bi('工作台', 'Workbench')}</h2>
         </div>
+        <input type="search" aria-label={bi('查找功能','Find a tool')} placeholder={bi('查找功能，如考勤、报销','Find a tool')} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){setQuery('');e.stopPropagation()}}}/>
       </div>
+      {term&&!matching.some(g=>g.cards.length>0)&&<p role="status">{bi('没有匹配的功能','No tools found')} <button className="btn" onClick={()=>setQuery('')}>{bi('显示全部','Show all')}</button></p>}
 
-      {groups.map((g) => (
+      {matching.filter(g=>g.cards.length).map((g) => (
         <section key={g.id} className="v5-wb-section" data-testid={`wb-group-${g.id}`}>
           <div className="v5-wb-head">
             <h3>{g.title}</h3>

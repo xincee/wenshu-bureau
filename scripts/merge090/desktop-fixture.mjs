@@ -13,7 +13,7 @@ export async function desktopTest(name,test){
  const errors=[];
  try{
   const executablePath=process.env.WS_MAC_APP||createRequire(import.meta.url)('electron');
-  app=await electron.launch({executablePath,args:process.env.WS_MAC_APP?[]:[path.join(output,'merged.asar')],
+  app=await electron.launch({executablePath,args:[...(process.env.WS_MAC_APP?[]:[path.join(output,'merged.asar')]),...(process.platform==='darwin'?['--use-mock-keychain']:[])],
    env:{...process.env,SUKU_E2E:'1',SUKU_NO_OCR:'1',SUKU_DATA_DIR:data,LANG:'zh_CN.UTF-8'}});
   assert.equal(await app.evaluate(({app})=>app.getPath('userData')),data);
   page=await app.firstWindow();

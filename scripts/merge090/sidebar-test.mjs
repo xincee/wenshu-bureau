@@ -19,8 +19,9 @@ try{
  const side=page.locator('.ws-sidebar');
  await page.setViewportSize({width:1140,height:760});
  await side.waitFor();await el('nav-workbench').click();
- assert.equal(await side.locator('.side-item:visible').count(),6);
+ assert.equal(await side.locator('.ws-pinned > :visible').count(),5);
  await page.screenshot({path:'../wenshu-merge-090/sidebar.png'});
+ await el('section-more').click();
  await el('nav-contacts').focus();
  await page.keyboard.press('Enter');
  await page.locator('.customer-log').waitFor();
@@ -31,13 +32,13 @@ try{
  const verify=async(group,ids)=>{
   await el('section-'+group).click();
   for(const id of ids)await el('nav-'+id).waitFor();
-  assert.equal(await side.locator('.ws-folder>.ws-toggle[aria-expanded=true]').count(),1);
+  assert.equal(await side.locator('dialog[open]').count(),1);
  };
- await verify('notes',['knowledge','worklog']);
- await verify('tools',['rules','versions','batches']);
+
  await verify('files',['home','inbox']);
  await el('side-toggle-folders').click();
- await verify('office',['admin','attendance','payroll','radar','social']);
+ await page.keyboard.press('Escape');
+ await verify('more',['knowledge','worklog','rules','versions','batches','admin','attendance','payroll','radar','social']);
  await page.screenshot({path:'../wenshu-merge-090/sidebar-open.png'});
  await el('nav-attendance').click();await page.locator('.att-calendar').waitFor();
  await page.keyboard.press('Escape');
@@ -48,5 +49,5 @@ try{
  await el("empty-tools").click();
  await el('lattice-open').waitFor();
  assert.deepEqual(errors,[]);
- console.log('PASS six pinned items, keyboard, customers, sales, four groups, attendance, overview, project');
+ console.log('PASS five pinned items, keyboard, customers, sales, two directories, attendance, overview, project');
 }finally{await app?.close();rmSync(root,{recursive:true,force:true})}

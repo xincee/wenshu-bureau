@@ -54,6 +54,7 @@ await run({
 fs.copyFileSync(path.join(root, 'src/renderer/index.html'), path.join(dist, 'renderer/index.html'));
 fs.copyFileSync(path.join(root, 'src/renderer/quick.html'), path.join(dist, 'renderer/quick.html'));
 fs.copyFileSync(path.join(root, 'src/renderer/styles.css'), path.join(dist, 'renderer/styles.css'));
+fs.copyFileSync(path.join(root, 'src/renderer/workspace.css'), path.join(dist, 'renderer/workspace.css'));
 fs.copyFileSync(path.join(root, 'src/renderer/knowledge.css'), path.join(dist, 'renderer/knowledge.css'));
 await run({
   entryPoints: [path.join(root, 'src/renderer/share-canvas.ts')],

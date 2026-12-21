@@ -13,6 +13,20 @@ export function call(api:any,name:string,args:any[]){
   ext=new Api(api.store,api.paths,api.emit,api.reopen,null);
  }
  ext.hooks=api.hooks;
+ if(name==='restoreBackupFile'){
+  const file=args[0];
+  if(!api.listAutoBackups().some((b:any)=>b.path===file&&b.name.endsWith('.sukubak')))throw Error('请从当前快照列表选择');
+  return api.importBackup(file);
+ }
+ if(name==='retryFailedContent'){
+  const root=args[0];
+  if(root!==undefined&&(!Number.isSafeInteger(root)||root<1))throw Error('文件夹编号无效');
+  const filter="text_status = 'error'"+(root?' AND root_id = ?':'');
+  const params=root?[root]:[];
+  const count=api.store.get('SELECT count(*) AS n FROM files WHERE '+filter,params).n;
+  if(count){api.store.run('UPDATE files SET text_status = NULL WHERE '+filter,params);api.pauseContent(false)}
+  return count;
+ }
  Object.defineProperty(ext,'contentPaused',{configurable:true,get:()=>api.contentPaused});
  ext.contentRunning=api.contentRunning;
  ext.kickContent=api.kickContent.bind(api);

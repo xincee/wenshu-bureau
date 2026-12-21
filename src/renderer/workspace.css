@@ -1,0 +1,120 @@
+/* Desktop navigation: keep the rail stable when a directory opens. */
+.sidebar.ws-sidebar{display:flex;flex-direction:column;width:clamp(180px,16vw,220px);padding:20px 12px 12px;gap:18px}
+.ws-sidebar>div{flex:none}
+.ws-sidebar .ws-pinned{display:grid;gap:5px;padding:0;margin:0}
+.ws-sidebar .ws-pinned .side-item,.ws-entry{height:40px;min-height:40px;display:flex;align-items:center;padding:0 13px;gap:12px;font-size:14px;font-weight:500;border-radius:8px}
+.ws-entry,.ws-expand{color:var(--text-2);background:none;cursor:pointer;border:0;font-family:inherit;width:100%;text-align:left}
+.ws-entry svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.ws-entry small,.ws-entry span{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400}
+.ws-entry span{font-size:18px}
+.ws-entry small+span{margin-left:0}
+.ws-entry:hover,.ws-expand:hover{background:var(--side-hover-bg)}
+.ws-entry.active,.ws-entry[aria-expanded=true]{background:var(--primary-soft);color:var(--primary-strong)}
+.ws-sidebar .ws-project{border-bottom:0;margin:0;padding:14px 0}
+.ws-project-title{padding:0 5px 7px 13px;color:var(--muted);font-size:12px}
+.ws-project-title b{font-weight:500}
+.ws-sidebar .ws-project .side-sub-list{margin:0;padding:0;border:0;max-height:max(108px,calc(100vh - 540px));min-height:34px}
+.ws-sidebar .ws-project .side-item{padding-left:13px}
+.ws-expand{padding:8px 13px;color:var(--muted);font-size:12px;border-radius:6px}
+.ws-bottom{margin-top:auto;border-top:1px solid var(--line);padding-top:10px}
+.ws-drawer{position:fixed;inset:0 auto 0 0;margin:auto 0;width:min(360px,65vw);max-height:calc(100vh - 80px);border:1px solid var(--line);border-radius:15px;box-shadow:0 14px 48px #10213825;padding:0 14px 14px;background:var(--panel);color:var(--text);overscroll-behavior:contain;scroll-padding-top:68px}
+.ws-drawer::backdrop{background:#10203218}
+.ws-drawer header{display:flex;justify-content:space-between;align-items:center;padding:14px 10px;background:var(--panel);position:sticky;top:0;z-index:2;border-bottom:1px solid var(--line)}
+.ws-drawer h2{margin:0;font-size:17px}
+.ws-drawer header button{font-size:18px;width:30px;height:30px;padding:0}
+.ws-drawer h3{color:var(--muted);font-size:12px;font-weight:500;margin:16px 12px 6px}
+.ws-drawer .side-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;padding:0}
+.ws-drawer .side-group .side-item{min-width:0;padding:0 8px;gap:7px;font-size:13px}
+.ws-drawer .side-group:has(.side-x),.ws-drawer .side-group:has(.side-toggle){grid-template-columns:1fr}
+.ws-drawer .side-label{min-width:0}
+.ws-sidebar :focus-visible,.v5-wb-card:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+/* One workbench, with searchable groups and a separate reading surface for imports. */
+.page.v5-workbench{gap:20px;padding:22px clamp(16px,2.5vw,40px) 44px}
+.v5-workbench>.home-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0;padding:0}
+.v5-workbench>.home-head h2{margin:0;font-size:22px;font-weight:650}
+.v5-workbench>.home-head input{font:inherit;font-size:13px;width:clamp(180px,24vw,310px);padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
+.v5-workbench[data-searching=true]>.ws-intake:not(:has(.ws-auto[data-view=review])){display:none}
+.v5-workbench .ws-intake{margin:0;padding:18px 20px;border-radius:12px}
+.v5-workbench .ws-auto[data-view=compact]{padding-bottom:14px;margin-bottom:14px}
+.v5-workbench .ws-auto[data-view=compact] .ws-result-head button:nth-child(3){order:-1;background:var(--primary);color:white;padding:8px 14px}
+.v5-workbench .ws-auto[data-view=compact] .ws-result-head>b{order:-2}
+.v5-workbench .ws-intake>.ws-row:last-child{margin-bottom:0}
+.v5-workbench .v5-wb-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:0;background:var(--panel);border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.v5-workbench .v5-wb-card{min-width:0;background:var(--panel);border:0;box-shadow:none;border-radius:0;gap:2px;padding:13px 16px 15px}
+.v5-workbench .v5-wb-card:hover{background:var(--primary-soft);transform:none}
+.v5-workbench .v5-wb-head h3{font-size:15px}
+.v5-workbench .v5-wb-desc{margin-left:36px;line-height:1.55;font-size:12.5px;white-space:normal;overflow-wrap:anywhere}
+.v5-workbench .v5-wb-title{font-size:14px;white-space:normal}
+.v5-workbench .v5-wb-badge{white-space:normal;font-size:12px}
+.ws-result-count{display:flex;gap:6px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;padding:0 4px 12px}
+.ws-results .ws-result-nav button{border-radius:6px;padding:12px 10px;line-height:1.45}
+.ws-results .ws-result-nav button[aria-current=true]{box-shadow:inset 3px 0 var(--primary)}
+.ws-results .ws-current{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:14px;justify-content:space-between}
+.ws-results .ws-current h3{font-size:19px;line-height:1.45}
+.ws-review-detail .ws-auto-list article{font-size:14px;line-height:1.65}
+.ws-result-nav b{font-weight:600}
+.ws-results .ws-review-bar{background:var(--panel)}
+/* Keep the calendar aligned with the ledger and the monthly totals. */
+.att-modal .att-main{font-variant-numeric:tabular-nums}
+.att-modal .att-controls{padding:16px;background:color-mix(in srgb,var(--text) 3%,var(--panel))}
+.att-modal .att-controls label,.att-modal .att-hint,.att-modal .att-caption span,.att-modal .att-controls .muted{color:var(--text-2);line-height:1.6}
+.att-modal .att-caption h3{font-size:21px;letter-spacing:.01em}
+.att-modal .att-main>.att-summary{background:none;border:0;border-radius:0;border-block:1px solid var(--line);padding:14px 0}
+.att-modal .att-stat span{color:var(--text-2)}
+.att-modal .att-stat b{font-size:23px;line-height:1.3;font-weight:600}
+.att-modal .att-calendar{gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.att-modal .att-calendar .att-weekday{background:var(--hr-subtle);padding:9px 0;color:var(--text-2)}
+.att-modal .att-calendar .att-day{border-radius:0;border:none;gap:3px;background:var(--panel)}
+.att-modal .att-calendar .att-day[data-rest=true]{background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
+.att-modal .att-calendar .att-day[data-adjusted=true]{outline:1px dashed var(--primary);outline-offset:-2px}
+.att-modal .att-calendar .att-day:hover{background:var(--primary-soft)}
+.att-modal .att-calendar select{cursor:pointer}
+.att-modal .att-ledger .att-columns{background:var(--hr-subtle);color:var(--text-2);font-weight:600}
+.att-modal .att-ledger .att-day[data-today=true]{box-shadow:inset 3px 0 var(--primary)}
+.att-modal .att-pay .pay-headline strong{font-size:26px;font-variant-numeric:tabular-nums}
+@media(max-width:1000px){
+ .page.v5-workbench{padding:16px;gap:15px}
+ .v5-workbench .ws-intake{padding:12px}
+ .att-modal .att-controls{padding:10px 14px}
+ .ws-results .ws-auto-list article{padding:14px}
+ .ws-result-count{display:none}
+}
+.main,.topbar .search,.topbar .search input{min-width:0}
+.topbar .search input{width:100%}
+@media(max-width:1280px){
+ :root[data-theme^=hazard] .topbar .hz-telemetry{display:none}
+ .topbar .brand{min-width:0}
+ .topbar{gap:12px}
+}
+@media(max-width:1040px){
+ .topbar{gap:8px;padding-inline:10px}
+ .topbar .brand{font-size:0;letter-spacing:0;gap:0}
+ .topbar .top-actions{gap:4px}
+ .topbar .top-actions .btn{padding-inline:8px}
+}
+@media(max-width:840px){
+ .topbar{height:auto;min-height:54px;flex-wrap:wrap;padding-block:7px}
+ .topbar .search{min-width:145px}
+ .topbar .top-actions{flex-wrap:wrap}
+}
+.ws-drawer .side-group .side-item{font-family:inherit}
+.ws-drawer[data-panel=files] .side-group{grid-template-columns:1fr}
+.v5-admin .office-mast{margin-bottom:6px}
+.v5-admin .office-mast h2{font-size:20px}
+.v5-admin .v5-office-nav-groups{border:0;padding:0;gap:4px}
+.v5-admin .v5-office-nav-row{gap:3px;padding:6px 0;border-bottom:1px solid var(--line)}
+.v5-admin .v5-office-nav-row button{font-size:13px;padding:6px 9px;line-height:1.45}
+.v5-admin .v5-office-nav-row button.on{background:var(--primary-soft);color:var(--primary-strong)}
+.v5-admin .v5-office-nav-label{color:var(--muted);font-size:12px;padding-right:12px}
+.v5-workbench .v5-wb-card{box-shadow:0 0 0 .5px var(--line)}
+
+.ws-business .trade-filters label:has(select[aria-label="月份依据"]){display:flex;flex-direction:column;gap:5px}
+.ws-business .trade-filters select[aria-label="月份依据"]{border:0;padding:0;height:auto;font-size:13px;color:var(--text-2);background-color:transparent}
+.ws-business .trade-filters label:has(input[type=month]){min-width:145px}
+.v5-workbench .ws-intake:has(.ws-auto[data-view=review]){padding:14px 16px}
+.v5-workbench .ws-result-head>span{opacity:1}
+@media(max-width:980px){
+ .v5-admin .v5-office-nav-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+ .v5-admin .v5-office-nav-label{grid-column:1/-1;border:0}
+ .v5-admin .v5-office-nav-row button{white-space:normal;overflow-wrap:anywhere}
+}

@@ -346,10 +346,11 @@ export function Auto({orders,refreshSales,salesStatus,open,adopt,occupied,showCa
  {printing&&<ReviewPrint groups={printing} close={()=>preview(null)}/>}
  {!!count&&<div className="ws-results">
  <aside>
+ <div className="ws-result-count"><strong>{grouped.length} 组单据</strong><small>{pending?'待核对 '+pending+' 组':'暂无待核对项'}</small></div>
  <input type="search" aria-label="搜索单据" placeholder="查客户、单号、流水号或文件" value={filter} onChange={e=>changeFilter(e.target.value)}/>
  <div className="ws-switches">{[false,true].map(b=><button key={String(b)} aria-pressed={only===b} onClick={()=>restrict(b)}>{b?'待核对 '+pending:'全部 '+grouped.length}</button>)}</div>
  <div className="ws-result-nav" ref={navRef}>{groups.map(g=><button key={g.key} aria-current={current===g?'true':undefined} onClick={()=>{compare(undefined);proof(undefined);pick(g.key);pickDoc('')}}>
- <b>{g.party||g.number||g.items[0].displayName}</b>{g.tags.length>0&&<span className="ws-reason" title={g.tags.join('、')}>{g.reason}</span>}
+ <b title={g.party||g.number||g.items[0].displayName}>{g.party||g.number||g.items[0].displayName}</b>{g.tags.length>0&&<span className="ws-reason" title={g.tags.join('、')}>{g.reason}</span>}
  <small>{[g.party&&g.number?g.number:g.items[0].type,g.items.length+' 份',g.tasks.length&&g.tasks.every(t=>viewed.has(t.stamp))?'已看过':''].filter(Boolean).join(' · ')}</small></button>)}</div>
  </aside>
  <div className="ws-review-detail"><div className="ws-auto-list" ref={detailRef}>{current&&d?<article key={JSON.stringify([sourceId(d),d.version])}>

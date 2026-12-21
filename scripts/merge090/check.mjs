@@ -41,11 +41,27 @@ try{
  const book=new (createRequire(import.meta.url)('exceljs').Workbook)();
  await book.xlsx.readFile(file);
  assert.deepEqual(book.worksheets[0].getRow(2).values.slice(-2),[100,718]);
+ const flows=book.worksheets[1];
+ assert.deepEqual([1,2,5,6,10,12].map(i=>flows.getCell(1,i).value),['单号','公司','币种','实际金额','状态','回款类型']);
+ assert.equal(flows.getCell('F2').value+flows.getCell('F3').value,818);
+ assert.match(book.worksheets[0].getCell('P2').formula,/!F:F.*!A:A.*!B:B.*!E:E.*!J:J/);
  assert.equal(book.worksheets[3].getRow(2).values.at(-1),'10:54');
  await page.locator('.business-tabs').getByText('客户跟进').click();
  await page.getByText('已回款',{exact:true}).first().waitFor();
  await button('MY-002').click();
  await page.locator('#ws-payment').waitFor();
+ await page.keyboard.press('Escape');
+ if(await page.locator('.ws-business').count())await page.keyboard.press('Escape');
+ await page.getByTestId('nav-business').click();
+ const basis=page.getByLabel('月份依据');
+ const month=page.locator('.ws-business input[type=month]').first();
+ const card=page.locator('.ws-business').getByText('MY-002',{exact:true}).first();
+ await basis.selectOption('shipped');await month.fill('2026-01');await card.waitFor();
+ await month.fill('2026-02');await card.waitFor({state:'hidden'});
+ await basis.selectOption('closed');await month.fill('2026-01');await card.waitFor();
+ const query=page.getByPlaceholder('单号、客户、型号、物流单号');
+ await query.fill('RX-20');await card.waitFor();
+ await query.fill('no-such-model');await card.waitFor({state:'hidden'});
  assert.deepEqual(errors,[]);
  console.log('OK',result)
 }finally{await app?.close();rmSync(root,{recursive:true,force:true})}

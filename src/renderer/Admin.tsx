@@ -288,7 +288,7 @@ export function AdminView({
   return (
     <div className="page v5-admin" data-testid="admin">
       <div className="office-mast">
-        <h2>{bi('行政与业务工作台', 'Office Workspace')}</h2>
+        <h2>{bi('行政台账', 'Office records')}</h2>
         <nav className="office-nav v5-office-nav-groups" aria-label={bi('办公模块', 'Office Modules')}>
           <div className="v5-office-nav-row">
             <span className="v5-office-nav-label">{bi('业务与财务', 'Business & Finance')}</span>

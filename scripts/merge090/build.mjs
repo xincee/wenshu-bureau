@@ -6,10 +6,12 @@ import {execFileSync} from 'node:child_process';
 const d='../wenshu-merge-090/',base=d+'merged/',r=base+'dist/renderer/',read=f=>fs.readFileSync(f,'utf8'),write=fs.writeFileSync;
 fs.rmSync(base,{recursive:true,force:true});
 fs.cpSync(d+'app',base,{recursive:true});
+const manifest=JSON.parse(read(base+'package.json'));
+write(base+'package.json',JSON.stringify({...manifest,version:'0.10.0'},null,2));
 let main=read(base+'dist/main.js'),ui=read(d+'ui.js');
 function change(s,a,b){if(s.split(a).length!==2)throw Error(a+' matches '+(s.split(a).length-1));return s.replace(a,()=>b)}
 const m=(a,b)=>main=change(main,a,b),u=(a,b)=>ui=change(ui,a,b);
-const extra=("attendanceCarryFixedPay payrollSaveCsv listOfficeSheets hrList hrSave hrDelete hrChecklists hrToggleChecklist hrAddChecklist hrDeleteChecklist hrOffboardingPack hrSummary hrSaveCsv commitList commitSave commitDelete commitLogs commitComplete commitSummary commitSaveCsv advList advSave advDelete advSettle expList expGet expSave expSetStatus expDelete expSummary expSaveCsv expCreateForm reqList reqGet reqSave reqDelete reqSaveQuote reqDeleteQuote reqSelectQuote reqSetStatus reqReceive reqSummary reqSaveCsv reqCreateForm decisionAgenda recheckOrder saveComparison recordOrderChoice previewOrderCard postOrderCard boardFileTextState customerLog lineRules ledgerSettings attendanceMonth chooseOfficeSheet officeSheets projectTemplates projectReviewFocus projectScheduleDecision latticeFileDates latticeFileValues retryBoardText getBoard previewProjectShare previewShareDiagram discardShareDiagram saveProjectShare boardHarvestAnalyze boardHarvestApply boardAnalyzeRelation latticeFileRecovery projectDeadlineLimit projectBudgetLimit latticeFileCheck latticePreview latticeRun latticeRevoke latticeReview boardAnalyzeSynthesis boardDiscoverConnections boardUpdateItemMeta").split(" ");
+const extra=("restoreBackupFile dbIntegrityCheck invoiceList invoiceDelete invoiceSaveCsv showPathInFolder revealPath openUrl previewDocText retryFailedContent attendanceCarryFixedPay payrollSaveCsv listOfficeSheets hrList hrSave hrDelete hrChecklists hrToggleChecklist hrAddChecklist hrDeleteChecklist hrOffboardingPack hrSummary hrSaveCsv commitList commitSave commitDelete commitLogs commitComplete commitSummary commitSaveCsv advList advSave advDelete advSettle expList expGet expSave expSetStatus expDelete expSummary expSaveCsv expCreateForm reqList reqGet reqSave reqDelete reqSaveQuote reqDeleteQuote reqSelectQuote reqSetStatus reqReceive reqSummary reqSaveCsv reqCreateForm decisionAgenda recheckOrder saveComparison recordOrderChoice previewOrderCard postOrderCard boardFileTextState customerLog lineRules ledgerSettings attendanceMonth chooseOfficeSheet officeSheets projectTemplates projectReviewFocus projectScheduleDecision latticeFileDates latticeFileValues retryBoardText getBoard previewProjectShare previewShareDiagram discardShareDiagram saveProjectShare boardHarvestAnalyze boardHarvestApply boardAnalyzeRelation latticeFileRecovery projectDeadlineLimit projectBudgetLimit latticeFileCheck latticePreview latticeRun latticeRevoke latticeReview boardAnalyzeSynthesis boardDiscoverConnections boardUpdateItemMeta").split(" ");
 m('this.lastContent = { id: Number(r.id), name: String(r.name),','this.emit({type:"file-text-updated",fileId:Number(r.id)});this.lastContent = { id: Number(r.id), name: String(r.name),');
 m('this.lastContent = { id, name: String(f?.name ?? ""),','this.emit({type:"file-text-updated",fileId:id});this.lastContent = { id, name: String(f?.name ?? ""),');
 console.log(extra.join(' '));
@@ -41,9 +43,15 @@ m('ledger.addRow(headers);','if(sales)headers.push(...'+JSON.stringify(Object.va
 m('v.products, v.due, v.note] :','v.products,v.due,v.note,...'+keys+'.map(k=>s?.[k]||""),...["首付款","尾款"].map(k=>v.transfers.filter(t=>!t.voidReason&&t.paymentKind===k).reduce((a,t)=>a+t.cents,0)/100)] :');
 m('ships.addRow(shipHeaders);','ships.addRow([...shipHeaders,"发货时间"]);');
 m('sh.voidReason || ""]);','sh.voidReason || "",sh.time||""]);');
-m('flow.addRow(["\\u5355\\u53F7",','flow.addRow(["回款类型","\\u5355\\u53F7",');
-m('flow.addRow([v.number,','flow.addRow([sales?t2.paymentKind||"未分类":"",v.number,');
-m('flow.getColumn(6).numFmt','flow.getColumn(7).numFmt');
+// Keep SUMIFS and older spreadsheet importers on their original column positions.
+const flowHeader=main.split('\n').find(line=>line.trim().startsWith('flow.addRow(['));
+m(flowHeader,flowHeader.replace(']);',',"回款类型"]);'));
+m('t2.voidReason || ""]);','t2.voidReason || "",sales?t2.paymentKind||"未分类":""]);');
+u('function wE({ kind: e, ai: t, onOpen: a, initialId: n = "" }) {',
+  'function wE({ kind: e, ai: t, onOpen: a, initialId: n = "" }) { const [dateBasis,setDateBasis]=(0,bn.useState)("ordered");');
+u('(!p || ce.date.startsWith(p))','(!p || (!s || dateBasis==="ordered" ? ce.date.startsWith(p) : dateBasis==="closed" ? ce.sale?.closedAt?.startsWith(p) : ce.shipments.some(sh=>!sh.voidReason&&sh.date?.startsWith(p))))');
+u('s ? "下单月份" : "合同月份"', 's ? (0,ot.jsx)("select",{"aria-label":"月份依据",value:dateBasis,onChange:e=>setDateBasis(e.target.value),children:[["ordered","下单月份"],["closed","成交月份"],["shipped","发货月份"]].map(([value,label])=>(0,ot.jsx)("option",{value,children:label},value))}) : "合同月份"');
+u('[ce.number, ce.sale?.platform, ce.sale?.renderNo, ce.products,','[ce.number,ce.sale?.customerPO,ce.owner,...ce.lines.map(line=>line.model), ce.sale?.platform, ce.sale?.renderNo, ce.products,');
 m('return { lines: [line2], shipments };',`
  if(s?.model)line2.model=s.model;
  if(s?.spec)line2.spec=s.spec;
@@ -89,6 +97,14 @@ main=main.slice(0,first)+`  async tradeImportCommit(kind,sheet,mapping,defaults,
 `+main.slice(last);
 u('A.tradeImportCommit(e, o, r, { company: d, currency: u })','K("tradeImportCommit",e,o,r,{company:d,currency:u},f.token)');
 u('s ? s.file : "可以是以前自己做的台账','s ? s.file+(s.sheets.find(v=>v.name===o)?.remembered?" · 已沿用上次列匹配，请核对预览":" · 成功导入后记住唯一表头的列匹配") : "可以是以前自己做的台账');
+const retention='[7,14,30].includes(cfg.autoBackupKeep)?cfg.autoBackupKeep:7';
+m('{ lastAt: force ? 0 : cfg.lastAutoBackupAt, force }','{keep:'+retention+',lastAt:force?0:cfg.lastAutoBackupAt,force}');
+m('const o = { dbBytes: this.store.export(), app: import_electron4.app.getVersion(), roots: this.fullBackupRoots() };','const cfgKeep=this.store.getConfig().autoBackupKeep;const o={keep:[7,14,30].includes(cfgKeep)?cfgKeep:7,dbBytes:this.store.export(),app:import_electron4.app.getVersion(),roots:this.fullBackupRoots()};');
+u('各保留最近 7 份。完整备份可以','按所选份数轮换保留。完整备份可以');
+u('the last 7 of each are kept','retention follows your selection');
+u('先在左侧「添加文件夹」','先用顶部「添加文件夹」');
+u('可在左侧「整理记录」','可在「更多工具 → 整理记录」');
+u('## 0.9.0（2026-12）','## 0.10.0（2026-12）\n- 左侧保留五个常用入口。文件夹和收件箱在文件中心，其余模块可从工作台搜索。\n- 业务订单支持按成交和实际发货月份筛选。修正 Excel 回款公式列位置。\n- 行政台账可查报销关联，考勤支持同步花名册。\n\n## 0.9.0（2026-12）');
 write(base+'dist/main.js',main);
 const launch='(0, PA.createRoot)(document.getElementById("root")).render((0, FA.jsx)(_A, {}));';
 u('za.length > 0 && (0, me.jsxs)("div", { className: "trade-ship"',`o&&e.sale&&(0,me.jsx)("div",{className:"trade-grid",children:Object.entries(${JSON.stringify(fields)}).filter(([k])=>e.sale[k]).map(([k,v])=>(0,me.jsxs)("div",{children:[v,"　",k==="closedAt"?e.sale[k].replace("T"," "):e.sale[k]]},k))}),za.length > 0 && (0, me.jsxs)("div", { className: "trade-ship"`);
@@ -97,12 +113,14 @@ await es.build({entryPoints:['scripts/merge090/extension.ts'],outfile:base+'dist
 const code=await es.build({entryPoints:['scripts/merge090/unified.tsx'],bundle:true,write:false,globalName:'Unified',define,jsx:'automatic',plugins:[{name:'native',setup(build){
  build.onResolve({filter:/^react(\/jsx-runtime)?$/},a=>({path:a.path,namespace:'shared'}));
  build.onLoad({filter:/.*/,namespace:'shared'},a=>({contents:'module.exports=window.wsReact.'+(a.path==='react'?'core':'jsx')}));
+ build.onLoad({filter:/\/Admin.tsx$/},({path:p})=>({loader:'tsx',contents:change(read(p),"import {TradeDesk} from './TradeDesk';","const TradeDesk=(window as any).wsOrders;")}));
+ build.onLoad({filter:/\/i18n.tsx$/},({path:p})=>({loader:'tsx',contents:change(read(p),'return useContext(LocaleContext);','return (window as any).wsLocale();')}));
  build.onLoad({filter:/\/Projects.tsx$/},({path:p})=>({loader:'tsx',contents:change(read(p),'        <button className="btn btn-sm" onClick={async () => { await boardApi.current?.flush(); setExporting(true); }}',`        <button className="btn btn-sm" data-testid="project-tools" onClick={async()=>{await boardApi.current?.flush();arguments[0].openTools()}}>图表与推演</button>
         <button className="btn btn-sm" onClick={async () => { await boardApi.current?.flush(); setExporting(true); }}`)}));
- build.onLoad({filter:/\/Workbench.tsx$/},({path:p})=>({loader:'tsx',contents:"import {Quick} from '../../scripts/merge090/Quick';\n"+change(read(p),'      {groups.map((g) => (',`      {!privacyMode&&<Quick key={state.dataDir} scope={state.dataDir} open={(id:string)=>arguments[0].open('business',id)} showCard={arguments[0].showCard} refreshProjects={arguments[0].refreshProjects} ready={state.ai.ready}/>}
-      {groups.map((g) => (`)}));
+ build.onLoad({filter:/\/Workbench.tsx$/},({path:p})=>({loader:'tsx',contents:"import {Quick} from '../../scripts/merge090/Quick';\n"+change(read(p),'      {matching.filter(g=>g.cards.length).map((g) => (',`      {!privacyMode&&<Quick key={state.dataDir} scope={state.dataDir} open={(id:string)=>arguments[0].open('business',id)} showCard={arguments[0].showCard} refreshProjects={arguments[0].refreshProjects} ready={state.ai.ready}/>}
+      {matching.filter(g=>g.cards.length).map((g) => (`)}));
 }}]});
-u(launch,`window.wsReact={core:ht(),jsx:_e()}; window.wsExtract=async text=>{const approval=await ml({purpose:"trade-extract",text});return approval?await A.tradeExtract(text,approval):null};window.wsOrders=wE;window.wsTools=MA;
+u(launch,`window.wsLocale=Je;window.wsReact={core:ht(),jsx:_e()}; window.wsExtract=async text=>{const approval=await ml({purpose:"trade-extract",text});return approval?await A.tradeExtract(text,approval):null};window.wsOrders=wE;window.wsTools=MA;
 ${code.outputFiles[0].text}
 ${launch}`);
 u('(0, G.jsx)(IE, { state: e, onGo: aa,','(0, G.jsx)(Unified.Home, { refreshProjects:()=>et(),showCard:(id,item)=>{Be({kind:"project",id,item});ca()},open:(type,orderId)=>N({type,orderId}),state: e, onGo: aa,');
@@ -125,13 +143,24 @@ const closeOrder='(0, st.jsx)("button", { onClick: i, children: "关闭" })] }),
 u(closeOrder,'(0,st.jsxs)("div",{className:"ws-order-actions",children:[(0,st.jsx)("button",{onClick:i,children:"关闭"}),'+action+']})] }), r && s && !t');
 u('(0, G.jsxs)("nav", { className: "sidebar", children:', '(0, G.jsxs)(Unified.Sidebar, { nav:n,modal:b,privateMode:Ke,english:ce==="en",go:N, children:');
 u('title: d ?? a, "data-testid": p, children: [e ?', 'title: d ?? a, role:"button", tabIndex:m?-1:0, "aria-current":s?"page":void 0, onKeyDown:event=>{if(!m&&event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){event.preventDefault();event.currentTarget.click()}}, "data-testid": p, children: [e ?');
+// Swap only views with matching contracts. Preserve legacy sales, split shipments and full backups.
+for(const [native,view] of Object.entries({Dx:'HomeView',tT:'WorkLogView',Vx:'RulesView',Nx:'SocialView',DE:'VaultView',xx:'KnowledgeView',Ix:'Detail',$x:'QuickLook',vx:'RemindersView'})){
+ u('(0, G.jsx)('+native+', {','(0, G.jsx)(Unified.'+view+', {'+(native==='Dx'?'privacyMode:Ke,':native==='vx'?'onNavigate:route=>Be(route.kind==="project"?{kind:"project",id:route.projectId,item:route.itemId}:route.kind==="admin"?{kind:"admin",open:{tab:route.tab,id:route.recordId}}:{kind:"social"}),':''));
+}
+u('(0, G.jsx)(EE, { state: e, dataVersion: Ea, open: n.kind === "admin" ? n.open : void 0,','(0,G.jsx)(Unified.AdminView,{state:e,dataVersion:Ea,privacyMode:Ke,initialTab:n.open?.tab,initialRecordId:n.open?.id,');
+u('n("数据与备份", "Data & Backup") }) }),','n("数据与备份", "Data & Backup") }) }),(0,C.jsx)(Unified.Integrity,{state:e,refresh:t,backups:s}),');
 write(r+'app.js',ui);
 for(const f of ['share-canvas.html','share-canvas.js','share-document.png','theme/file-types.svg','theme/folio.png','theme/bureau.css'])fs.copyFileSync('dist/renderer/'+f,r+f);
+const adminCss=read('src/renderer/v5.css');
+const adminStart=adminCss.indexOf('.v5-office-nav-groups');
+if(adminStart<0)throw Error('administration styles missing');
+fs.appendFileSync(r+'v5.css','\n'+adminCss.slice(adminStart));
+for(const f of ['office-forms.css','office-agenda.css'])write(r+f,read('src/renderer/'+f));
 const localCss=read('src/renderer/styles.css');
 const start=localCss.indexOf('/* Board analysis and source review */');
 if(start<0)throw Error('分析与考勤样式缺失');
 fs.appendFileSync(r+'styles.css','\n'+localCss.slice(start));
-write(r+'theme/bureau.css',read('src/renderer/theme/bureau.css')+'\n'+read('scripts/merge090/quick.css'));
+write(r+'theme/bureau.css',read('src/renderer/theme/bureau.css')+'\n'+read('scripts/merge090/quick.css')+'\n'+read('src/renderer/workspace.css'));
 write(r+'index.html',change(read(r+'index.html'),'</head>','<link rel="stylesheet" href="theme/bureau.css"/></head>'));
 const legacyDir='scripts/merge090/legacy/node_modules/';
 write(base+'OFFICE-NOTICES.txt',fs.readdirSync(legacyDir).filter(n=>!n.startsWith('.')).map(n=>n+'\n'+read(legacyDir+n+(n==='saxes'?'/README.md':'/LICENSE'))).join('\n\n'));

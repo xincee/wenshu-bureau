@@ -4,9 +4,28 @@
 
 **本地优先的智能办公工作台，支持 Windows 和 macOS。** 从一条客户消息开始，把订单、合同、发货和回款串起来。业务、跟单和财务可以围绕同一笔订单核对进度，减少重复录入。
 
-**[下载 Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-win-x64.zip) · [下载 Mac（Apple 芯片）](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-mac-arm64.zip)** · [上手指南](#第一次使用) · [版本记录](https://github.com/xincee/wenshu-bureau/releases) · [问题反馈](https://github.com/xincee/wenshu-bureau/issues) · [English](#english)
+**[下载 Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.0/WenShu-win-x64.zip) · [下载 Mac（Apple 芯片）](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.0/WenShu-mac-arm64.zip)** · [上手指南](#第一次使用) · [版本记录](https://github.com/xincee/wenshu-bureau/releases) · [问题反馈](https://github.com/xincee/wenshu-bureau/issues) · [English](#english)
 
-![文枢销售跟单看板，示例订单按待确认、生产跟进、待发货和已出货分栏](docs/screenshots/sales-board.png)
+![文枢工作台，左侧五个入口，右侧可查找功能、拖入单据或粘贴订单](docs/screenshots/workbench-010.png)
+
+## 新版入口在哪
+
+| 想做什么 | 从这里打开 |
+| --- | --- |
+| 登记订单、联系客户 | 业务管理 → 销售订单或客户跟进 |
+| 找文件、查看导入内容 | 文件中心 → 全部文件、收件箱或文件夹 |
+| 核对工资、报销、比价 | 工作台右上方输入「薪资」「报销」或「比价」 |
+| 找依据、比较方案 | 项目看板 → 打开项目。侧栏直接显示最多三个项目，其余可展开查看 |
+| 看统计、查记录 | 数据总览查看统计。更多工具中可查知识库、工作日志和整理记录 |
+
+<details>
+<summary>查看单据核对和考勤月历（演练数据）</summary>
+
+![单据按客户分组，右侧核对原文差异](docs/screenshots/review-010.png)
+
+![大小周排班与休息日月历](docs/screenshots/attendance-010.png)
+
+</details>
 
 ## 从接单到回款
 
@@ -42,7 +61,7 @@
 <details>
 <summary>业务员如何记订单和客户跟进</summary>
 
-- 打开「工作台 → 行政与运营 → 业务台账」。这里和行政模块中的销售台账共用订单。业务员筛选用于查找记录，没有账号级权限隔离。
+- 打开「业务管理 → 销售订单」。这里和行政模块中的销售台账共用订单。业务员筛选用于查找记录，没有账号级权限隔离。
 - 自定义订单号在同一公司内不可重复，留空可自动编号。客户采购单号单独保存。每单可登记最多 100 行产品，分别填写型号、规格、单位、数量和单价。不同币种分开统计，混合单位请查看 Excel 的「产品明细」工作表。
 - 订单总额按数量乘单价再加运费计算。约定尾款等于订单总额减约定首付款。登记实收流水后才会改变未收款金额。
 - 成交和实际发货时间均按录入的当地时间保存到分钟，不做时区转换。填写实际发货时间后，除已完成订单外会标为已出货。预计发货日不会作为实际发货时间。
@@ -66,20 +85,20 @@
 <details>
 <summary>查看办公待办界面（演示数据）</summary>
 
-![办公待办按回款逾期、发货跟进、付款签批和发票核对分组](docs/screenshots/office-agenda.png)
+![办公待办按回款逾期、发货跟进、付款签批和发票核对分组](docs/screenshots/agenda-010.png)
 
 </details>
 
 ## 第一次使用
 
-### 下载 v0.9.0 整合版
+### 下载 v0.10.0 整合版
 
 | 平台 | 下载 | 打开方式 |
 | --- | --- | --- |
-| Windows x64 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-win-x64.zip) | 完整解压到新目录，运行 `文枢.exe`。 |
-| macOS · Apple 芯片 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-mac-arm64.zip) | 解压后打开 `文枢-整合版.app`。 |
+| Windows x64 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.0/WenShu-win-x64.zip) | 完整解压到新目录，运行 `文枢.exe`。 |
+| macOS · Apple 芯片 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.0/WenShu-mac-arm64.zip) | 解压后打开 `文枢-整合版.app`。 |
 
-[更新说明](https://github.com/xincee/wenshu-bureau/releases/tag/v0.9.0) · [SHA-256 校验文件](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/SHA256SUMS.txt)
+[更新说明](https://github.com/xincee/wenshu-bureau/releases/tag/v0.10.0) · [SHA-256 校验文件](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.0/SHA256SUMS.txt)
 
 升级前先完整备份并退出旧版。Mac 版使用本地签名，未经 Apple 公证，首次打开时系统可能拦截。Windows 版已校验文件完整性，尚未实机测试。
 
@@ -103,7 +122,7 @@ npm start
 
 运行 `npm run e2e:business` 可验证业务台账、客户跟进及工资对账。运行 Word 导出测试前，请在当前 Python 环境安装 `python-docx`。运行 `npm run e2e:long-document` 可在临时桌面配置中验证长文档预览、同句查找、勾选保留和云端授权边界，无需配置模型。
 
-以上命令启动源码版。桌面整合版还需要独立的运行文件，详见[使用说明](scripts/merge090/说明.md)和[整合与验证记录](scripts/merge090/README.md)。
+以上命令启动基础源码版，版本号与导航界面和下载的整合版不同。体验本页所示界面请使用上方的整合包。桌面整合版还需要独立的运行文件，详见[使用说明](scripts/merge090/说明.md)和[整合与验证记录](scripts/merge090/README.md)。
 
 应用核心逻辑位于 `src/core`，Electron 主进程位于 `src/main`，界面位于 `src/renderer`。
 
@@ -115,4 +134,4 @@ npm start
 
 WenShu Bureau is a local-first desktop workspace for Windows x64 and Apple silicon Macs. Turn messages and documents into draft orders, reconcile shipments and payments, and manage procurement, expenses, attendance and payroll. Compare options on a decision board, check the evidence behind each assumption and schedule a review. AI is optional, with local and remote model support.
 
-Download v0.9.0 for [Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-win-x64.zip) or [macOS on Apple silicon](https://github.com/xincee/wenshu-bureau/releases/download/v0.9.0/WenShu-mac-arm64.zip). Back up your data and quit the previous version before upgrading. The Mac build is ad hoc signed and not notarized. The Windows archive has been verified but has not been tested on Windows hardware. Source code is available under the [MIT License](LICENSE).
+Download v0.10.0 for [Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.0/WenShu-win-x64.zip) or [macOS on Apple silicon](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.0/WenShu-mac-arm64.zip). Back up your data and quit the previous version before upgrading. The Mac build is ad hoc signed and not notarized. The Windows archive has been verified but has not been tested on Windows hardware. Source code is available under the [MIT License](LICENSE).

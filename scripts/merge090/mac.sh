@@ -9,5 +9,8 @@ plutil -replace CFBundleIdentifier -string 'local.wenshu.integrated' "$app/Conte
 for key in CFBundleName CFBundleDisplayName; do
  plutil -replace "$key" -string 文枢 "$app/Contents/Info.plist"
 done
+for key in CFBundleVersion CFBundleShortVersionString; do
+ plutil -replace "$key" -string 0.10.0 "$app/Contents/Info.plist"
+done
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
