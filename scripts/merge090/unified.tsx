@@ -22,7 +22,8 @@ export function Home(p:any){
    <div className="ws-office-dialog" style={{height:'72vh',overflow:'auto'}}>
     <AdminView initialTab={tab as React.ComponentProps<typeof AdminView>['initialTab']} state={p.state}
      dataVersion={revision} onSelectFile={id=>api.openFile(id)} onChanged={()=>{bump(x=>x+1);p.refreshProjects()}}
-     onOpenSocial={()=>leave('social')} onOpenVault={()=>leave('vault')} onOpenSealStudio={id=>{choose('');p.openSeal(id)}}/>
+     onOpenSocial={()=>leave('social')} onOpenVault={()=>leave('vault')} onOpenSealStudio={id=>{choose('');p.openSeal(id)}}
+     onOpenAttendance={()=>{choose('');p.open('attendance')}}/>
    </div>
   </Modal>}
  </OrderLink.Provider>

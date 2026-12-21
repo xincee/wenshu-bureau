@@ -4,7 +4,7 @@ import type { InvoiceClaimInfo, InvoiceDirection, InvoiceRecord } from '../core/
 import type { TradeView } from '../core/trade-types';
 import { useLocale } from './i18n';
 import { finishOcr, tradeOcr } from './trade-ocr';
-import { confirmDialog } from './ui';
+import { attempt, confirmDialog, toast } from './ui';
 
 type InvoiceOrderRef = { id: string; kind: 'sale' | 'purchase'; number?: string };
 type InvoiceListItem = InvoiceRecord & {
@@ -325,6 +325,17 @@ export function InvoiceDesk({
                     <div className="row gap wrap">
                       <button type="button" onClick={() => setEdit({ ...e })}>{bi('核对', 'Verify')}</button>
                       <button type="button" onClick={() => void work(() => api.invoiceLocate(e.id))}>{bi('定位文件', 'Locate')}</button>
+                      {e.ready && !claim && !e.orderIds.length && (
+                        e.direction === '收票' && onOpenExpense ? (
+                          <button type="button" className="link small" onClick={() => onOpenExpense()} data-testid={`invoice-to-expense-${e.id}`}>
+                            {bi('去报销', 'Claim Expense')}
+                          </button>
+                        ) : e.direction === '开票' && onOpenOrder ? (
+                          <button type="button" className="link small" onClick={() => onOpenOrder('sale', '')} data-testid={`invoice-to-order-${e.id}`}>
+                            {bi('核对订单', 'Check Orders')}
+                          </button>
+                        ) : null
+                      )}
                       <button
                         type="button"
                         onClick={() => void handleDelete(e)}

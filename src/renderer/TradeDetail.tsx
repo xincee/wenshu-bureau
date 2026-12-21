@@ -5,6 +5,7 @@ import {ymd} from '../core/calendar';
 import {docChecks,fileKinds,money,standardDocs,type TradeView,type FileKind} from '../core/trade-types';
 import type {Company} from '../core/company-form';
 import {useLocale} from './i18n';
+import {toast} from './ui';
 import {tradeOcr,finishOcr} from './trade-ocr';
 type ContractHandoffApi = typeof api & { revealPath?: (filePath: string) => Promise<void> };
 const handoffApi = api as ContractHandoffApi;
@@ -28,6 +29,9 @@ export function TradeDetail({order:o,company,refresh,onOpen,onEdit,onClose}:Prop
     setGenerated(saved.file);
     setContracts(await api.tradeContracts(o.id));
     msg(saved.created?bi(contractTitle+'已生成并归档。',contractTitle+' generated and archived.'):bi('这笔记录已有相同内容的合同，已找到原草稿。','Identical contract draft already exists; opened existing file.'));
+    if(saved.created){
+      toast(bi('合同已生成','Contract generated'),'ok',{label:bi('收进文件库','Save to Library'),onClick:()=>void work(()=>saveContractToLibrary(saved.file))});
+    }
   }
   async function revealContract(file:string){
     if(handoffApi.revealPath){await handoffApi.revealPath(file);}
@@ -97,7 +101,7 @@ export function TradeDetail({order:o,company,refresh,onOpen,onEdit,onClose}:Prop
     <section><h4>{sales?'回款登记':'实际付款登记'}</h4><div className="trade-grid">{!sales&&<label>已签批申请<select aria-label="已签批申请" value={reqId} onChange={e=>{setReqId(e.target.value);const r=cashRequests.find(x=>x.id===e.target.value);setCash(r?(r.remaining/100).toFixed(2):'');}}><option value="">请选择</option>{cashRequests.map(r=><option key={r.id} value={r.id}>{r.reason} · 待付 {money(r.remaining)}</option>)}</select></label>}
     <label>{sales?'本次回款':'本次付款'}<input value={cash} onChange={e=>setCash(e.target.value)}/></label><label>实际到账 / 付款日<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
     <label>回单号 / 凭据编号<input value={reference} onChange={e=>setReference(e.target.value)}/></label><label>关联回单附件<select aria-label="关联回单附件" value={receipt} onChange={e=>setReceipt(e.target.value)}><option value="">无附件</option>{o.files.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>流水备注<input value={cashNote} onChange={e=>setCashNote(e.target.value)}/></label></div>
-    <button disabled={!cash||!reference.trim()||(!sales&&!current)} onClick={()=>void work(async()=>{await api.tradeTransfer(o.id,{token,amount:cash,reference,date,note:cashNote,fileId:receipt,requestId:reqId});setToken(crypto.randomUUID());setCash('');setReference('');setReceipt('');setCashNote('');await refresh();msg('流水已记入台账。');})}>{sales?'登记实际回款':'登记实际付款'}</button>
+    <button disabled={!cash||!reference.trim()||(!sales&&!current)} onClick={()=>void work(async()=>{const wasSettled=o.balance<=0;await api.tradeTransfer(o.id,{token,amount:cash,reference,date,note:cashNote,fileId:receipt,requestId:reqId});setToken(crypto.randomUUID());setCash('');setReference('');setReceipt('');setCashNote('');await refresh();msg('流水已记入台账。');if(!wasSettled)toast(bi('流水已记入台账','Transaction recorded'),'ok');})}>{sales?'登记实际回款':'登记实际付款'}</button>
     {o.transfers.map(t=><div className="trade-request" key={t.id}>{t.date}　<b>{o.currency} {money(t.cents)}</b>　{t.reference}　{t.note}　{t.voidReason?'已冲销 · '+t.voidReason:<button onClick={()=>{setCorrection(t.id);setCorrNote('');}}>冲销</button>}</div>)}</section>
     {correction&&<div className="trade-request"><label>退回字段及修改意见 / 冲销原因<input value={corrNote} onChange={e=>setCorrNote(e.target.value)}/></label><button onClick={()=>setCorrection('')}>取消</button> <button disabled={!corrNote.trim()} onClick={()=>void work(async()=>{if(o.requests.some(r=>r.id===correction))await api.tradeReturn(o.id,correction,corrNote);else await api.tradeVoid(o.id,correction,corrNote);setCorrection('');await refresh();msg('原因已留档。');})}>确认并留档</button></div>}
     <div role="status">{message}</div></fieldset>;

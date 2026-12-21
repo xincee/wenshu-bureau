@@ -13,6 +13,7 @@ import { ensureHrSchema, unlinkHrFiles } from './hr';
 import { ensureCommitmentsSchema, unlinkCommitmentFiles } from './commitments';
 import { ensureExpensesSchema, unlinkExpenseFiles } from './expenses';
 import { ensureProcurementSchema, unlinkProcurementFiles } from './procurement';
+import { ensureMindmapSchema, unlinkMindmapFiles } from './mindmap';
 
 export type StartupView = 'home' | 'workbench' | 'inbox' | 'all';
 const STARTUP_VIEWS: readonly StartupView[] = ['home', 'workbench', 'inbox', 'all'];
@@ -461,6 +462,7 @@ export class Store {
     this.addColumn('projects', 'board_skin', "TEXT DEFAULT 'standard'");
     this.addColumn('projects', 'clue_settings', "TEXT DEFAULT '{}'");
     this.addColumn('projects', 'decision_json', "TEXT DEFAULT ''");
+    ensureMindmapSchema(this);
   }
 
   /** v0.4.5+ administrative registry tables & idempotent v0.4.6 columns. Runs unconditionally so existing DBs upgrade cleanly. */
@@ -645,6 +647,7 @@ export class Store {
       unlinkCommitmentFiles(this, ids);
       unlinkExpenseFiles(this, ids);
       unlinkProcurementFiles(this, ids);
+      unlinkMindmapFiles(this, ids);
     }
     for (const id of ids) {
       this.db.run('DELETE FROM file_tags WHERE file_id = ?', [id]);

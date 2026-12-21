@@ -61,6 +61,7 @@ export function AdminView({
   onOpenSocial,
   onOpenVault,
   onOpenSealStudio,
+  onOpenAttendance,
   onChanged,
 }: {
   state: AppState;
@@ -72,6 +73,7 @@ export function AdminView({
   onOpenSocial: () => void;
   onOpenVault: () => void;
   onOpenSealStudio: (sealId?: number) => void;
+  onOpenAttendance?: () => void;
   onChanged: () => void;
 }) {
   const { isEn, bi } = useLocale();
@@ -92,6 +94,7 @@ export function AdminView({
     seals:bi('公章与用印','Seals & Stamping')+' ('+state.admin.sealCount+')'
   };
   const [formKey,setFormKey]=useState('');
+  const [formReturnTo, setFormReturnTo] = useState<{ label: string; tab: AdminTab } | null>(null);
   const [procPrefillItem, setProcPrefillItem] = useState<AdminItem | null>(null);
   const sanitizeTab = useCallback(
     (next?: AdminTab): AdminTab => {
@@ -103,7 +106,7 @@ export function AdminView({
   );
   const [tab, setActiveTab] = useState<AdminTab>(() => sanitizeTab(initialTab));
   const [recordId,setRecordId] = useState(initialRecordId ?? '');
-  function setTab(next:AdminTab) {setRecordId('');setActiveTab(sanitizeTab(next));}
+  function setTab(next:AdminTab) {setRecordId('');if(next!=='forms')setFormReturnTo(null);setActiveTab(sanitizeTab(next));}
   useEffect(() => {
     if (initialTab) {
       setRecordId(initialRecordId ?? '');
@@ -336,7 +339,7 @@ export function AdminView({
         </div>
       </div>}
 
-      {tab==='skills'?<OfficeSkills ai={state.ai.ready} openForm={key=>{setFormKey(key);setTab('forms');}} openInvoice={id=>{setRecordId(id);setActiveTab('invoices');}}/>:tab==='agenda'?<OfficeAgenda ai={state.ai.ready} version={dataVersion} open={task=>{setRecordId(task.recordId);setActiveTab(task.source);}}/>:tab==='invoices'?<InvoiceDesk initialId={recordId} onOpenExpense={() => setTab('expenses')} onOpenOrder={(kind, id) => { setRecordId(id); setActiveTab(kind === 'sale' ? 'sales' : 'purchases'); }}/>:tab==='sales'||tab==='purchases'?<TradeDesk initialId={recordId} key={tab} kind={tab==='sales'?'销售':'采购'} ai={state.ai.ready} onOpen={key=>{setFormKey(key);setTab('forms');}}/>:tab === 'forms' ? <OfficeForms aiReady={state.ai.ready} initialKey={formKey}/> : tab === 'hr' && !privacyMode ? <HrRosterView dataVersion={dataVersion} onSelectFile={onSelectFile} onOpenTab={(nextTab) => setTab(nextTab as AdminTab)} onChanged={refreshAfterMutation} /> : tab === 'commitments' ? <CommitmentsDesk dataVersion={dataVersion} onSelectFile={onSelectFile} onChanged={refreshAfterMutation} /> : tab === 'expenses' && !privacyMode ? <ExpenseDesk dataVersion={dataVersion} onSelectFile={onSelectFile} onOpenForms={(key) => { setFormKey(key ?? ''); setTab('forms'); }} onChanged={refreshAfterMutation} /> : tab === 'procurement' ? <ProcurementDesk dataVersion={dataVersion} prefillItem={procPrefillItem} onClearPrefill={() => setProcPrefillItem(null)} onSelectFile={onSelectFile} onOpenForms={(key) => { setFormKey(key ?? ''); setTab('forms'); }} onChanged={refreshAfterMutation} /> : tab === 'phones' ? (
+      {tab==='skills'?<OfficeSkills ai={state.ai.ready} openForm={key=>{setFormKey(key);setFormReturnTo({label:bi('回办公技能','Back to Skills'),tab:'skills'});setTab('forms');}} openInvoice={id=>{setRecordId(id);setActiveTab('invoices');}}/>:tab==='agenda'?<OfficeAgenda ai={state.ai.ready} version={dataVersion} open={task=>{setRecordId(task.recordId);setActiveTab(task.source);}}/>:tab==='invoices'?<InvoiceDesk initialId={recordId} onOpenExpense={() => setTab('expenses')} onOpenOrder={(kind, id) => { setRecordId(id); setActiveTab(kind === 'sale' ? 'sales' : 'purchases'); }}/>:tab==='sales'||tab==='purchases'?<TradeDesk initialId={recordId} key={tab} kind={tab==='sales'?'销售':'采购'} ai={state.ai.ready} onOpen={key=>{setFormKey(key);setFormReturnTo({label:tab==='sales'?bi('回销售台账','Back to Sales'):bi('回采购台账','Back to Purchases'),tab});setTab('forms');}}/>:tab === 'forms' ? <OfficeForms aiReady={state.ai.ready} initialKey={formKey} onOpenOrder={(id) => { setRecordId(id); setFormReturnTo(null); setActiveTab('purchases'); }} returnTo={formReturnTo} onReturn={formReturnTo ? () => { const target = formReturnTo.tab; setFormReturnTo(null); setTab(target); } : undefined}/> : tab === 'hr' && !privacyMode ? <HrRosterView dataVersion={dataVersion} onSelectFile={onSelectFile} onOpenTab={(nextTab) => setTab(nextTab as AdminTab)} onOpenAttendance={onOpenAttendance} onChanged={refreshAfterMutation} /> : tab === 'commitments' ? <CommitmentsDesk dataVersion={dataVersion} onSelectFile={onSelectFile} onChanged={refreshAfterMutation} /> : tab === 'expenses' && !privacyMode ? <ExpenseDesk dataVersion={dataVersion} onSelectFile={onSelectFile} onOpenForms={(key) => { setFormKey(key ?? ''); setFormReturnTo({ label: bi('回报销台账', 'Back to Expenses'), tab: 'expenses' }); setTab('forms'); }} onChanged={refreshAfterMutation} /> : tab === 'procurement' ? <ProcurementDesk dataVersion={dataVersion} prefillItem={procPrefillItem} onClearPrefill={() => setProcPrefillItem(null)} onSelectFile={onSelectFile} onOpenForms={(key) => { setFormKey(key ?? ''); setFormReturnTo({ label: bi('回请购台账', 'Back to Procurement'), tab: 'procurement' }); setTab('forms'); }} onChanged={refreshAfterMutation} /> : tab === 'phones' ? (
         <div className="v5-admin-section" data-testid="admin-phones-pane">
           <div className="v5-admin-toolbar">
             <input className="input input-sm" value={phoneQ} onChange={(e) => setPhoneQ(e.target.value)} placeholder={bi('搜手机号、别名、保管人、社媒账号或品牌…', 'Search phone, label, holder, or social handle…')} data-testid="admin-phone-q" />

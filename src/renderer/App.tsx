@@ -21,6 +21,9 @@ import { SettingsModal } from './Settings';
 import { applyTheme, THEME_IDS } from './theme';
 import { applyLocale, biText, displayCategory, displayKind, displayOp, displayUnfinished, initialLocale, LocaleProvider, normalizeLocale, themeDisplayLabel, useLocale, type Locale } from './i18n';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
+import { HelpCenterModal, type HelpTarget } from './HelpCenterModal';
+import { MindMapView } from './MindMapView';
+import { OrderLink } from './ShippingTrial';
 import { runThumbWorker } from './thumbs';
 import { AddFolderModal, BatchFieldModal, DupesView, VersionsView } from './Views';
 import { FileAiModal } from './FileAiModal';
@@ -69,7 +72,7 @@ function saveSideSections(next: Record<SideSectionKey, boolean>) {
 
 function sectionForNav(nav: Nav): SideSectionKey | null {
   switch (nav.kind) {
-    case 'projects': case 'project': case 'knowledge': case 'worklog': return 'collab';
+    case 'projects': case 'project': case 'mindmap': case 'knowledge': case 'worklog': return 'collab';
     case 'admin': case 'social': case 'reminders': return 'ops';
     case 'rules': case 'versions': case 'dupes': case 'batches': case 'vault': return 'tools';
     case 'unfinished': return 'unfinished';
@@ -83,7 +86,7 @@ type Nav =
   | { kind: 'all' } | { kind: 'inbox' } | { kind: 'category'; value: string } | { kind: 'uncategorized' } | { kind: 'favorites' } | { kind: 'recent' }
   | { kind: 'smart'; id: number } | { kind: 'root'; id: number } | { kind: 'versions' } | { kind: 'dupes' } | { kind: 'batches' }
   | { kind: 'home' } | { kind: 'workbench' } | { kind: 'unfinished'; value: UnfinishedKind } | { kind: 'reminders' } | { kind: 'rules' } | { kind: 'social' } | { kind: 'admin'; tab?: AdminTab; recordId?: string } | { kind: 'vault' }
-  | { kind: 'projects' } | { kind: 'project'; id: number; item?: string } | { kind: 'knowledge' } | { kind: 'worklog' };
+  | { kind: 'projects' } | { kind: 'project'; id: number; item?: string } | { kind: 'mindmap'; id?: number } | { kind: 'knowledge' } | { kind: 'worklog' };
 
 interface Filters {
   q: string;
@@ -123,6 +126,7 @@ function navTitle(nav: Nav, state: AppState | null, locale: Locale = 'zh'): stri
     case 'vault': return bi('密码保险箱', 'Password Vault');
     case 'projects': return bi('看板', 'Boards');
     case 'project': return state?.projects.find((p) => p.id === nav.id)?.name ?? bi('项目', 'Project');
+    case 'mindmap': return bi('文件导图', 'Mind Maps');
     case 'knowledge': return bi('知识库', 'Knowledge Base');
     case 'worklog': return bi('工作日志', 'Work Log');
   }
@@ -146,6 +150,7 @@ export function App() {
   const [dropProject, setDropProject] = useState<number | null>(null);
   const [triage, setTriage] = useState(false);
   const [qlId, setQlId] = useState<number | null>(null);
+  const [qlExtra, setQlExtra] = useState<FileRow | null>(null);
   const [content, setContent] = useState<ContentStatus | null>(null);
   const [scanning, setScanning] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(false);
@@ -158,6 +163,7 @@ export function App() {
   const [locale, setLocaleState] = useState<Locale>(initialLocale);
   const [privacyMode, setPrivacyMode] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const startupAppliedRef = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const qSeq = useRef(0);
@@ -231,7 +237,7 @@ export function App() {
         const sf = state.smartFolders.find((s) => s.id === nav.id);
         return { ...(sf?.filter ?? {}), ...base, category: sf?.filter.category, view: sf?.filter.view, rootId: sf?.filter.rootId };
       }
-      case 'versions': case 'dupes': case 'batches': case 'home': case 'workbench': case 'reminders': case 'rules': case 'social': case 'admin': case 'vault': case 'projects': case 'project': case 'knowledge': case 'worklog': return null;
+      case 'versions': case 'dupes': case 'batches': case 'home': case 'workbench': case 'reminders': case 'rules': case 'social': case 'admin': case 'vault': case 'projects': case 'project': case 'mindmap': case 'knowledge': case 'worklog': return null;
       default: return base;
     }
   }, [nav, filters, state?.smartFolders]);
@@ -396,7 +402,12 @@ export function App() {
         if (e.key === 'Escape') t.blur();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      if (e.key === '?' || e.key === 'F1') {
+        e.preventDefault();
+        setHelpOpen(true);
+        return;
+      }
+      if (query && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         setSelected(new Set(rows.map((r) => r.id)));
         return;
@@ -415,12 +426,12 @@ export function App() {
         setQlId(focusId);
         return;
       }
-      if (e.key === 'Enter' && focusId !== null) {
+      if (query && e.key === 'Enter' && focusId !== null) {
         void attempt(() => api.openFile(focusId));
         return;
       }
       const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: view === 'grid' ? gridCols() : 1, ArrowUp: view === 'grid' ? -gridCols() : -1 }[e.key];
-      if (step && rows.length) {
+      if (query && step && rows.length) {
         e.preventDefault();
         const i = focusId === null ? -1 : rows.findIndex((r) => r.id === focusId);
         const ni = Math.min(rows.length - 1, Math.max(0, i + step));
@@ -620,6 +631,45 @@ export function App() {
     else if (target === 'knowledge') openKb();
     else go({ kind: target });
   };
+  const addToMindmapItems = (fileIds: number[]): MenuItem[] => [
+    ...state.mindmaps.slice(0, 10).map((m) => ({
+      label: bi(`加入导图「${m.name}」`, `Add to Mind Map "${m.name}"`),
+      onClick: () => void attempt(async () => {
+        const res = await api.mindmapAddFiles(m.id, fileIds);
+        await refreshAll();
+        toast(
+          res.added ? bi(`已加入思维导图「${m.name}」(${res.added})`, `Added ${res.added} to "${m.name}"`) : bi(`已在「${m.name}」根节点下`, `Already in "${m.name}"`),
+          res.added ? 'ok' : 'info',
+          { label: bi('打开导图', 'Open Map'), onClick: () => go({ kind: 'mindmap', id: m.id }) },
+        );
+      }),
+    })),
+    ...(state.mindmaps.length ? [{ label: '', sep: true, onClick: () => {} }] : []),
+    {
+      label: bi('新建文件思维导图并放入…', 'New Mind Map with Files…'),
+      onClick: async () => {
+        const name = await promptDialog(bi('新建文件思维导图', 'New Mind Map'), bi('导图主题名称', 'Map title'));
+        if (!name) return;
+        const m = await attempt(() => api.mindmapCreate(name, '', fileIds));
+        if (m) {
+          await refreshAll();
+          toast(bi(`已新建导图「${m.name}」`, `Created "${m.name}"`), 'ok', { label: bi('打开导图', 'Open Map'), onClick: () => go({ kind: 'mindmap', id: m.id }) });
+        }
+      },
+    },
+  ];
+  const openQuickLook = async (id: number) => {
+    if (rows.some((r) => r.id === id)) {
+      setQlExtra(null);
+      setQlId(id);
+      return;
+    }
+    const d = await api.getFile(id);
+    if (d?.file) {
+      setQlExtra(d.file);
+      setQlId(d.file.id);
+    }
+  };
   const fileById = (id: number) => rows.find((r) => r.id === id);
   const fileMenu = (id: number, e: React.MouseEvent) => {
     const f = fileById(id);
@@ -636,6 +686,8 @@ export function App() {
       { label: bi('预览（空格）', 'Quick Look (Space)'), onClick: () => setQlId(id) },
       { label: '', sep: true, onClick: () => {} },
       ...addToProjectItems(state, multi, () => void refreshAll(), (pid) => go({ kind: 'project', id: pid })).map((x) => ({ ...x, label: multi.length > 1 ? `${x.label} (${multi.length})` : x.label })),
+      { label: '', sep: true, onClick: () => {} },
+      ...addToMindmapItems(multi),
     ];
     openContextMenu(e, items);
   };
@@ -758,6 +810,15 @@ export function App() {
             </button>
             <button
               type="button"
+              className="btn icon-btn"
+              onClick={() => setHelpOpen(true)}
+              title={bi('入口地图与快捷键 (?)', 'Feature Map & Shortcuts (?)')}
+              data-testid="help-open"
+            >
+              <Icon name="help" size={15} />
+            </button>
+            <button
+              type="button"
               className={`btn privacy-pill ${privacyMode ? 'on' : ''}`}
               onClick={() => togglePrivacyMode()}
               title={bi('投屏保护模式 (Ctrl+Shift+P)：锁定保险箱并隐藏个人知识、花名册、考勤薪资与报销', 'Screen-Share Privacy Mode (Ctrl+Shift+P): locks Vault and hides personal KB, HR, attendance, payroll & expenses')}
@@ -824,6 +885,7 @@ export function App() {
                 </div>
               )}
               <SideItem icon="book" label={bi('知识库', 'Knowledge')} count={state.kb.attention + state.kb.drafts || state.kb.total} badge={state.kb.attention + state.kb.drafts > 0} on={nav.kind === 'knowledge'} onClick={() => openKb()} testid="nav-knowledge" title={state.kb.attention ? bi(`知识库（${state.kb.attention} 条可能过期或出处缺失）`, `Knowledge Base (${state.kb.attention} stale or missing source)`) : bi('知识库', 'Knowledge Base')} />
+              <SideItem icon="mindmap" label={bi('文件导图', 'Mind Maps')} count={state.mindmaps.length || undefined} on={nav.kind === 'mindmap'} onClick={() => go({ kind: 'mindmap' })} testid="nav-mindmap" title={bi('用思维导图按逻辑组织关联文件', 'Organize related files in a mind map')} />
               <SideItem icon="clock" label={bi('工作日志', 'Work Log')} on={nav.kind === 'worklog'} onClick={() => go({ kind: 'worklog' })} testid="nav-worklog" />
             </SideSection>
 
@@ -1004,6 +1066,7 @@ export function App() {
                     <button className="btn btn-sm" onClick={() => attempt(async () => { await api.setFavorite(batchIds, true); await refreshAll(); }, bi('已收藏', 'Favorited'))}><Icon name="star" size={14} /> {bi('收藏', 'Favorite')}</button>
                     <button className="btn btn-sm" onClick={() => attempt(async () => { await api.createVersionGroup(batchIds); await refreshAll(); }, bi('已组成版本组（最新修改的为当前版）', 'Grouped versions (newest set as current)'))}><Icon name="layers" size={14} /> {bi('组成版本组', 'Group Versions')}</button>
                     <button className="btn btn-sm" onClick={(e) => openContextMenu(e, addToProjectItems(state, batchIds, () => void refreshAll(), (pid) => go({ kind: 'project', id: pid })))} data-testid="batch-add-project"><Icon name="board" size={14} /> {bi('加到项目', 'Add to Project')}</button>
+                    <button className="btn btn-sm" onClick={(e) => openContextMenu(e, addToMindmapItems(batchIds))} data-testid="batch-add-mindmap"><Icon name="mindmap" size={14} /> {bi('加到导图', 'Add to Mind Map')}</button>
                     <button className="btn btn-sm" onClick={() => setModal({ type: 'fileai', ids: batchIds })} data-testid="batch-ai-analyze"><Icon name="wand" size={14} /> {bi('AI 分析文件', 'AI Analyze')}</button>
                     <div className="spacer" />
                     <button className="btn btn-sm btn-ghost" onClick={() => setSelected(new Set())}>{bi('取消选择', 'Clear Selection')}</button>
@@ -1038,7 +1101,7 @@ export function App() {
             ) : nav.kind === 'home' ? (
               <HomeView state={state} dataVersion={dataVersion} privacyMode={privacyMode} go={handleHomeGo} onSelect={(id) => setFocusId(id)} onOrganizeQueue={() => setModal({ type: 'organize', fromQueue: true })} onTriage={() => setTriage(true)} onNewProject={() => newProject()} />
             ) : nav.kind === 'workbench' ? (
-              <WorkbenchView state={state} onGo={onWorkbenchGo} onNewProject={() => void newProject()} onOpenSealStudio={() => setModal({ type: 'seal' })} privacyMode={privacyMode} />
+              <WorkbenchView state={state} onGo={onWorkbenchGo} openSection={(id) => (id === 'inbox' ? go({ kind: 'inbox' }) : go({ kind: 'admin', tab: id as AdminTab }))} onNewProject={() => void newProject()} onOpenSealStudio={() => setModal({ type: 'seal' })} privacyMode={privacyMode} />
             ) : nav.kind === 'worklog' ? (
               <WorkLogView state={state} dataVersion={dataVersion} onSelectFile={(id) => setFocusId(id)} onJumpToFile={jumpToFile} />
             ) : nav.kind === 'reminders' ? (
@@ -1057,7 +1120,7 @@ export function App() {
             ) : nav.kind === 'social' ? (
               <SocialView state={state} dataVersion={dataVersion} onSelect={(id) => setFocusId(id)} onChanged={refreshAll} />
             ) : nav.kind === 'admin' ? (
-              <AdminView state={state} dataVersion={dataVersion} initialTab={nav.tab} initialRecordId={nav.recordId} privacyMode={privacyMode} onSelectFile={(id) => setFocusId(id)} onOpenSocial={() => go({ kind: 'social' })} onOpenVault={() => privacyMode ? toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info') : go({ kind: 'vault' })} onOpenSealStudio={(sealId) => setModal({ type: 'seal', sealId })} onChanged={refreshAll} />
+              <AdminView state={state} dataVersion={dataVersion} initialTab={nav.tab} initialRecordId={nav.recordId} privacyMode={privacyMode} onSelectFile={(id) => setFocusId(id)} onOpenSocial={() => go({ kind: 'social' })} onOpenVault={() => privacyMode ? toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info') : go({ kind: 'vault' })} onOpenSealStudio={(sealId) => setModal({ type: 'seal', sealId })} onOpenAttendance={() => setModal({ type: 'attendance' })} onChanged={refreshAll} />
             ) : nav.kind === 'projects' ? (
               <div className="page" data-testid="projects-empty">
                 <div className="title-row">
@@ -1073,9 +1136,20 @@ export function App() {
                 </div>
               </div>
             ) : nav.kind === 'project' ? (
-              <ProjectView key={nav.id} projectId={nav.id} state={state} dataVersion={dataVersion} onChanged={() => void loadState()} onSelect={(id) => setFocusId(id)}
-                onOpenProject={(id) => { go({ kind: 'project', id }); void loadState(); }}
-                onDeleted={() => { go({ kind: 'home' }); void refreshAll(); }} highlightItem={nav.item} kb={boardKb} />
+              <OrderLink.Provider value={privacyMode ? undefined : (id) => go({ kind: 'admin', tab: 'sales', recordId: id })}>
+                <ProjectView key={nav.id} projectId={nav.id} state={state} dataVersion={dataVersion} onChanged={() => void loadState()} onSelect={(id) => setFocusId(id)}
+                  onOpenProject={(id) => { go({ kind: 'project', id }); void loadState(); }}
+                  onDeleted={() => { go({ kind: 'home' }); void refreshAll(); }} highlightItem={nav.item} kb={boardKb} />
+              </OrderLink.Provider>
+            ) : nav.kind === 'mindmap' ? (
+              <MindMapView
+                state={state}
+                initialId={nav.id}
+                privacyMode={privacyMode}
+                onPreviewFile={(id) => void openQuickLook(id)}
+                onLocateFile={(id, name) => jumpToFile(id, name)}
+                onChanged={refreshAll}
+              />
             ) : nav.kind === 'knowledge' ? (
               <KnowledgeView state={state} dataVersion={dataVersion} focus={kbFocus} onChanged={refreshAll} act={kbAct} privacyMode={privacyMode} onExitPrivacy={() => togglePrivacyMode(false)} />
             ) : nav.kind === 'vault' ? (
@@ -1097,19 +1171,59 @@ export function App() {
           <span>{bi(`${state.roots.length} 个文件夹 · ${c.all} 个文件 · 收件箱 ${c.inbox}`, `${state.roots.length} folders · ${c.all} files · Inbox ${c.inbox}`)}</span>
           <span>{managedCount ? bi(`托管 ${managedCount}`, `${managedCount} managed`) : bi('暂无托管目录', 'No managed dirs')}</span>
           <span className="spacer" />
-          <span className="muted">{bi('Ctrl+K 命令 · Ctrl+F 搜索 · 空格 预览', 'Ctrl+K Palette · Ctrl+F Search · Space Quick Look')}</span>
+          <span className="muted">{bi('Ctrl+K 找功能 · ? 入口地图 · Ctrl+F 搜索 · 空格 预览', 'Ctrl+K Find · ? Map · Ctrl+F Search · Space Quick Look')}</span>
         </footer>
 
         {modal?.type === 'settings' && <SettingsModal state={state} initialTab={modal.tab} onClose={() => setModal(null)} onChanged={refreshAll} privacyMode={privacyMode} onTogglePrivacy={togglePrivacyMode} />}
+        {helpOpen && (
+          <HelpCenterModal
+            privacyMode={privacyMode}
+            onClose={() => setHelpOpen(false)}
+            onOpenOnboarding={() => setModal({ type: 'onboarding' })}
+            onOpenPalette={() => setPaletteOpen(true)}
+            onNavigate={(t: HelpTarget) => {
+              if (t.kind === 'business' || t.kind === 'attendance' || t.kind === 'payroll') {
+                if (privacyMode) toast(bi('投屏保护开启期间已隐藏此模块', 'Hidden during Privacy Mode'), 'info');
+                else setModal({ type: t.kind });
+              } else if (t.kind === 'seal') {
+                setModal({ type: 'seal' });
+              } else if (t.kind === 'projects') {
+                openProjectsNav();
+              } else if (t.kind === 'knowledge') {
+                openKb();
+              } else if (t.kind === 'vault' && privacyMode) {
+                toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info');
+              } else if (t.kind === 'mindmap') {
+                go({ kind: 'mindmap' });
+              } else {
+                go(t as Nav);
+              }
+            }}
+          />
+        )}
         {paletteOpen && (
           <CommandPalette
             onClose={() => setPaletteOpen(false)}
             actions={[
+              { id: 'intent-seal', group: bi('我想做什么', 'I Want To…'), icon: 'review', label: bi('给合同 / PDF 盖公章或骑缝章', 'Stamp PDF or contract with seal'), keywords: '我想 盖章 合同 pdf 骑缝章 公章 stamp seal', run: () => setModal({ type: 'seal' }) },
+              { id: 'intent-mindmap', group: bi('我想做什么', 'I Want To…'), icon: 'mindmap', label: bi('用思维导图按逻辑组织关联文件', 'Organize related files in a mind map'), keywords: '我想 思维导图 导图 逻辑 关联 树 mindmap tree', run: () => go({ kind: 'mindmap' }) },
+              { id: 'intent-invoice', group: bi('我想做什么', 'I Want To…'), icon: 'file', label: bi('扫描发票归档并查重防重报', 'Scan invoices & prevent duplicate claims'), keywords: '我想 发票 查重 防重报 收票 开票 invoice scan', run: () => go({ kind: 'admin', tab: 'invoices' }) },
+              { id: 'intent-forms', group: bi('我想做什么', 'I Want To…'), icon: 'word', label: bi('口语生成报销单 / 付款单并签字', 'Draft payment or expense forms & sign'), keywords: '我想 口语 制表 报销单 付款单 签字 导出 form sign', run: () => go({ kind: 'admin', tab: 'forms' }) },
+              ...(!privacyMode ? [
+                { id: 'intent-business', group: bi('我想做什么', 'I Want To…'), icon: 'book', label: bi('登记销售订单、算尾款与客户跟进', 'Log sales orders & track customer follow-ups'), keywords: '我想 销售 订单 尾款 回款 客户 跟进 order customer', run: () => onWorkbenchGo('business') },
+                { id: 'intent-hr', group: bi('我想做什么', 'I Want To…'), icon: 'clipboard', label: bi('录员工入职与查30天签合同红线', 'Register staff & check 30-day contract alerts'), keywords: '我想 员工 入职 离职 合同红线 社保 hr contract', run: () => go({ kind: 'admin', tab: 'hr' }) },
+                { id: 'intent-attendance', group: bi('我想做什么', 'I Want To…'), icon: 'clock', label: bi('导考勤表并核对本月实发工资', 'Import attendance & reconcile monthly payroll'), keywords: '我想 考勤 大小周 工资 实发 绩效 提成 attendance payroll', run: () => onWorkbenchGo('attendance') },
+                { id: 'intent-expenses', group: bi('我想做什么', 'I Want To…'), icon: 'file', label: bi('登记报销并冲抵已借备用金', 'Submit expenses & offset travel advances'), keywords: '我想 报销 备用金 借款 冲账 expense advance', run: () => go({ kind: 'admin', tab: 'expenses' }) },
+              ] : []),
+              { id: 'intent-procurement', group: bi('我想做什么', 'I Want To…'), icon: 'layers', label: bi('从请购比价到验收自动入库', 'Compare vendor quotes & restock inventory'), keywords: '我想 请购 比价 采购 验收 入库 procurement', run: () => go({ kind: 'admin', tab: 'procurement' }) },
+              { id: 'intent-setup', group: bi('我想做什么', 'I Want To…'), icon: 'wand', label: bi('十分钟理好桌面与下载文件夹（不删原件）', '10-minute safe folder cleanup (never deletes)'), keywords: '我想 整理 桌面 下载 文件夹 向导 setup cleanup', run: () => setModal({ type: 'onboarding' }) },
+              { id: 'intent-help', group: bi('我想做什么', 'I Want To…'), icon: 'help', label: bi('查看文枢入口地图与全部快捷键', 'Open Feature Map & Keyboard Shortcuts'), shortcut: '?', keywords: '我想 帮助 怎么用 功能 入口 地图 快捷键 help map shortcuts', run: () => setHelpOpen(true) },
               { id: 'go-home', group: bi('页面导航', 'Navigation'), icon: 'home', label: bi('首页看板', 'Dashboard'), keywords: '首页 dashboard home', run: () => go({ kind: 'home' }) },
               { id: 'go-workbench', group: bi('页面导航', 'Navigation'), icon: 'grid', label: bi('工作台总览', 'Workbench Overview'), keywords: '工作台 workbench overview modules', run: () => go({ kind: 'workbench' }) },
               { id: 'go-inbox', group: bi('页面导航', 'Navigation'), icon: 'inbox', label: bi('收件箱', 'Inbox'), hint: bi(`${c.inbox} 待理`, `${c.inbox} pending`), keywords: '收件箱 inbox triage', run: () => go({ kind: 'inbox' }) },
               { id: 'go-all', group: bi('页面导航', 'Navigation'), icon: 'folder', label: bi('全部文件', 'All Files'), hint: bi(`${c.all} 个`, `${c.all}`), keywords: '全部文件 all files library', run: () => go({ kind: 'all' }) },
               { id: 'go-kb', group: bi('页面导航', 'Navigation'), icon: 'book', label: bi('知识库', 'Knowledge Base'), hint: `${state.kb.total}`, keywords: '知识库 knowledge wiki qa', run: () => openKb() },
+              { id: 'go-mindmap', group: bi('页面导航', 'Navigation'), icon: 'mindmap', label: bi('文件思维导图', 'File Mind Maps'), hint: state.mindmaps.length ? String(state.mindmaps.length) : undefined, keywords: '思维导图 文件导图 mindmap', run: () => go({ kind: 'mindmap' }) },
               { id: 'go-worklog', group: bi('页面导航', 'Navigation'), icon: 'clock', label: bi('工作日志', 'Work Log'), keywords: '工作日志 worklog report', run: () => go({ kind: 'worklog' }) },
               ...(!privacyMode?[
                 {id:'go-hr',group:bi('页面导航','Navigation'),icon:'clipboard',label:bi('员工花名册','HR Roster'),keywords:'员工 花名册 入职 转正 离职 合同 社保 hr roster',run:()=>go({kind:'admin',tab:'hr'})},
@@ -1143,6 +1257,15 @@ export function App() {
                 hint: bi(`${p.fileCount} 文件`, `${p.fileCount} files`),
                 keywords: `项目 看板 project board ${p.name} ${p.description ?? ''}`,
                 run: () => go({ kind: 'project', id: p.id }),
+              })),
+              ...state.mindmaps.map((m): PaletteAction => ({
+                id: `mm-${m.id}`,
+                group: bi('文件思维导图', 'File Mind Maps'),
+                icon: 'mindmap',
+                label: m.name,
+                hint: bi(`${m.nodeCount} 节点 · ${m.fileCount} 文件`, `${m.nodeCount} nodes · ${m.fileCount} files`),
+                keywords: `思维导图 文件导图 mindmap ${m.name} ${m.description ?? ''}`,
+                run: () => go({ kind: 'mindmap', id: m.id }),
               })),
               ...state.roots.map((r): PaletteAction => ({
                 id: `root-${r.id}`,
@@ -1205,11 +1328,13 @@ export function App() {
           />
         )}
         {triage && <TriageOverlay state={state} onClose={() => { setTriage(false); void refreshAll(); }} onChanged={() => void loadState()} />}
-        {qlId !== null && rows.some((r) => r.id === qlId) && (
-          <QuickLook f={rows.find((r) => r.id === qlId)!} onClose={() => setQlId(null)} onStamp={(file) => { setQlId(null); setModal({ type: 'seal', file }); }} onStep={(d) => {
+        {qlId !== null && (rows.some((r) => r.id === qlId) || qlExtra?.id === qlId) && (
+          <QuickLook f={rows.find((r) => r.id === qlId) ?? qlExtra!} onClose={() => { setQlId(null); setQlExtra(null); }} onStamp={(file) => { setQlId(null); setQlExtra(null); setModal({ type: 'seal', file }); }} onStep={(d) => {
             const i = rows.findIndex((r) => r.id === qlId);
+            if (i < 0) return;
             const n = rows[Math.min(rows.length - 1, Math.max(0, i + d))];
             if (n) {
+              setQlExtra(null);
               setQlId(n.id);
               setFocusId(n.id);
               setSelected(new Set([n.id]));

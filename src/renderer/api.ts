@@ -75,6 +75,10 @@ import type {
   RequisitionFilter, RequisitionInput, RequisitionItem, RequisitionItemInput,
   RequisitionQuote, RequisitionQuoteInput, RequisitionStatus, RequisitionStatusOpts, RequisitionUrgency,
 } from '../core/procurement';
+import type {
+  ImplicitFileRelation, MindmapData, MindmapFileMeta, MindmapLink, MindmapLinkKind,
+  MindmapNode, MindmapRecord, MindmapSummary,
+} from '../core/mindmap';
 import { getCurrentLocale } from './i18n';
 
 export type { SpreadsheetPreview, FileRow, QueryFilter, RootRec, SmartFolder, AppConfig, VersionGroupInfo, FieldDef, NewFieldDef, Plan, OpLog, NamingRule, BatchRec, StartupView, InvoiceClaimInfo, AttendanceLoadOptions, CarryFixedPayResult, OfficeSheetFile };
@@ -140,6 +144,10 @@ export type {
   RequisitionFilter, RequisitionInput, RequisitionItem, RequisitionItemInput,
   RequisitionQuote, RequisitionQuoteInput, RequisitionStatus, RequisitionStatusOpts, RequisitionUrgency,
 };
+export type {
+  ImplicitFileRelation, MindmapData, MindmapFileMeta, MindmapLink, MindmapLinkKind,
+  MindmapNode, MindmapRecord, MindmapSummary,
+};
 
 export interface QuickSearchStatus { enabled: boolean; shortcut: string; registered: boolean; error: string | null }
 export interface QuickSearchResult { files: FileRow[]; kb: KbEntry[] }
@@ -201,6 +209,7 @@ export interface AppState {
   migratedFrom: { schema: number; backup: string | null } | null;
   projects: ProjectRec[];
   archivedProjects: number;
+  mindmaps: MindmapSummary[];
   kb: KbCounts;
   kbTypes: string[];
   admin: AdminSummary;
@@ -671,6 +680,14 @@ export const api = {
   reqSummary: () => call<ProcurementSummary>('reqSummary'),
   reqSaveCsv: (filter: RequisitionFilter = {}) => call<{ file: string; rows: number } | null>('reqSaveCsv', filter),
   reqCreateForm: (id: number) => call<ArchiveEntry>('reqCreateForm', id),
+  // ---- file mind maps
+  mindmapList: () => call<MindmapSummary[]>('mindmapList'),
+  mindmapGet: (id: number) => call<MindmapRecord | null>('mindmapGet', id),
+  mindmapCreate: (name: string, description = '', fileIds: number[] = []) => call<MindmapRecord>('mindmapCreate', name, description, fileIds),
+  mindmapSave: (id: number, patch: { name?: string; description?: string; data?: MindmapData }) => call<MindmapRecord>('mindmapSave', id, patch),
+  mindmapDelete: (id: number) => call<void>('mindmapDelete', id),
+  mindmapAddFiles: (id: number, fileIds: number[], parentNodeId?: string) => call<{ added: number; nodeIds: string[]; record: MindmapRecord }>('mindmapAddFiles', id, fileIds, parentNodeId),
+  mindmapDetectRelations: (fileIds: number[], opts: { excludePersonal?: boolean } = {}) => call<ImplicitFileRelation[]>('mindmapDetectRelations', fileIds, opts),
 };
 
 export const mediaUrl = (id: number) => `suku://app/media/${id}`;

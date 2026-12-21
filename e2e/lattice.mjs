@@ -302,7 +302,7 @@ try {
       assert.match(await pay.innerText(),/预计实发 8625.00 元/);
       assert(await attendance.locator('.modal-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await attendance.getByRole('button',{name:'全员工资表'}).click();
-      assert.match(await attendance.getByTestId('payroll-summary').innerText(),/已计入 1\/1 人 · 预计实发 8625.00 元/);
+      assert.match(await attendance.getByTestId('payroll-summary').innerText(), /¥\s*8625\.00[\s\S]*已计入\s*1\s*\/\s*1\s*人/);
       await attendance.getByRole('button',{name:'保存本月'}).click();
       await attendance.getByText('本月考勤已保存到本机').waitFor({timeout:5000});
       await attendance.getByRole('button',{name:'关闭',exact:true}).last().click();
@@ -431,7 +431,7 @@ try {
     await changedText.waitFor();
     assert.match(await changedText.innerText(),/签收记录.txt · 本地核对83 · S2/);
     assert(!((await changedText.innerText()).includes(dir)));
-    if (width===1320) await page.getByLabel('分析问题').fill('核对签收数量');
+    if (width===1320) await page.getByLabel('分析问题',{exact:true}).fill('核对签收数量');
     assert.equal(await page.locator('.lattice article input:disabled').count(),1);
     assert(await page.getByTestId('lattice-run').isDisabled());
     assert.equal(calls,0);
@@ -1006,15 +1006,15 @@ try {
   for(const name of ['财务报销','财务付款','人事入职','人事转正','离职交接','薪酬对账']){
     await templates108.getByRole('button',{name,exact:true}).click();
     await templates108.getByText('填入分析问题').click();
-    assert((await page.getByLabel('分析问题').inputValue()).startsWith('【'+name+'】'));
+    assert((await page.getByLabel('分析问题',{exact:true}).inputValue()).startsWith('【'+name+'】'));
   }
   await templates108.getByRole('button',{name:'报价',exact:true}).click();
   await templates108.getByLabel('模板名称').fill('供应商复核');
   await templates108.getByText('保存为项目模板').click();
   await templates108.getByText('已保存到本地项目').waitFor({timeout:4000});
   await templates108.getByText('填入分析问题').click();
-  assert.match(await page.getByLabel('分析问题').inputValue(),/供应商与批次/);
-  await page.getByLabel('分析问题').fill('');
+  assert.match(await page.getByLabel('分析问题',{exact:true}).inputValue(),/供应商与批次/);
+  await page.getByLabel('分析问题',{exact:true}).fill('');
   await templates108.locator('summary').click();
   const matches = page.getByTestId('lens-matches');
   const option = matches.getByRole('checkbox');
@@ -1029,7 +1029,7 @@ try {
   assert(await source.isChecked());
   await source.uncheck();
   assert.match(await scope.innerText(), /起始卡片 1 \/ 3 张/);
-  const question = page.getByLabel('分析问题');
+  const question = page.getByLabel('分析问题',{exact:true});
   await question.fill('交期有变化吗');
   await page.locator('.lg-next button').click();
   assert(await page.getByRole('button', { name: '更新资料' }).evaluate(el => el === document.activeElement));

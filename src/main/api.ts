@@ -33,6 +33,7 @@ import * as hr from '../core/hr';
 import * as commitments from '../core/commitments';
 import * as expenses from '../core/expenses';
 import * as procurement from '../core/procurement';
+import * as mindmap from '../core/mindmap';
 import { randomUUID } from 'node:crypto';
 import * as invoices from '../core/invoices';
 import * as trades from '../core/trade';
@@ -358,6 +359,7 @@ export class Api {
       migratedFrom: this.store.migratedFrom,
       projects: projects.listProjects(this.store, { archived: false }),
       archivedProjects: projects.listProjects(this.store, { archived: true }).length,
+      mindmaps: mindmap.listMindmaps(this.store),
       kb: kb.kbCounts(this.store),
       kbTypes: kb.kbTypes(this.store),
       admin: admin.adminSummary(this.store),
@@ -2278,6 +2280,35 @@ export class Api {
     const r = projects.addFilesToProject(this.store, projectId, fileIds, at);
     this.store.save();
     return r;
+  }
+  // ---- file mind maps
+  mindmapList() {
+    return mindmap.listMindmaps(this.store);
+  }
+  mindmapGet(id: number) {
+    return mindmap.getMindmap(this.store, id);
+  }
+  mindmapCreate(name: string, description = '', fileIds: number[] = []) {
+    const r = mindmap.createMindmap(this.store, name, description, fileIds);
+    this.store.save();
+    return r;
+  }
+  mindmapSave(id: number, patch: { name?: string; description?: string; data?: mindmap.MindmapData }) {
+    const r = mindmap.saveMindmap(this.store, id, patch);
+    this.store.save();
+    return r;
+  }
+  mindmapDelete(id: number) {
+    mindmap.deleteMindmap(this.store, id);
+    this.store.save();
+  }
+  mindmapAddFiles(id: number, fileIds: number[], parentNodeId?: string) {
+    const r = mindmap.addFilesToMindmap(this.store, id, fileIds, parentNodeId);
+    this.store.save();
+    return r;
+  }
+  mindmapDetectRelations(fileIds: number[], opts: { excludePersonal?: boolean } = {}) {
+    return mindmap.detectMindmapRelations(this.store, fileIds, opts);
   }
   projectsForFile(fileId: number) {
     return projects.projectsForFile(this.store, fileId);

@@ -5,6 +5,7 @@ import { useLocale } from './i18n';
 
 export type WorkbenchTarget =
   | 'projects'
+  | 'mindmap'
   | 'knowledge'
   | 'worklog'
   | 'business'
@@ -93,6 +94,17 @@ export function WorkbenchView({
               {bi('+ 新建', '+ New')}
             </button>
           ),
+        },
+        {
+          id: 'mindmap',
+          icon: 'mindmap',
+          title: bi('文件思维导图', 'File Mind Maps'),
+          desc: bi(
+            `${state.mindmaps.length} 张导图 · 逻辑树与跨分支关联`,
+            `${state.mindmaps.length} maps · Logic trees & links`,
+          ),
+          badge: state.mindmaps.length ? String(state.mindmaps.length) : undefined,
+          onClick: () => onGo('mindmap'),
         },
         {
           id: 'knowledge',
@@ -262,7 +274,7 @@ export function WorkbenchView({
 
   const [query,setQuery]=React.useState('');
   const term=query.trim().toLowerCase();
-  const aliases:Record<string,string>={payroll:'工资 工资条 月薪 奖金 五险一金 工资核算 salary',attendance:'打卡 排班 请假 缺勤 加班',business:'业务 订单编号 货款 首付款 尾款 运费 型号 客户跟进',hr:'员工档案 劳动合同 社保 入职 离职',dupes:'重复文件 去重'};
+  const aliases:Record<string,string>={mindmap:'思维导图 导图 脑图 逻辑树 关联图 文件树 xmind',payroll:'工资 工资条 月薪 奖金 五险一金 工资核算 salary',attendance:'打卡 排班 请假 缺勤 加班',business:'业务 订单编号 货款 首付款 尾款 运费 型号 客户跟进',hr:'员工档案 劳动合同 社保 入职 离职',dupes:'重复文件 去重'};
   const shortcuts=[
     ['inbox','收件箱','Inbox'],['agenda','办公待办','Work queue'],['skills','办公技能','Office skills'],
     ['forms','自动制表与归档 签字单据库','Forms & archive'],['sales','销售台账','Sales'],['purchases','供应商付款','Purchases'],

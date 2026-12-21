@@ -6,6 +6,8 @@ const EXACT: Record<string, string> = {
   看板: 'BOARD',
   项目: 'PROJECTS',
   新建项目: 'NEW PROJECT',
+  文件思维导图: 'MIND MAP',
+  文件导图: 'MIND MAPS',
   '导出项目为 Word': 'EXPORT',
   'AI 服务': 'AI SERVICE',
   'API Key': 'CREDENTIAL',

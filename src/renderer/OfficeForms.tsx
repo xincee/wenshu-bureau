@@ -37,7 +37,7 @@ function Signature({onSign}:{onSign:(name:string,image:string)=>void}) {
       <button disabled={!ink||!name.trim()} onClick={()=>onSign(name.trim(),ref.current!.toDataURL('image/png'))}>{bi('确认签字并归档', 'Confirm Signature & Archive')}</button></div></div>;
 }
 
-export function OfficeForms({aiReady,initialKey=''}:{aiReady:boolean;initialKey?:string}) {
+export function OfficeForms({aiReady,initialKey='',onOpenOrder,returnTo,onReturn}:{aiReady:boolean;initialKey?:string;onOpenOrder?:(id:string)=>void;returnTo?:{label:string}|null;onReturn?:()=>void}) {
   const { bi } = useLocale();
   const [companies,setCompanies]=useState<Company[]>([]),[company,setCompany]=useState<Company>(generic);
   const [profile,setProfile]=useState<Company>(generic),[entries,setEntries]=useState<ArchiveEntry[]>([]);
@@ -45,7 +45,7 @@ export function OfficeForms({aiReady,initialKey=''}:{aiReady:boolean;initialKey?
   const [record,setRecord]=useState<Rec|null>(null),[dirty,setDirty]=useState(false),[sign,setSign]=useState(false);
   const [role,setRole]=useState<PaymentRole|null>(null);
   const [search,setSearch]=useState(''),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState('');
-  const [link,setLink]=useState<{returned:string}|null>(null);
+  const [link,setLink]=useState<{returned:string;id?:string;requestId?:string}|null>(null);
   const form=record?.form, locked=record?.entry.status==='已签字'||!!link;
   const statusLabel=(s:string)=>{
     switch(s){
@@ -121,6 +121,12 @@ export function OfficeForms({aiReady,initialKey=''}:{aiReady:boolean;initialKey?
     const r=await api.formArchive(value,status);
     if(status!=='手写空表') select(r);
     await refresh(); setFeedback(bi(r.entry.status+'已归档，Word 和 Excel 可在下方归档记录中找到。', `${statusLabel(r.entry.status)} archived. Word and Excel files are available in Archive below.`));
+    if(status==='已签字' && link?.id && onOpenOrder){
+      const orderId=link.id;
+      toast(bi('审批签字已归档','Approval signature archived'),'ok',{label:bi('回采购单记付款','Back to Order'),onClick:()=>onOpenOrder(orderId)});
+    } else if(status==='已签字' && returnTo && onReturn){
+      toast(bi('审批签字已归档','Approval signature archived'),'ok',{label:returnTo.label,onClick:onReturn});
+    }
     return r;
   }
   const maths=purchaseMath(form?.columns || []);
@@ -160,6 +166,10 @@ export function OfficeForms({aiReady,initialKey=''}:{aiReady:boolean;initialKey?
         {isPayment(form)?<><PaymentSheet form={form} locked={locked} onChange={change} onSign={setRole} returned={link?.returned}/>{role&&<div><strong>{bi(role+'签字', `${roleLabel(role)} Signature`)}</strong><Signature key={role} onSign={(name,image)=>void work(async()=>{
           const source=dirty?await api.formArchive(form,'草稿'):record;
           select(await api.formSignPayment(source.entry.key,role,name,image));await refresh();setFeedback(bi(role+'签字已归档。', `${roleLabel(role)} signature archived.`));
+          if(link?.id && onOpenOrder){
+            const orderId=link.id;
+            toast(bi(`${roleLabel(role)}签字已归档`,`${roleLabel(role)} signature archived`),'ok',{label:bi('回采购单记付款','Back to Order'),onClick:()=>onOpenOrder(orderId)});
+          }
         })}/></div>}</>:<><div className="of-fields">{form.fields.map((label,i)=><label key={label}>{label}<textarea aria-label={label} rows={1} value={form.values[i]} readOnly={locked} onChange={e=>change({values:form.values.map((v,j)=>i===j?e.target.value:v)})}/></label>)}</div>
         <div className="of-table"><table><thead><tr>{form.columns.map(c=><th key={c}>{c}</th>)}{!locked&&<th aria-label={bi('操作', 'Actions')}/>}</tr></thead>
         <tbody>{form.rows.map((row,i)=><tr key={i}>{form.columns.map((c,j)=>{const calc=calculated(row,j);return <td key={c}><textarea rows={1} aria-label={bi(c+' 第'+(i+1)+'行', `${c} row ${i+1}`)} readOnly={locked||calc!==undefined} value={calc??row[j]} onChange={e=>change({rows:form.rows.map((r,k)=>k===i?r.map((v,l)=>j===l?e.target.value:v):r)})}/></td>;})}
@@ -173,6 +183,8 @@ export function OfficeForms({aiReady,initialKey=''}:{aiReady:boolean;initialKey?
         <button onClick={()=>void work(async()=>{const r=await archive('手写空表',form);await api.formSaveCopy(r.entry.key,'choose');})}>{bi('导出手写空表', 'Export Blank Form')}</button>
         <button onClick={()=>void work(async()=>{const r=locked?record:await archive('已导出',form);await api.formSaveCopy(r.entry.key);})}>{bi('导出 Excel', 'Export Excel')}</button>
         <button className="of-primary" onClick={()=>void work(async()=>{const r=locked?record:await archive('已导出',form);await api.formSaveCopy(r.entry.key,'docx');})}>{bi('导出 Word', 'Export Word')}</button>
+        {link?.id&&onOpenOrder&&<button type="button" onClick={()=>onOpenOrder(link.id!)} data-testid="form-back-order">{bi('回采购单记付款','Back to Purchase Order')}</button>}
+        {!link?.id&&returnTo&&onReturn&&<button type="button" onClick={onReturn} data-testid="form-back-source">{returnTo.label}</button>}
       </div></>:<div className="of-empty"><h3>{bi('表单预览', 'Form Preview')}</h3><p>{bi('选择一个模板或写下制表要求，即可生成可编辑的表单。', 'Select a template or enter instructions to generate an editable form.')}</p></div>}
       <section className="of-archive"><h3>{bi('归档记录', 'Archive')} <small>{entries.length}</small></h3><input aria-label={bi('搜索归档', 'Search archive')} placeholder={bi('搜索公司、表名、年月或状态', 'Search company, form title, date, or status')} value={search} onChange={e=>setSearch(e.target.value)}/>
       {!visible.length&&<p>{entries.length?bi('没有匹配的单据', 'No matching forms'):bi('生成的第一张表单会出现在这里。', 'Your first generated form will appear here.')}</p>}

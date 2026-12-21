@@ -84,7 +84,7 @@ export function Sidebar({children,nav,modal,go,english,privateMode}:any){
        {!privateMode&&React.cloneElement(primary,{key:'contacts',testid:'nav-contacts',icon:'phone',label:tr('客户跟进','Customers'),on:selected&&modal.contacts,onClick:()=>go({type:'business',contacts:true})})}
        {work.filter(el=>el.props.testid!=='nav-business')}
       </>)}
-      {sectionBlock(tr('知识与协作','Knowledge'),<>{item('knowledge')}{item('worklog')}</>)}
+      {sectionBlock(tr('知识与协作','Knowledge'),<>{item('knowledge')}{item('mindmap')}{item('worklog')}</>)}
       {sectionBlock(tr('整理与工具','Utilities'),tools.props.children)}
     </>}
   </dialog>

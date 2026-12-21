@@ -61,7 +61,7 @@ await run({
   outfile: path.join(dist, 'renderer/share-canvas.js'),
   bundle: true, platform: 'browser', format: 'iife', target: 'chrome130', minify: prod,
 });
-for (const asset of ['share-canvas.html', 'share-document.png', 'clue.css', 'clue-cork.svg', 'office-forms.css', 'office-agenda.css']) {
+for (const asset of ['share-canvas.html', 'share-document.png', 'clue.css', 'clue-cork.svg', 'office-forms.css', 'office-agenda.css', 'mindmap.css']) {
   fs.copyFileSync(path.join(root, 'src/renderer', asset), path.join(dist, 'renderer', asset));
 }
 if (fs.existsSync(path.join(root, 'src/renderer/v5.css'))) {

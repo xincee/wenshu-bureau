@@ -63,6 +63,8 @@ const PATHS: Record<string, string> = {
   box: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm4 16h.01',
   clipboard: 'M9 4h6v3H9zm-3 2H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-1',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm-2.6-11.5a2.7 2.7 0 0 1 5.1 1.1c0 1.8-2.5 2.2-2.5 3.7m0 3.2h.01',
+  mindmap: 'M3 10h5v4H3zm13-6h5v4h-5zm0 6h5v4h-5zm0 6h5v4h-5zM8 12h4m0-6v12m0-12h4m-4 6h4m-4 6h4',
 };
 
 export function Icon({ name, size = 16, className = '' }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {
@@ -107,19 +109,21 @@ export interface Toast {
   id: number;
   text: string;
   kind: 'info' | 'ok' | 'error';
+  action?: { label: string; onClick: () => void };
 }
 
 let toastSeq = 0;
 const listeners = new Set<(t: Toast[]) => void>();
 let toasts: Toast[] = [];
-export function toast(text: string, kind: Toast['kind'] = 'info') {
-  const t = { id: ++toastSeq, text, kind };
+function dismissToast(id: number) {
+  toasts = toasts.filter((x) => x.id !== id);
+  listeners.forEach((l) => l(toasts));
+}
+export function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action']) {
+  const t: Toast = { id: ++toastSeq, text, kind, action };
   toasts = [...toasts, t].slice(-4);
   listeners.forEach((l) => l(toasts));
-  setTimeout(() => {
-    toasts = toasts.filter((x) => x.id !== t.id);
-    listeners.forEach((l) => l(toasts));
-  }, kind === 'error' ? 7000 : 3500);
+  setTimeout(() => dismissToast(t.id), kind === 'error' ? 7000 : action ? 5500 : 3500);
 }
 export function Toasts() {
   const [list, setList] = useState<Toast[]>([]);
@@ -131,7 +135,21 @@ export function Toasts() {
     <div className="toasts">
       {list.map((t) => (
         <div key={t.id} className={`toast toast-${t.kind}`}>
-          {t.text}
+          <span className="toast-text">{t.text}</span>
+          {t.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                const fn = t.action!.onClick;
+                dismissToast(t.id);
+                fn();
+              }}
+              data-testid="toast-action"
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

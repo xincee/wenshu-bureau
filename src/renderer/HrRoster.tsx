@@ -50,11 +50,13 @@ export function HrRosterView({
   onSelectFile,
   onChanged,
   onOpenTab,
+  onOpenAttendance,
 }: {
   dataVersion: number;
   onSelectFile: (id: number) => void;
   onChanged: () => void;
   onOpenTab?: (tab: string) => void;
+  onOpenAttendance?: () => void;
 }) {
   const { bi } = useLocale();
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
@@ -857,6 +859,7 @@ export function HrRosterView({
           socialStatusLabel={socialStatusLabel}
           onClose={() => setEditEmp(null)}
           onSaved={refreshAll}
+          onOpenAttendance={onOpenAttendance}
         />
       )}
     </div>
@@ -869,21 +872,30 @@ function HrEmployeeModal({
   socialStatusLabel,
   onClose,
   onSaved,
+  onOpenAttendance,
 }: {
   initial: HrEmployeeInput & { idFileName?: string; contractFileName?: string };
   empStatusLabel: (s: HrEmployeeStatus) => string;
   socialStatusLabel: (s: HrSocialSecurityStatus) => string;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  onOpenAttendance?: () => void;
 }) {
   const { bi } = useLocale();
   const [form, setForm] = useState(initial);
 
   const save = async () => {
-    const res = await attempt(() => api.hrSave(form), bi('已保存员工档案', 'Employee saved'));
+    const isNewActive = !form.id && form.status !== 'left';
+    const res = await attempt(() => api.hrSave(form), isNewActive && onOpenAttendance ? undefined : bi('已保存员工档案', 'Employee saved'));
     if (res) {
       await onSaved();
       onClose();
+      if (isNewActive && onOpenAttendance) {
+        toast(bi('已保存员工档案，可同步至考勤表', 'Employee saved — ready to sync attendance'), 'ok', {
+          label: bi('去同步考勤', 'Sync Attendance'),
+          onClick: onOpenAttendance,
+        });
+      }
     }
   };
 
