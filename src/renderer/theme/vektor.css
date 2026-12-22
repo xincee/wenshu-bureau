@@ -1266,6 +1266,45 @@
   gap: 6px;
 }
 
+/* Batch Document Intake & Matching Queue */
+.v5-intake-dropzone {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--line);
+  background: var(--panel);
+  transition: border-color .15s ease, background-color .15s ease;
+}
+
+.v5-intake-dropzone.is-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.v5-intake-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v5-intake-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: flex-end;
+}
+
+.v5-intake-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.v5-cp-card.is-dup {
+  border-color: var(--danger);
+}
+
 /* ============================================================ 8. Motion & Accessibility */
 
 @media (prefers-reduced-motion: no-preference) {

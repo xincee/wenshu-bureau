@@ -26,11 +26,13 @@ import { HrRosterView } from './HrRoster';
 import { CommitmentsDesk } from './CommitmentsDesk';
 import { ExpenseDesk } from './ExpenseDesk';
 import { ProcurementDesk } from './ProcurementDesk';
+import { IntakeDesk } from './IntakeDesk';
 
 export type AdminTab =
   | 'skills'
   | 'agenda'
   | 'invoices'
+  | 'intake'
   | 'sales'
   | 'purchases'
   | 'forms'
@@ -80,13 +82,14 @@ export function AdminView({
   const { isEn, bi } = useLocale();
   const domains:[string,AdminTab[]][]=[
     [bi('办公','Office'),['agenda','skills','forms']],
-    [bi('业务与财务','Finance'),['sales','purchases','invoices','expenses','counterparties']],
+    [bi('业务与财务','Finance'),['sales','purchases','invoices','intake','expenses','counterparties']],
     [bi('人事与交接','People'),['handover','hr','phones']],
     [bi('资产与采购','Assets'),['items','procurement','commitments','seals']],
   ];
   const labels:Record<AdminTab,string>={
     agenda:bi('办公待办','Work Queue'),skills:bi('办公技能','Office Skills'),forms:bi('自动制表与归档','Forms & Archive'),
     sales:bi('销售台账','Sales'),purchases:bi('供应商付款','Purchases'),invoices:bi('发票档案','Invoices'),
+    intake:bi('批量单据队列','Document Intake'),
     expenses:bi('报销与备用金','Expenses & Advances'),counterparties:bi('客户/达人往来','Counterparties'),
     hr:bi('员工花名册','HR Roster'),handover:bi('按人交接清单','Handover'),
     phones:bi('手机号与社媒','Phones & Social')+' ('+state.admin.phoneCount+')',
@@ -101,7 +104,7 @@ export function AdminView({
   const [expSubTab, setExpSubTab] = useState<'expenses' | 'advances' | undefined>(undefined);
   const [invoiceExpenseIntent, setInvoiceExpenseIntent] = useState<InvoiceExpenseIntent | null>(null);
   const PRIVACY_HIDDEN_TABS = useMemo(
-    () => new Set<AdminTab>(['hr', 'expenses', 'sales', 'purchases', 'invoices', 'commitments', 'handover']),
+    () => new Set<AdminTab>(['hr', 'expenses', 'sales', 'purchases', 'invoices', 'intake', 'commitments', 'handover']),
     [],
   );
   const sanitizeTab = useCallback(
@@ -976,6 +979,12 @@ export function AdminView({
             )}
           </div>
         </div>
+      ) : tab === 'intake' && !privacyMode ? (
+        <IntakeDesk
+          dataVersion={dataVersion}
+          onChanged={refreshAfterMutation}
+          onJumpToTab={jumpToTab}
+        />
       ) : tab === 'counterparties' ? (
         <CounterpartyHub
           state={state}

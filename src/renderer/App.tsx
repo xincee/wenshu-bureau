@@ -646,7 +646,7 @@ export function App() {
   const onWorkbenchGo = (target: WorkbenchTarget) => {
     if(target==='business'||target==='attendance'||target==='payroll')setModal({type:target});
     else if (target === 'delivery') setModal({ type: 'delivery' });
-    else if (target === 'hr' || target === 'commitments' || target === 'expenses' || target === 'procurement') go({ kind: 'admin', tab: target });
+    else if (target === 'hr' || target === 'commitments' || target === 'expenses' || target === 'procurement' || target === 'intake') go({ kind: 'admin', tab: target });
     else if (target === 'projects') openProjectsNav();
     else if (target === 'knowledge') openKb();
     else go({ kind: target });
@@ -1108,6 +1108,25 @@ export function App() {
                     <button className="btn btn-sm" onClick={(e) => openContextMenu(e, addToMindmapItems(batchIds))} data-testid="batch-add-mindmap"><Icon name="mindmap" size={14} /> {bi('加到导图', 'Add to Mind Map')}</button>
                     <button className="btn btn-sm" onClick={() => setModal({ type: 'fileai', ids: batchIds })} data-testid="batch-ai-analyze"><Icon name="wand" size={14} /> {bi('AI 分析文件', 'AI Analyze')}</button>
                     <button className="btn btn-sm" onClick={() => setModal({ type: 'delivery', fileIds: batchIds })} data-testid="batch-delivery-pack"><Icon name="archive" size={14} /> {bi('打包外发', 'Delivery Pack')}</button>
+                    {!privacyMode && (
+                      <button
+                        className="btn btn-sm"
+                        onClick={() =>
+                          void attempt(async () => {
+                            const res = await api.intakeEnqueueFiles(batchIds);
+                            await refreshAll();
+                            toast(
+                              bi(`已送入 ${res.added.length} 份单据至智能匹配队列`, `Queued ${res.added.length} file(s) to Document Intake`),
+                              res.added.length ? 'ok' : 'info',
+                            );
+                            go({ kind: 'admin', tab: 'intake' });
+                          })
+                        }
+                        data-testid="batch-intake-queue"
+                      >
+                        <Icon name="inbox" size={14} /> {bi('送单据队列', 'To Intake')}
+                      </button>
+                    )}
                     {(() => {
                       const managedIds = new Set(state.roots.filter((r) => r.mode === 'managed').map((r) => r.id));
                       const selectedManaged = rows.filter((r) => selected.has(r.id) && managedIds.has(r.rootId));
@@ -1325,6 +1344,7 @@ export function App() {
                 { id: 'intent-hr', group: bi('我想做什么', 'I Want To…'), icon: 'clipboard', label: bi('录员工入职与查30天签合同红线', 'Register staff & check 30-day contract alerts'), keywords: '我想 员工 入职 离职 合同红线 社保 hr contract', run: () => go({ kind: 'admin', tab: 'hr' }) },
                 { id: 'intent-attendance', group: bi('我想做什么', 'I Want To…'), icon: 'clock', label: bi('导考勤表并核对本月实发工资', 'Import attendance & reconcile monthly payroll'), keywords: '我想 考勤 大小周 工资 实发 绩效 提成 attendance payroll', run: () => onWorkbenchGo('attendance') },
                 { id: 'intent-expenses', group: bi('我想做什么', 'I Want To…'), icon: 'file', label: bi('登记报销并冲抵已借备用金', 'Submit expenses & offset travel advances'), keywords: '我想 报销 备用金 借款 冲账 expense advance', run: () => go({ kind: 'admin', tab: 'expenses' }) },
+                { id: 'intent-intake', group: bi('我想做什么', 'I Want To…'), icon: 'inbox', label: bi('批量导入单据并智能匹配台账（订单 / 发票 / 报销 / 底单）', 'Batch intake documents & match ledgers'), keywords: '我想 批量 单据 识别 匹配 入账 队列 intake queue', run: () => go({ kind: 'admin', tab: 'intake' }) },
               ] : []),
               { id: 'intent-procurement', group: bi('我想做什么', 'I Want To…'), icon: 'layers', label: bi('从请购比价到验收自动入库', 'Compare vendor quotes & restock inventory'), keywords: '我想 请购 比价 采购 验收 入库 procurement', run: () => go({ kind: 'admin', tab: 'procurement' }) },
               { id: 'intent-setup', group: bi('我想做什么', 'I Want To…'), icon: 'wand', label: bi('十分钟理好桌面与下载文件夹（不删原件）', '10-minute safe folder cleanup (never deletes)'), keywords: '我想 整理 桌面 下载 文件夹 向导 setup cleanup', run: () => setModal({ type: 'onboarding' }) },
@@ -1342,6 +1362,7 @@ export function App() {
                 {id:'go-attendance',group:bi('页面导航','Navigation'),icon:'clock',label:bi('人事考勤','Attendance'),keywords:'人事 考勤 排班 大小周 打卡 attendance',run:()=>onWorkbenchGo('attendance')},
                 {id:'go-payroll',group:bi('页面导航','Navigation'),icon:'list',label:bi('财务薪资','Payroll'),keywords:'工资 财务 薪酬 绩效 提成 计件 payroll',run:()=>onWorkbenchGo('payroll')},
                 {id:'go-expenses',group:bi('页面导航','Navigation'),icon:'file',label:bi('报销与备用金','Expenses & Advances'),keywords:'报销 费用 差旅 备用金 借款 发票查重 expenses advances',run:()=>go({kind:'admin',tab:'expenses'})},
+                {id:'go-intake',group:bi('页面导航','Navigation'),icon:'inbox',label:bi('批量单据匹配队列','Document Intake Queue'),keywords:'批量 单据 识别 匹配 入账 intake queue',run:()=>go({kind:'admin',tab:'intake'})},
               ]:[]),
               { id: 'go-commitments', group: bi('页面导航', 'Navigation'), icon: 'bell', label: bi('周期与车辆台账', 'Commitments & Fleet'), keywords: '房租 物业 车辆 年检 保险 订阅 续费 合规 commitments fleet', run: () => go({ kind: 'admin', tab: 'commitments' }) },
               { id: 'go-procurement', group: bi('页面导航', 'Navigation'), icon: 'layers', label: bi('请购与比价', 'Procurement'), keywords: '请购 采购 比价 报价 验收 入库 procurement requisition', run: () => go({ kind: 'admin', tab: 'procurement' }) },

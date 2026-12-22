@@ -14,6 +14,9 @@ import type {
   CounterpartyInput, CounterpartyKind, CounterpartyMaster, CounterpartyRisk, CounterpartySoaData,
   SoaCurrencySummary, SoaInvoiceLine, SoaOrderLine, SoaSampleLine, SoaTransferLine,
 } from '../core/counterparties';
+import type {
+  IntakeDocKind, IntakeMatchCandidate, IntakeQueueItem, IntakeQueuePatch, IntakeStatus, IntakeTargetLedger,
+} from '../core/intake-queue';
 import type {ExtractedSale} from '../core/trade-ai';
 import type { ArchiveEntry, Company, FormDraft } from '../core/company-form';
 type FormRecord = { entry: ArchiveEntry; form: FormDraft };
@@ -100,6 +103,9 @@ export type {
   CounterpartyContact, CounterpartyCurrencyLedger, CounterpartyFilter, CounterpartyHubItem,
   CounterpartyInput, CounterpartyKind, CounterpartyMaster, CounterpartyRisk, CounterpartySoaData,
   SoaCurrencySummary, SoaInvoiceLine, SoaOrderLine, SoaSampleLine, SoaTransferLine,
+};
+export type {
+  IntakeDocKind, IntakeMatchCandidate, IntakeQueueItem, IntakeQueuePatch, IntakeStatus, IntakeTargetLedger,
 };
 import type { OpsCalCategory, OpsCalendarEvent } from '../core/ops-calendar';
 import { getCurrentLocale } from './i18n';
@@ -701,6 +707,23 @@ export const api = {
     locale?: 'zh' | 'en';
     targetPath?: string;
   }) => call<{ file: string; format: string; orderCount: number } | null>('counterpartyExportSoa', opts),
+  intakeList: (filter: { status?: IntakeStatus | 'all'; q?: string } = {}) =>
+    call<IntakeQueueItem[]>('intakeList', filter),
+  intakePickAndEnqueue: () =>
+    call<{ added: IntakeQueueItem[]; errors: { path: string; error: string }[] }>('intakePickAndEnqueue'),
+  intakeEnqueuePaths: (paths: string[]) =>
+    call<{ added: IntakeQueueItem[]; errors: { path: string; error: string }[] }>('intakeEnqueuePaths', paths),
+  intakeEnqueueFiles: (fileIds: number[]) =>
+    call<{ added: IntakeQueueItem[]; errors: { path: string; error: string }[] }>('intakeEnqueueFiles', fileIds),
+  intakeUpdate: (id: number, patch: IntakeQueuePatch, rematch = false) =>
+    call<IntakeQueueItem>('intakeUpdate', id, patch, rematch),
+  intakeRematch: (id?: number) => call<IntakeQueueItem[]>('intakeRematch', id),
+  intakeDelete: (id: number) => call<void>('intakeDelete', id),
+  intakeClear: (statuses?: IntakeStatus[]) => call<number>('intakeClear', statuses),
+  intakeCommit: (id: number, opts: { forceDuplicate?: boolean; applicant?: string } = {}) =>
+    call<IntakeQueueItem>('intakeCommit', id, opts),
+  intakeCommitBatch: (opts: { ids?: number[]; minConfidence?: number; forceDuplicate?: boolean; applicant?: string } = {}) =>
+    call<{ committed: number; skipped: number; failed: number; results: { id: number; ok: boolean; message: string }[] }>('intakeCommitBatch', opts),
   adminListPeople: () => call<string[]>('adminListPeople'),
   adminPersonHandover: (person: string) => call<PersonHandover>('adminPersonHandover', person),
   // ---- HR roster & lifecycle

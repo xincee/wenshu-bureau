@@ -30,6 +30,7 @@ import { createReviewSheet, MAX_REVIEW_BYTES, summarizeReview } from '../core/de
 import { MAX_REVIEW_BALLOTS, type DecisionAction } from '../core/decision';
 import * as admin from '../core/admin';
 import * as counterparties from '../core/counterparties';
+import * as intakeQueue from '../core/intake-queue';
 import * as hr from '../core/hr';
 import * as commitments from '../core/commitments';
 import * as expenses from '../core/expenses';
@@ -3308,6 +3309,136 @@ export class Api {
       root: invoices.invoiceRoot(this.store, this.paths.userData),
       claims: invoices.listInvoiceClaimMap(this.store),
     };
+  }
+
+  // ------------------------------------------------------------------ batch document intake queue
+  private async extractIntakeText(filePath: string, ext: string, fileId?: number | null): Promise<string> {
+    if (fileId) {
+      const cached = this.content?.get(fileId)?.text;
+      if (cached && cached.trim()) return cached.slice(0, 200000);
+    }
+    try {
+      if (ext === 'ofd') return invoices.ofdInvoiceText(await fsp.readFile(filePath));
+      if (ext === 'xml') return (await fsp.readFile(filePath, 'utf8')).slice(0, 200000);
+      if (DOC_EXT.includes(ext) || ['txt', 'csv', 'tsv', 'md'].includes(ext)) {
+        return (await extractDocText(filePath, ext)).slice(0, 200000);
+      }
+    } catch {
+      /* Preserve unreadable original for manual triage */
+    }
+    return '';
+  }
+  intakeList(filter: { status?: intakeQueue.IntakeStatus | 'all'; q?: string } = {}) {
+    if (this.privacyMode) return [];
+    return intakeQueue.listIntakeQueue(this.store, filter);
+  }
+  async intakePickAndEnqueue() {
+    if (this.privacyMode) throw new Error('隐私模式下不开放财务单据入账队列');
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const r = await dialog.showOpenDialog(win, {
+      title: '批量选择单据导入智能匹配队列',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '支持单据与附件', extensions: [...intakeQueue.SUPPORTED_INTAKE_EXTS] },
+      ],
+    });
+    if (r.canceled || !r.filePaths.length) return { added: [] as intakeQueue.IntakeQueueItem[], errors: [] as { path: string; error: string }[] };
+    return this.intakeEnqueuePaths(r.filePaths);
+  }
+  async intakeEnqueuePaths(paths: string[]) {
+    if (this.privacyMode) throw new Error('隐私模式下不开放财务单据入账队列');
+    const companies = this.formCompanies();
+    const defaultCompany = companies.length === 1 ? companies[0].name : '';
+    const added: intakeQueue.IntakeQueueItem[] = [];
+    const errors: { path: string; error: string }[] = [];
+    for (const p of paths) {
+      try {
+        const ext = path.extname(p).slice(1).toLowerCase();
+        const text = await this.extractIntakeText(p, ext, null);
+        const item = intakeQueue.enqueueIntakeDocument(this.store, {
+          sourcePath: p,
+          text,
+          defaultCompany,
+        });
+        added.push(item);
+      } catch (e: any) {
+        errors.push({ path: p, error: String(e?.message ?? e) });
+      }
+    }
+    this.store.save();
+    return { added, errors };
+  }
+  async intakeEnqueueFiles(fileIds: number[]) {
+    if (this.privacyMode) throw new Error('隐私模式下不开放财务单据入账队列');
+    const companies = this.formCompanies();
+    const defaultCompany = companies.length === 1 ? companies[0].name : '';
+    const added: intakeQueue.IntakeQueueItem[] = [];
+    const errors: { path: string; error: string }[] = [];
+    for (const fid of fileIds) {
+      const f = this.store.getFile(fid);
+      if (!f) {
+        errors.push({ path: `#${fid}`, error: '文件不在索引中' });
+        continue;
+      }
+      try {
+        const ext = f.ext.toLowerCase();
+        const text = await this.extractIntakeText(f.path, ext, f.id);
+        const item = intakeQueue.enqueueIntakeDocument(this.store, {
+          sourcePath: f.path,
+          fileId: f.id,
+          fileName: f.name,
+          text,
+          defaultCompany,
+        });
+        added.push(item);
+      } catch (e: any) {
+        errors.push({ path: f.path, error: String(e?.message ?? e) });
+      }
+    }
+    this.store.save();
+    return { added, errors };
+  }
+  intakeUpdate(id: number, patch: intakeQueue.IntakeQueuePatch, rematch = false) {
+    if (this.privacyMode) throw new Error('隐私模式下不开放财务单据入账队列');
+    const item = intakeQueue.updateIntakeItem(this.store, id, patch, { rematch });
+    this.store.save();
+    return item;
+  }
+  intakeRematch(id?: number) {
+    if (this.privacyMode) throw new Error('隐私模式下不开放财务单据入账队列');
+    const res = intakeQueue.rematchIntakeQueue(this.store, id);
+    this.store.save();
+    return res;
+  }
+  intakeDelete(id: number) {
+    intakeQueue.deleteIntakeItem(this.store, id);
+    this.store.save();
+  }
+  intakeClear(statuses?: intakeQueue.IntakeStatus[]) {
+    const count = intakeQueue.clearIntakeQueue(this.store, statuses);
+    this.store.save();
+    return count;
+  }
+  async intakeCommit(id: number, opts: { forceDuplicate?: boolean; applicant?: string } = {}) {
+    if (this.privacyMode) throw new Error('隐私模式下不开放财务单据入账队列');
+    const item = await intakeQueue.commitIntakeItem(this.store, this.paths.userData, id, {
+      forceDuplicate: opts.forceDuplicate,
+      applicant: opts.applicant,
+      readText: (file, ext) => this.extractIntakeText(file, ext, null),
+    });
+    this.hooks.trayRefresh?.();
+    this.store.save();
+    return item;
+  }
+  async intakeCommitBatch(opts: { ids?: number[]; minConfidence?: number; forceDuplicate?: boolean; applicant?: string } = {}) {
+    if (this.privacyMode) throw new Error('隐私模式下不开放财务单据入账队列');
+    const res = await intakeQueue.commitIntakeBatch(this.store, this.paths.userData, {
+      ...opts,
+      readText: (file, ext) => this.extractIntakeText(file, ext, null),
+    });
+    this.hooks.trayRefresh?.();
+    this.store.save();
+    return res;
   }
   invoiceDelete(id: string) {
     invoices.deleteInvoice(this.store, id);

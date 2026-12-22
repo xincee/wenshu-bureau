@@ -15,6 +15,7 @@ export type WorkbenchTarget =
   | 'commitments'
   | 'expenses'
   | 'procurement'
+  | 'intake'
   | 'admin'
   | 'social'
   | 'reminders'
@@ -169,6 +170,13 @@ export function WorkbenchView({
             badge: expPendingTotal > 0 ? bi(`${expPendingTotal} 项待办`, `${expPendingTotal} pending`) : undefined,
             warn: (ops?.expPending ?? 0) > 0,
             onClick: () => onGo('expenses'),
+          },
+          {
+            id: 'intake' as const,
+            icon: 'inbox',
+            title: bi('批量单据队列', 'Document Intake'),
+            desc: bi('批量解析票据、重报检测与多台账智能匹配入账', 'Batch parse, dedup & multi-ledger matching'),
+            onClick: () => onGo('intake'),
           },
         ] : []),
         {
