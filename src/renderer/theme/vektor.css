@@ -1205,6 +1205,33 @@
   font-family: "Vektor Mono", Consolas, monospace;
 }
 
+/* Cross-Module Ops Triggers */
+.v5-ops-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.v5-ops-banner {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.v5-ops-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.v5-ops-history {
+  margin-top: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
 /* ============================================================ 8. Motion & Accessibility */
 
 @media (prefers-reduced-motion: no-preference) {

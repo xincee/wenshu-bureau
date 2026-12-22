@@ -57,6 +57,7 @@ import { archiveForm, signPayment, listFormEntries, readForm, validCompany } fro
 import { alignPayment, formCatalog, formPrompt, localForm, modelForm, newForm, type Company, type FormDraft } from '../core/company-form';
 import { generateAuditCode, nextStampedPath, parsePngDataUrl, sha256Hex, stampPdfBytes, type CrossPageStampOption, type StampPlacement } from '../core/stamp';
 import * as rules from '../core/rules';
+import * as opsRules from '../core/ops-rules';
 import * as publish from '../core/publish';
 import { DEFAULT_GEN, generatePassword, passwordStrength, Vault, type EntryInput, type GenOptions } from '../core/vault';
 import type { ContentMode, MetaSnapshot } from '../core/store';
@@ -1041,6 +1042,7 @@ export class Api {
     } catch (e: any) {
       this.emit({ type: 'error', message: `定时规则出错：${e?.message ?? e}` });
     }
+    this.triggerOpsRules();
     const items = reminders.listReminders(this.store);
     const fresh = reminders.pendingNotifications(items, reminders.loadStates(this.store));
     const attention = items.filter(reminders.isAttention);
@@ -1106,6 +1108,49 @@ export class Api {
   }
   clearOrganizeQueue(ids?: number[]) {
     rules.clearQueue(this.store, ids);
+  }
+
+  // ------------------------------------------------------------------ ops event rules
+  private triggerOpsRules(triggerTypes?: opsRules.OpsTriggerType[]) {
+    try {
+      const r = opsRules.runOpsRules(this.store, { triggerTypes });
+      if (r.fired > 0) this.hooks.trayRefresh?.();
+    } catch {
+      /* never break primary business mutation */
+    }
+  }
+  opsRuleTemplates() {
+    return opsRules.OPS_RULE_TEMPLATES;
+  }
+  opsRuleList() {
+    return opsRules.listOpsRules(this.store);
+  }
+  opsRuleSave(input: opsRules.NewOpsRule) {
+    return opsRules.saveOpsRule(this.store, input);
+  }
+  opsRuleSetEnabled(id: number, enabled: boolean) {
+    opsRules.setOpsRuleEnabled(this.store, id, enabled);
+  }
+  opsRuleDelete(id: number) {
+    opsRules.deleteOpsRule(this.store, id);
+  }
+  opsRuleDryRun(opts?: { ruleId?: number; triggerTypes?: opsRules.OpsTriggerType[] }) {
+    return opsRules.dryRunOpsRules(this.store, opts);
+  }
+  opsRuleRun(opts?: { ruleId?: number; triggerTypes?: opsRules.OpsTriggerType[] }) {
+    const res = opsRules.runOpsRules(this.store, opts);
+    if (res.fired > 0) this.hooks.trayRefresh?.();
+    this.store.save();
+    return res;
+  }
+  opsRuleRuns(limit = 100) {
+    return opsRules.listOpsRuleRuns(this.store, limit);
+  }
+  opsRuleUndo(runId: number) {
+    const res = opsRules.undoOpsRuleRun(this.store, runId);
+    if (res.undone) this.hooks.trayRefresh?.();
+    this.store.save();
+    return res;
   }
 
   // ------------------------------------------------------------------ social publishing
@@ -3226,7 +3271,11 @@ export class Api {
   }
   customerLog(input?:import("../core/trade-types").FollowUp){return trades.customerLog(this.store,input);}
   tradeList() {return trades.tradeList(this.store);}
-  tradeSave(input:OrderInput,id?:string,revision?:number) {return trades.saveOrder(this.store,input,id,revision);}
+  tradeSave(input:OrderInput,id?:string,revision?:number) {
+    const savedId = trades.saveOrder(this.store,input,id,revision);
+    this.triggerOpsRules(['trade_shipped']);
+    return savedId;
+  }
   tradeTransfer(id:string,input:Parameters<typeof trades.postTransfer>[2]) {return trades.postTransfer(this.store,id,input);}
   tradeVoid(id:string,token:string,reason:string) {return trades.voidTransfer(this.store,id,token,reason);}
   tradeReturn(id:string,req:string,reason:string) {return trades.returnRequest(this.store,id,req,reason);}
@@ -3425,7 +3474,9 @@ export class Api {
     return admin.listAdminLogs(this.store, opts);
   }
   adminCheckoutItem(input: admin.CheckoutInput) {
-    return admin.checkoutAdminItem(this.store, input);
+    const res = admin.checkoutAdminItem(this.store, input);
+    this.triggerOpsRules(['sample_sent', 'low_stock']);
+    return res;
   }
   adminReturnLoan(logId: number, qty?: number, note = '', opts: { fileId?: number | null } = {}) {
     return admin.returnAdminLoan(this.store, logId, qty, note, opts);
@@ -3434,10 +3485,14 @@ export class Api {
     return admin.restockAdminItem(this.store, itemId, qty, person, note, opts);
   }
   adminAdjustItem(input: admin.AdjustAdminItemInput) {
-    return admin.adjustAdminItem(this.store, input);
+    const res = admin.adjustAdminItem(this.store, input);
+    this.triggerOpsRules(['low_stock']);
+    return res;
   }
   adminRecordSeal(input: admin.RecordSealInput) {
-    return admin.recordSealUsage(this.store, input);
+    const res = admin.recordSealUsage(this.store, input);
+    this.triggerOpsRules(['seal_used']);
+    return res;
   }
   adminBatchCheckout(input: admin.BatchCheckoutInput) {
     return admin.batchCheckoutAdminItems(this.store, input);
@@ -3714,7 +3769,9 @@ export class Api {
     logId: number,
     patch: { sampleStatus?: admin.SampleStatus; followUpDate?: string; trackingNo?: string; counterparty?: string; note?: string },
   ) {
-    return admin.updateAdminLogSample(this.store, logId, patch);
+    const res = admin.updateAdminLogSample(this.store, logId, patch);
+    this.triggerOpsRules(['sample_sent']);
+    return res;
   }
   adminCounterparties(q?: string) {
     return admin.listCounterpartyDossiers(this.store, q);

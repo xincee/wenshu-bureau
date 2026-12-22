@@ -18,6 +18,10 @@ import type { FieldDef, NewFieldDef } from '../core/fields';
 import type { Plan, OpLog, NamingRule } from '../core/organize';
 import type { ReminderItem, NewReminder } from '../core/reminders';
 import type { Rule, NewRule, FilePlan, RuleLogRec, QueueItem, Condition, Action, Trigger, Change } from '../core/rules';
+import type {
+  NewOpsRule, OpsActionConfig, OpsActionType, OpsRule, OpsRuleConfig,
+  OpsRuleDryRunItem, OpsRuleRun, OpsRuleRunSummary, OpsTargetType, OpsTriggerType,
+} from '../core/ops-rules';
 import type { PublishRecord, NewPublishRecord, PublishStatus, StaleSocialAccount } from '../core/publish';
 import type { VaultEntrySummary, VaultEntry, EntryInput, GenOptions } from '../core/vault';
 import type { KbEntry, KbEntryInput, KbFilter, KbCounts, KbSource, KbSourceInput, KbOwner, KbSort, SourceDiff } from '../core/knowledge';
@@ -93,6 +97,10 @@ import { getCurrentLocale } from './i18n';
 export type { TradeKind, FileKind, TradeView, OrderInput };
 export type { SpreadsheetPreview, FileRow, QueryFilter, RootRec, SmartFolder, AppConfig, VersionGroupInfo, FieldDef, NewFieldDef, Plan, OpLog, NamingRule, BatchRec, StartupView, InvoiceClaimInfo, AttendanceLoadOptions, CarryFixedPayResult, OfficeSheetFile };
 export type { TagInfo, UnfinishedKind, MetaSnapshot, ContentMode, TriageKey, ReminderItem, NewReminder, ReminderRoute, ReminderAdminTab, OpsSummary, DbIntegrityResult, Rule, NewRule, FilePlan, RuleLogRec, QueueItem, Condition, Action, Trigger, Change };
+export type {
+  NewOpsRule, OpsActionConfig, OpsActionType, OpsRule, OpsRuleConfig,
+  OpsRuleDryRunItem, OpsRuleRun, OpsRuleRunSummary, OpsTargetType, OpsTriggerType,
+};
 export { routeForReminder, reminderSourceLabel };
 export type { PublishRecord, NewPublishRecord, PublishStatus, StaleSocialAccount, VaultEntrySummary, VaultEntry, EntryInput, GenOptions };
 export type { KbEntry, KbEntryInput, KbFilter, KbCounts, KbSource, KbSourceInput, KbOwner, KbSort, SourceDiff, AskResult, EntryHit, PassageHit, AiAnswer, ContextItem, ReconcileProposal, AiConfig, HandbookOptions };
@@ -357,6 +365,17 @@ export const api = {
   ruleTemplates: () => call<NewRule[]>('ruleTemplates'),
   organizeQueue: () => call<QueueItem[]>('organizeQueue'),
   clearOrganizeQueue: (ids?: number[]) => call('clearOrganizeQueue', ids),
+  opsRuleTemplates: () => call<NewOpsRule[]>('opsRuleTemplates'),
+  opsRuleList: () => call<OpsRule[]>('opsRuleList'),
+  opsRuleSave: (input: NewOpsRule) => call<OpsRule>('opsRuleSave', input),
+  opsRuleSetEnabled: (id: number, enabled: boolean) => call<void>('opsRuleSetEnabled', id, enabled),
+  opsRuleDelete: (id: number) => call<void>('opsRuleDelete', id),
+  opsRuleDryRun: (opts?: { ruleId?: number; triggerTypes?: OpsTriggerType[] }) =>
+    call<OpsRuleDryRunItem[]>('opsRuleDryRun', opts),
+  opsRuleRun: (opts?: { ruleId?: number; triggerTypes?: OpsTriggerType[] }) =>
+    call<OpsRuleRunSummary>('opsRuleRun', opts),
+  opsRuleRuns: (limit = 100) => call<OpsRuleRun[]>('opsRuleRuns', limit),
+  opsRuleUndo: (runId: number) => call<{ undone: boolean; summary: string }>('opsRuleUndo', runId),
   listPublish: (
     f: { status?: PublishStatus; platform?: string; fileId?: number; accountId?: number; brand?: string; operator?: string } = {},
   ) => call<PublishRecord[]>('listPublish', f),
