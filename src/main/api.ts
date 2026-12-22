@@ -45,6 +45,7 @@ import {archiveTradeContract,tradeContractHistory,saleContractDraft,purchaseCont
 import {archiveTradeDoc,type TradeDocOptions} from '../core/trade-docs';
 import {runSealPreflight} from '../core/seal-preflight';
 import {collectOpsCalendarEvents,formatOpsCalendarIcs} from '../core/ops-calendar';
+import {buildDeliveryPackZip,deleteDeliveryPack,listDeliveryPacks,previewDeliveryPack,recordDeliveryPack} from '../core/delivery-pack';
 import {contractDraft} from '../core/contract-draft';
 import {listContracts,saveContract} from '../core/contract-archive';
 import {callOfficeSkill} from '../core/office-tool-call';
@@ -953,6 +954,63 @@ export class Api {
     }
     await fsp.writeFile(file, ics, 'utf8');
     return { file, count: events.length };
+  }
+  deliveryPackPreview(opts: { fileIds: number[] }) {
+    return previewDeliveryPack(this.store, this.content, {
+      fileIds: opts.fileIds,
+      vaultPath: this.vault.status().file,
+    });
+  }
+  async deliveryPackExport(opts: {
+    title: string;
+    recipient?: string;
+    reference?: string;
+    note?: string;
+    fileIds: number[];
+    allowSensitive?: boolean;
+    targetPath?: string;
+  }) {
+    const built = buildDeliveryPackZip(this.store, this.content, {
+      title: opts.title,
+      recipient: opts.recipient,
+      reference: opts.reference,
+      note: opts.note,
+      fileIds: opts.fileIds,
+      allowSensitive: opts.allowSensitive,
+      vaultPath: this.vault.status().file,
+    });
+    const cleanName = (opts.title || 'Vektor交付包').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim().slice(0, 50) || 'Vektor交付包';
+    let file = allowAutomatedTarget() ? opts.targetPath : undefined;
+    if (!file) {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const r = await dialog.showSaveDialog(win, {
+        title: '导出 Vektor 安全交付包 (.zip)',
+        defaultPath: `Vektor-交付包-${cleanName}-${stamp()}.zip`,
+        filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
+      });
+      if (r.canceled || !r.filePath) return null;
+      file = r.filePath;
+    }
+    await fsp.writeFile(file, built.zipBuffer);
+    const record = recordDeliveryPack(this.store, {
+      title: opts.title,
+      recipient: opts.recipient,
+      reference: opts.reference,
+      note: opts.note,
+      totalBytes: built.totalBytes,
+      zipSha256: built.zipSha256,
+      outputPath: file,
+      items: built.items,
+    });
+    this.store.save();
+    return { file, record };
+  }
+  deliveryPackList() {
+    return listDeliveryPacks(this.store);
+  }
+  deliveryPackDelete(id: number) {
+    deleteDeliveryPack(this.store, id);
+    this.store.save();
   }
   reminderDone(key: string) {
     reminders.markDone(this.store, key);

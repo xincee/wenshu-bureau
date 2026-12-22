@@ -80,7 +80,7 @@ export function isBlockedSensitiveFile(filePath: string, vaultPath?: string | nu
   if (SENSITIVE_EXTS.has(ext)) {
     return `密钥/密码库文件（.${ext}）不允许发送给 AI`;
   }
-  if (base === '.env' || base.startsWith('.env.')) {
+  if (base === '.env' || base.startsWith('.env.') || ext === 'env') {
     return '环境凭据文件（.env）不允许发送给 AI';
   }
   if (SENSITIVE_TEXT_EXTS.has(ext) && SENSITIVE_BASENAME_RE.test(base.slice(0, base.length - (ext ? ext.length + 1 : 0)))) {

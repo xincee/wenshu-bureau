@@ -173,6 +173,7 @@ export function MindMapView({
   onOpenBatches,
   onSaveToKb,
   onOpenKbEntry,
+  onPackFiles,
   onChanged,
 }: {
   state: AppState;
@@ -184,6 +185,7 @@ export function MindMapView({
   onOpenBatches?: () => void;
   onSaveToKb?: (mindmapId: number, nodeId: string) => void;
   onOpenKbEntry?: (entryId: number) => void;
+  onPackFiles?: (fileIds: number[], defaultTitle?: string) => void;
   onChanged: () => Promise<void> | void;
 }) {
   const { bi } = useLocale();
@@ -1783,6 +1785,17 @@ export function MindMapView({
                           data-testid="mindmap-to-kb"
                         >
                           <Icon name="book" size={11} /> {bi('沉淀为知识条目', 'Save to KB')}
+                        </button>
+                      )}
+                      {onPackFiles && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          disabled={!branchFids.length}
+                          onClick={() => onPackFiles(branchFids, selectedNode.title)}
+                          data-testid="mm-pack-branch"
+                        >
+                          <Icon name="archive" size={11} /> {bi('打包外发', 'Delivery Pack')}
                         </button>
                       )}
                     </div>

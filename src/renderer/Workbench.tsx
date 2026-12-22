@@ -22,7 +22,8 @@ export type WorkbenchTarget =
   | 'versions'
   | 'dupes'
   | 'batches'
-  | 'vault';
+  | 'vault'
+  | 'delivery';
 
 interface WbCard {
   id: WorkbenchTarget | 'seal-studio';
@@ -199,6 +200,13 @@ export function WorkbenchView({
           desc: bi('PDF / 图片放章与骑缝章', 'Stamp PDFs, images & split seals'),
           badge: state.admin.sealCount ? bi(`${state.admin.sealCount} 枚公章`, `${state.admin.sealCount}`) : undefined,
           onClick: onOpenSealStudio,
+        },
+        {
+          id: 'delivery' as const,
+          icon: 'archive',
+          title: bi('安全交付包', 'Delivery Packs'),
+          desc: bi('去路径脱敏体检 · SHA-256 离线验真 ZIP', 'Path-free privacy audit & SHA-256 ZIP'),
+          onClick: () => onGo('delivery'),
         },
         {
           id: 'social',

@@ -893,6 +893,318 @@
   box-shadow: 0 1px 3px rgba(24, 23, 20, .08);
 }
 
+/* ============================================================ 7b. Library, Admin, Agenda, Knowledge & MindMap Polish */
+
+:root:not([data-theme^="hazard"]) .content-head {
+  padding: 16px 22px 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 10px;
+}
+
+:root:not([data-theme^="hazard"]) .title-row h1 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+:root:not([data-theme^="hazard"]) .batchbar {
+  margin: 4px 22px 10px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  border-color: var(--border-strong);
+  background: var(--panel);
+  box-shadow: 0 4px 14px rgba(24, 23, 20, .06);
+}
+
+:root:not([data-theme^="hazard"]) .detail {
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+:root:not([data-theme^="hazard"]) .detail h4 {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+:root:not([data-theme^="hazard"]) .ver {
+  border-radius: 8px;
+  background: var(--subtle-bg);
+  border-color: var(--line);
+}
+
+:root:not([data-theme^="hazard"]) .ver-me {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+:root:not([data-theme^="hazard"]) .v5-admin-kpis {
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+:root:not([data-theme^="hazard"]) .v5-admin-kpis > .v5-stat-card {
+  border: 0;
+  border-radius: 0;
+  background: var(--panel);
+  box-shadow: none;
+}
+
+:root:not([data-theme^="hazard"]) .v5-admin-kpis .v5-stat-card.has-warn {
+  box-shadow: inset 0 2px 0 var(--vektor-vermilion);
+  background: var(--panel);
+}
+
+:root:not([data-theme^="hazard"]) .office-agenda {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+:root:not([data-theme^="hazard"]) .office-agenda .agenda-head h3 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+:root:not([data-theme^="hazard"]) .office-agenda .agenda-metrics {
+  gap: 10px;
+}
+
+:root:not([data-theme^="hazard"]) .office-agenda .agenda-metric {
+  background: var(--subtle-bg);
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--vektor-vermilion);
+  border-radius: 9px;
+  transition: background .14s ease, border-color .14s ease;
+}
+
+:root:not([data-theme^="hazard"]) .office-agenda .agenda-metric.tone-1 {
+  background: var(--subtle-bg);
+  border-top-color: var(--cat-1);
+}
+
+:root:not([data-theme^="hazard"]) .office-agenda .agenda-metric.tone-2 {
+  background: var(--subtle-bg);
+  border-top-color: var(--accent);
+}
+
+:root:not([data-theme^="hazard"]) .office-agenda .agenda-metric.tone-3 {
+  background: var(--subtle-bg);
+  border-top-color: var(--cat-5);
+}
+
+:root:not([data-theme^="hazard"]) .office-agenda .agenda-metric[aria-pressed="true"] {
+  background: var(--panel);
+  border-color: var(--primary);
+  box-shadow: 0 2px 8px rgba(24, 23, 20, .07);
+}
+
+:root:not([data-theme^="hazard"]) .office-agenda .agenda-metric strong {
+  font-family: "Vektor Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 23px;
+}
+
+:root:not([data-theme^="hazard"]) .v5-seal-card,
+:root:not([data-theme^="hazard"]) .v5-item-card,
+:root:not([data-theme^="hazard"]) .v5-phone-card,
+:root:not([data-theme^="hazard"]) .v5-admin-logs-panel {
+  border-color: var(--line);
+  box-shadow: var(--shadow);
+}
+
+:root:not([data-theme^="hazard"]) .ws-subpages .on {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 2px rgba(24, 23, 20, .06);
+}
+
+:root:not([data-theme^="hazard"]) .opscal-agenda {
+  border-color: var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+
+:root:not([data-theme^="hazard"]) .opscal-chip {
+  border-radius: 5px;
+  font-weight: 500;
+}
+
+:root:not([data-theme^="hazard"]) .kb-list,
+:root:not([data-theme^="hazard"]) .kb-detail {
+  border-color: var(--line);
+  box-shadow: var(--shadow);
+}
+
+:root:not([data-theme^="hazard"]) .kb-item.on {
+  background: var(--subtle-bg);
+  border-left-color: var(--vektor-vermilion);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+:root:not([data-theme^="hazard"]) .kb-q {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+:root:not([data-theme^="hazard"]) .kb-answer {
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+:root:not([data-theme^="hazard"]) .kb-quote {
+  border-left: 2px solid var(--primary);
+  background: var(--subtle-bg);
+  border-radius: 0 6px 6px 0;
+}
+
+:root:not([data-theme^="hazard"]) .kb-cite {
+  font-family: "Vektor Mono", Consolas, monospace;
+  border-radius: 4px;
+  background: var(--inset-bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+:root:not([data-theme^="hazard"]) .kb-ai {
+  border-color: var(--border-strong);
+  background: var(--subtle-bg);
+}
+
+:root:not([data-theme^="hazard"]) .mm-sidebar {
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--line);
+}
+
+:root:not([data-theme^="hazard"]) .mm-map-row.on {
+  background: var(--panel);
+  border-color: var(--line);
+  box-shadow: inset 3px 0 0 var(--vektor-vermilion), 0 1px 2px rgba(24, 23, 20, .06);
+}
+
+:root:not([data-theme^="hazard"]) .mm-toolbar {
+  background: color-mix(in oklab, var(--panel) 94%, var(--bg));
+  border-bottom: 1px solid var(--line);
+}
+
+:root:not([data-theme^="hazard"]) .mm-banner {
+  background: var(--subtle-bg);
+  border-bottom: 1px solid var(--line);
+}
+
+:root:not([data-theme^="hazard"]) .mm-viewport {
+  background:
+    radial-gradient(circle, var(--canvas-dot) 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--bg);
+}
+
+:root:not([data-theme^="hazard"]) .mm-node {
+  border-width: 1px;
+  border-color: var(--line);
+  background: var(--panel);
+  box-shadow: 0 2px 6px rgba(24, 23, 20, .06);
+}
+
+:root:not([data-theme^="hazard"]) .mm-node.is-root {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--primary);
+  box-shadow: 0 6px 18px rgba(24, 23, 20, .18);
+}
+
+:root:not([data-theme^="hazard"]) .mm-node.is-root small,
+:root:not([data-theme^="hazard"]) .mm-node.is-root .muted {
+  color: color-mix(in oklab, var(--on-primary) 75%, transparent);
+}
+
+:root:not([data-theme^="hazard"]) .mm-edge-implicit.kind-order { stroke: var(--cat-1); }
+:root:not([data-theme^="hazard"]) .mm-edge-implicit.kind-version { stroke: var(--cat-5); }
+:root:not([data-theme^="hazard"]) .mm-edge-implicit.kind-knowledge { stroke: var(--cat-3); }
+
+/* Delivery Pack Workshop */
+.v5-delivery-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+
+.v5-delivery-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.v5-delivery-stat {
+  background: var(--panel);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v5-delivery-stat span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.v5-delivery-stat b {
+  font-size: 18px;
+  font-family: "Vektor Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.v5-delivery-stat.has-warn b {
+  color: var(--danger-text);
+}
+
+.v5-delivery-list {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  max-height: 220px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+}
+
+.v5-delivery-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line2);
+  font-size: 12.5px;
+}
+
+.v5-delivery-row:last-child {
+  border-bottom: 0;
+}
+
+.v5-delivery-row.is-blocked {
+  background: var(--danger-bg);
+}
+
+.v5-delivery-hash {
+  font-size: 11px;
+  color: var(--muted);
+  font-family: "Vektor Mono", Consolas, monospace;
+}
+
 /* ============================================================ 8. Motion & Accessibility */
 
 @media (prefers-reduced-motion: no-preference) {

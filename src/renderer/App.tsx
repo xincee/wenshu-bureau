@@ -12,6 +12,7 @@ import { RulesView } from './Rules';
 import { SocialView } from './Social';
 import { AdminView, type AdminTab } from './Admin';
 import { SealStudioModal } from './SealStudioModal';
+import { DeliveryPackModal } from './DeliveryPackModal';
 import { WorkbenchView, type WorkbenchTarget } from './Workbench';
 import { TriageOverlay } from './Triage';
 import { VaultView } from './Vault';
@@ -143,7 +144,7 @@ export function App() {
   const [focusId, setFocusId] = useState<number | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [view, setView] = useState<'grid' | 'list'>('grid');
-  const [modal, setModal] = useState<null | {type:'attendance'|'payroll'|'business'} | { type: 'settings'; tab?: any } | { type: 'organize'; rootId?: number; fromQueue?: boolean; onlyIds?: number[] } | { type: 'add'; path?: string } | { type: 'batchField' } | { type: 'onboarding' } | { type: 'fileai'; ids: number[] } | { type: 'seal'; file?: FileRow | null; sealId?: number | null }>(null);
+  const [modal, setModal] = useState<null | {type:'attendance'|'payroll'|'business'} | { type: 'settings'; tab?: any } | { type: 'organize'; rootId?: number; fromQueue?: boolean; onlyIds?: number[] } | { type: 'add'; path?: string } | { type: 'batchField' } | { type: 'onboarding' } | { type: 'fileai'; ids: number[] } | { type: 'seal'; file?: FileRow | null; sealId?: number | null } | { type: 'delivery'; fileIds?: number[]; defaultTitle?: string }>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [archived, setArchived] = useState<ProjectRec[]>([]);
   const [projectHits, setProjectHits] = useState<ProjectHit[]>([]);
@@ -644,6 +645,7 @@ export function App() {
   };
   const onWorkbenchGo = (target: WorkbenchTarget) => {
     if(target==='business'||target==='attendance'||target==='payroll')setModal({type:target});
+    else if (target === 'delivery') setModal({ type: 'delivery' });
     else if (target === 'hr' || target === 'commitments' || target === 'expenses' || target === 'procurement') go({ kind: 'admin', tab: target });
     else if (target === 'projects') openProjectsNav();
     else if (target === 'knowledge') openKb();
@@ -1105,6 +1107,7 @@ export function App() {
                     <button className="btn btn-sm" onClick={(e) => openContextMenu(e, addToProjectItems(state, batchIds, () => void refreshAll(), (pid) => go({ kind: 'project', id: pid })))} data-testid="batch-add-project"><Icon name="board" size={14} /> {bi('加到项目', 'Add to Project')}</button>
                     <button className="btn btn-sm" onClick={(e) => openContextMenu(e, addToMindmapItems(batchIds))} data-testid="batch-add-mindmap"><Icon name="mindmap" size={14} /> {bi('加到导图', 'Add to Mind Map')}</button>
                     <button className="btn btn-sm" onClick={() => setModal({ type: 'fileai', ids: batchIds })} data-testid="batch-ai-analyze"><Icon name="wand" size={14} /> {bi('AI 分析文件', 'AI Analyze')}</button>
+                    <button className="btn btn-sm" onClick={() => setModal({ type: 'delivery', fileIds: batchIds })} data-testid="batch-delivery-pack"><Icon name="archive" size={14} /> {bi('打包外发', 'Delivery Pack')}</button>
                     {(() => {
                       const managedIds = new Set(state.roots.filter((r) => r.mode === 'managed').map((r) => r.id));
                       const selectedManaged = rows.filter((r) => selected.has(r.id) && managedIds.has(r.rootId));
@@ -1217,6 +1220,7 @@ export function App() {
                   });
                 }}
                 onOpenKbEntry={(entryId) => openKb({ entryId })}
+                onPackFiles={(fileIds, defaultTitle) => setModal({ type: 'delivery', fileIds, defaultTitle })}
                 onChanged={refreshAll}
               />
             ) : nav.kind === 'knowledge' ? (
@@ -1312,6 +1316,7 @@ export function App() {
             }}
             actions={[
               { id: 'intent-seal', group: bi('我想做什么', 'I Want To…'), icon: 'review', label: bi('给合同 / PDF 盖公章或骑缝章', 'Stamp PDF or contract with seal'), keywords: '我想 盖章 合同 pdf 骑缝章 公章 stamp seal', run: () => setModal({ type: 'seal' }) },
+              { id: 'intent-delivery', group: bi('我想做什么', 'I Want To…'), icon: 'archive', label: bi('打包安全外发交付包（脱敏体检 + SHA-256 验真清单）', 'Build zero-cloud verifiable delivery pack (.zip)'), keywords: '我想 打包 外发 交付 脱敏 校验 sha256 delivery pack zip', run: () => setModal({ type: 'delivery' }) },
               { id: 'intent-mindmap', group: bi('我想做什么', 'I Want To…'), icon: 'mindmap', label: bi('用思维导图按逻辑组织关联文件', 'Organize related files in a mind map'), keywords: '我想 思维导图 导图 逻辑 关联 树 mindmap tree', run: () => go({ kind: 'mindmap' }) },
               { id: 'intent-invoice', group: bi('我想做什么', 'I Want To…'), icon: 'file', label: bi('扫描发票归档并查重防重报', 'Scan invoices & prevent duplicate claims'), keywords: '我想 发票 查重 防重报 收票 开票 invoice scan', run: () => go({ kind: 'admin', tab: 'invoices' }) },
               { id: 'intent-forms', group: bi('我想做什么', 'I Want To…'), icon: 'word', label: bi('口语生成报销单 / 付款单并签字', 'Draft payment or expense forms & sign'), keywords: '我想 口语 制表 报销单 付款单 签字 导出 form sign', run: () => go({ kind: 'admin', tab: 'forms' }) },
@@ -1434,6 +1439,13 @@ export function App() {
               await refreshAll();
               setFocusId(res.file.id);
             }}
+          />
+        )}
+        {modal?.type === 'delivery' && (
+          <DeliveryPackModal
+            initialFileIds={modal.fileIds}
+            defaultTitle={modal.defaultTitle}
+            onClose={() => setModal(null)}
           />
         )}
         {triage && <TriageOverlay state={state} onClose={() => { setTriage(false); void refreshAll(); }} onChanged={() => void loadState()} />}

@@ -8,6 +8,7 @@ import type { InvoiceClaimInfo, InvoiceDirection, InvoiceFields, InvoiceRecord }
 import type { AttendanceLoadOptions, CarryFixedPayResult } from '../core/attendance-store';
 import type { OfficeSheetFile } from '../core/office-sheets';
 import type { TradeKind, FileKind, TradeView, OrderInput } from '../core/trade-types';
+import type { DeliveryPackFilePreview, DeliveryPackManifestItem, DeliveryPackPreview, DeliveryPackRecord, SealVerificationBadge } from '../core/delivery-pack';
 import type {ExtractedSale} from '../core/trade-ai';
 import type { ArchiveEntry, Company, FormDraft } from '../core/company-form';
 type FormRecord = { entry: ArchiveEntry; form: FormDraft };
@@ -85,6 +86,7 @@ import type {
 } from '../core/privacy-audit';
 import type { TradeDocOptions, TradeDocResult, TradeDocType } from '../core/trade-docs';
 import type { PreflightCheck, PreflightSeverity, SealPreflightReport } from '../core/seal-preflight';
+export type { DeliveryPackFilePreview, DeliveryPackManifestItem, DeliveryPackPreview, DeliveryPackRecord, SealVerificationBadge } from '../core/delivery-pack';
 import type { OpsCalCategory, OpsCalendarEvent } from '../core/ops-calendar';
 import { getCurrentLocale } from './i18n';
 
@@ -734,6 +736,19 @@ export const api = {
     call<{ file: string; count: number } | null>('opsCalendarExportIcs', opts),
   kbFromMindmapBranch: (mindmapId: number, nodeId: string) =>
     call<KbPrefill>('kbFromMindmapBranch', mindmapId, nodeId),
+  deliveryPackPreview: (opts: { fileIds: number[] }) =>
+    call<DeliveryPackPreview>('deliveryPackPreview', opts),
+  deliveryPackExport: (opts: {
+    title: string;
+    recipient?: string;
+    reference?: string;
+    note?: string;
+    fileIds: number[];
+    allowSensitive?: boolean;
+    targetPath?: string;
+  }) => call<{ file: string; record: DeliveryPackRecord } | null>('deliveryPackExport', opts),
+  deliveryPackList: () => call<DeliveryPackRecord[]>('deliveryPackList'),
+  deliveryPackDelete: (id: number) => call<void>('deliveryPackDelete', id),
 };
 
 export const mediaUrl = (id: number) => `suku://app/media/${id}`;
