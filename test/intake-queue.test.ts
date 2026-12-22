@@ -10,6 +10,7 @@ import {
   clearIntakeQueue,
   commitIntakeBatch,
   commitIntakeItem,
+  commitIntakeMergedExpense,
   enqueueIntakeDocument,
   listIntakeQueue,
   updateIntakeItem,
@@ -190,5 +191,44 @@ describe('Stage 3: Batch Document Intake & Multi-Ledger Matching Queue', () => {
     const cleared = clearIntakeQueue(store, ['committed', 'skipped']);
     expect(cleared).toBe(6);
     expect(listIntakeQueue(store)).toHaveLength(0);
+  });
+
+  it('merges multiple same-currency receipts into one draft expense claim and rejects mixed currencies', async () => {
+    const dir = tmpDir('vektor-intake-merge-');
+    const filesDir = path.join(dir, 'files');
+    makeTree(filesDir, {
+      'train.txt': '铁路电子客票 高铁 票号：T001  日期：2026-12-10  合计金额：¥553.00',
+      'hotel.txt': '住宿发票  发票号码：H002  日期：2026-12-11  价税合计：¥680.00',
+      'taxi_usd.txt': 'Airport taxi receipt  Date: 2026-12-12  Total: USD 45.00',
+    });
+    const store = await Store.open(path.join(dir, 'suku.db'), WASM);
+
+    const r1 = enqueueIntakeDocument(store, {
+      sourcePath: path.join(filesDir, 'train.txt'),
+      text: fs.readFileSync(path.join(filesDir, 'train.txt'), 'utf8'),
+    });
+    const r2 = enqueueIntakeDocument(store, {
+      sourcePath: path.join(filesDir, 'hotel.txt'),
+      text: fs.readFileSync(path.join(filesDir, 'hotel.txt'), 'utf8'),
+    });
+    const rUsd = enqueueIntakeDocument(store, {
+      sourcePath: path.join(filesDir, 'taxi_usd.txt'),
+      text: fs.readFileSync(path.join(filesDir, 'taxi_usd.txt'), 'utf8'),
+    });
+
+    // Reject mixed currency merge
+    expect(() => commitIntakeMergedExpense(store, [r1.id, rUsd.id])).toThrow(/币种一致/);
+
+    // Merge 2 CNY receipts into 1 draft expense
+    const merged = commitIntakeMergedExpense(store, [r1.id, r2.id], { applicant: 'Alice' });
+    expect(merged.itemCount).toBe(2);
+    expect(merged.totalCents).toBe(123300);
+    expect(merged.currency).toBe('CNY');
+
+    const drafts = listExpenses(store, { status: 'draft' });
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0].code).toBe(merged.expenseCode);
+    expect(drafts[0].items).toHaveLength(2);
+    expect(listIntakeQueue(store, { status: 'committed' })).toHaveLength(2);
   });
 });

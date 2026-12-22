@@ -43,11 +43,18 @@ export function IntakeDesk({
   const [statusFilter, setStatusFilter] = useState<IntakeStatus | 'all'>('pending');
   const [q, setQ] = useState('');
   const [allItems, setAllItems] = useState<IntakeQueueItem[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [dragOver, setDragOver] = useState(false);
 
   const load = useCallback(async () => {
     const list = await api.intakeList({ status: 'all' });
     setAllItems(list);
+    setSelectedIds((prev) => {
+      if (!prev.size) return prev;
+      const valid = new Set(list.filter((x) => x.status !== 'committed').map((x) => x.id));
+      const next = new Set([...prev].filter((id) => valid.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
   }, []);
 
   useEffect(() => {
@@ -203,6 +210,27 @@ export function IntakeDesk({
             </button>
             <button
               className="btn btn-sm"
+              disabled={selectedIds.size === 0}
+              onClick={() =>
+                attempt(async () => {
+                  const res = await api.intakeCommitMergedExpense([...selectedIds]);
+                  toast(
+                    bi(
+                      `已合并 ${res.itemCount} 份单据生成报销草稿 ${res.expenseCode}`,
+                      `Merged ${res.itemCount} receipts into expense draft ${res.expenseCode}`,
+                    ),
+                    'ok',
+                  );
+                  setSelectedIds(new Set());
+                  await refresh();
+                })
+              }
+              data-testid="intake-merge-expense"
+            >
+              {bi(`合并生成 1 张报销单 (${selectedIds.size})`, `Merge Expense (${selectedIds.size})`)}
+            </button>
+            <button
+              className="btn btn-sm"
               onClick={() =>
                 attempt(async () => {
                   await api.intakeRematch();
@@ -265,6 +293,22 @@ export function IntakeDesk({
             <div key={it.id} className={`v5-cp-card ${it.duplicateWarning ? 'is-dup' : ''}`} data-testid="intake-row">
               <div className="v5-cp-head">
                 <div className="row center gap wrap">
+                  {it.status !== 'committed' && (
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(it.id)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setSelectedIds((prev) => {
+                          const next = new Set(prev);
+                          if (checked) next.add(it.id);
+                          else next.delete(it.id);
+                          return next;
+                        });
+                      }}
+                      data-testid="intake-select-cb"
+                    />
+                  )}
                   <b>{it.fileName}</b>
                   <span className="pill small">{bi(DOC_KIND_LABEL[it.docKind].zh, DOC_KIND_LABEL[it.docKind].en)}</span>
                   <span className={`v5-status-pill ${it.status === 'committed' ? 'is-ok' : it.status === 'error' ? 'is-danger' : it.status === 'skipped' ? '' : 'is-warn'}`}>

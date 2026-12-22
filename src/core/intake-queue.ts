@@ -1008,3 +1008,86 @@ export async function commitIntakeBatch(
 
   return { committed, skipped, failed, results };
 }
+
+export interface MergedExpenseResult {
+  expenseCode: string;
+  expenseId: number;
+  itemCount: number;
+  totalCents: number;
+  currency: string;
+  committedIds: number[];
+}
+
+export function commitIntakeMergedExpense(
+  store: Store,
+  ids: number[],
+  opts: { title?: string; applicant?: string; forceDuplicate?: boolean } = {},
+): MergedExpenseResult {
+  ensureIntakeSchema(store);
+  const uniqueIds = [...new Set(ids.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0))];
+  if (!uniqueIds.length) throw new Error('请至少勾选一条待入账单据');
+
+  const items: IntakeQueueItem[] = [];
+  for (const id of uniqueIds) {
+    const it = getIntakeItem(store, id);
+    if (!it) throw new Error(`找不到单据记录 #${id}`);
+    if (it.status === 'committed') throw new Error(`单据「${it.fileName}」已入账，请勿重复合并`);
+    if (it.amountCents <= 0) throw new Error(`单据「${it.fileName}」金额必须大于 0 才能合并报销`);
+    if (!opts.forceDuplicate && it.duplicateWarning) {
+      throw new Error(`单据「${it.fileName}」存在重复风险：${it.duplicateWarning}`);
+    }
+    items.push(it);
+  }
+
+  const currencies = new Set(items.map((it) => it.currency || 'CNY'));
+  if (currencies.size > 1) {
+    throw new Error(`多票合并报销要求币种一致（当前包含 ${[...currencies].join(' / ')}），请按币种分开提交`);
+  }
+  const currency = items[0].currency || 'CNY';
+
+  const cats = items.map(inferExpenseCategory);
+  const category: ExpenseCategory = cats.includes('travel') ? 'travel' : cats[0];
+  const claimDate = items.map((it) => it.docDate).find((d) => isYmd(d)) || ymd();
+  const title = clean(opts.title, 140) || `批量单据合并报销（${items.length} 笔）`;
+  const applicant = clean(opts.applicant, 80) || '单据队列导入';
+
+  const exp = saveExpense(store, {
+    applicant,
+    title,
+    category,
+    currency,
+    status: 'draft',
+    claimDate,
+    note: `由单据智能队列合并 ${items.length} 份凭证生成`,
+    items: items.map((it) => {
+      const cat = inferExpenseCategory(it);
+      return {
+        itemDate: it.docDate && isYmd(it.docDate) ? it.docDate : claimDate,
+        feeType: cat === 'travel' ? '差旅' : cat === 'logistics' ? '物流' : cat === 'vehicle' ? '车费' : '费用',
+        description: `${it.party ? `${it.party} · ` : ''}${it.fileName}`.slice(0, 200),
+        amountCents: it.amountCents,
+        invoiceNo: opts.forceDuplicate ? '' : it.docNo,
+        fileId: it.fileId,
+        note: opts.forceDuplicate && it.docNo ? `重复核对发票号: ${it.docNo}` : '',
+      };
+    }),
+  });
+
+  const now = Date.now();
+  const committedResult = `已合并生成报销草稿 ${exp.code}`;
+  for (const it of items) {
+    store.run(
+      "UPDATE intake_queue SET status = 'committed', target_ledger = 'expense_claim', target_id = ?, committed_result = ?, error_message = '', updated_at = ? WHERE id = ?",
+      [String(exp.id), committedResult, now, it.id],
+    );
+  }
+
+  return {
+    expenseCode: exp.code,
+    expenseId: exp.id,
+    itemCount: items.length,
+    totalCents: exp.totalCents,
+    currency: exp.currency,
+    committedIds: items.map((it) => it.id),
+  };
+}

@@ -15,7 +15,7 @@ import type {
   SoaCurrencySummary, SoaInvoiceLine, SoaOrderLine, SoaSampleLine, SoaTransferLine,
 } from '../core/counterparties';
 import type {
-  IntakeDocKind, IntakeMatchCandidate, IntakeQueueItem, IntakeQueuePatch, IntakeStatus, IntakeTargetLedger,
+  IntakeDocKind, IntakeMatchCandidate, IntakeQueueItem, IntakeQueuePatch, IntakeStatus, IntakeTargetLedger, MergedExpenseResult,
 } from '../core/intake-queue';
 import type {ExtractedSale} from '../core/trade-ai';
 import type { ArchiveEntry, Company, FormDraft } from '../core/company-form';
@@ -105,7 +105,7 @@ export type {
   SoaCurrencySummary, SoaInvoiceLine, SoaOrderLine, SoaSampleLine, SoaTransferLine,
 };
 export type {
-  IntakeDocKind, IntakeMatchCandidate, IntakeQueueItem, IntakeQueuePatch, IntakeStatus, IntakeTargetLedger,
+  IntakeDocKind, IntakeMatchCandidate, IntakeQueueItem, IntakeQueuePatch, IntakeStatus, IntakeTargetLedger, MergedExpenseResult,
 };
 import type { OpsCalCategory, OpsCalendarEvent } from '../core/ops-calendar';
 import { getCurrentLocale } from './i18n';
@@ -724,6 +724,8 @@ export const api = {
     call<IntakeQueueItem>('intakeCommit', id, opts),
   intakeCommitBatch: (opts: { ids?: number[]; minConfidence?: number; forceDuplicate?: boolean; applicant?: string } = {}) =>
     call<{ committed: number; skipped: number; failed: number; results: { id: number; ok: boolean; message: string }[] }>('intakeCommitBatch', opts),
+  intakeCommitMergedExpense: (ids: number[], opts: { title?: string; applicant?: string; forceDuplicate?: boolean } = {}) =>
+    call<MergedExpenseResult>('intakeCommitMergedExpense', ids, opts),
   adminListPeople: () => call<string[]>('adminListPeople'),
   adminPersonHandover: (person: string) => call<PersonHandover>('adminPersonHandover', person),
   // ---- HR roster & lifecycle

@@ -35,6 +35,7 @@ export function CounterpartyHub({
   onOpenSocial,
   onCreateSocialDraft,
   onJumpToTab,
+  onPackFiles,
   onMutated,
 }: {
   state: AppState;
@@ -46,6 +47,7 @@ export function CounterpartyHub({
   onOpenSocial: () => void;
   onCreateSocialDraft: (draft: NewPublishRecord & { fileName?: string }) => void;
   onJumpToTab: (tab: 'sales' | 'purchases' | 'invoices' | 'commitments' | 'procurement', opts?: { search?: string }) => void;
+  onPackFiles?: (fileIds: number[], defaultTitle?: string) => void;
   onMutated: () => Promise<void>;
 }) {
   const { isEn, bi } = useLocale();
@@ -54,7 +56,7 @@ export function CounterpartyHub({
   const [items, setItems] = useState<CounterpartyHubItem[]>([]);
   const [editorTarget, setEditorTarget] = useState<CounterpartyInput | null>(null);
   const [mergeTarget, setMergeTarget] = useState<CounterpartyHubItem | null>(null);
-  const [soaTarget, setSoaTarget] = useState<{ partyName: string; masterId?: number } | null>(null);
+  const [soaTarget, setSoaTarget] = useState<{ partyName: string; masterId?: number; fileIds?: number[] } | null>(null);
 
   const load = useCallback(async () => {
     const list = await api.counterpartyList({
@@ -271,10 +273,20 @@ export function CounterpartyHub({
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() => setSoaTarget({ partyName: d.name, masterId: d.master?.id })}
+                      onClick={() => setSoaTarget({ partyName: d.name, masterId: d.master?.id, fileIds: d.files.map((f) => f.id) })}
                       data-testid="cp-soa-btn"
                     >
                       <Icon name="fileText" size={13} /> {bi('对账单 SOA', 'SOA Statement')}
+                    </button>
+                  )}
+                  {onPackFiles && d.files.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => onPackFiles(d.files.map((f) => f.id), `${d.name} 交付包`)}
+                      data-testid="cp-pack-files"
+                    >
+                      <Icon name="archive" size={13} /> {bi(`打包外发 (${d.files.length})`, `Pack (${d.files.length})`)}
                     </button>
                   )}
                   <button
@@ -466,6 +478,8 @@ export function CounterpartyHub({
         <CounterpartySoaModal
           partyName={soaTarget.partyName}
           masterId={soaTarget.masterId}
+          fileIds={soaTarget.fileIds}
+          onPackFiles={onPackFiles}
           onClose={() => setSoaTarget(null)}
         />
       )}
@@ -736,10 +750,14 @@ function MergeAliasModal({
 function CounterpartySoaModal({
   partyName,
   masterId,
+  fileIds,
+  onPackFiles,
   onClose,
 }: {
   partyName: string;
   masterId?: number;
+  fileIds?: number[];
+  onPackFiles?: (fileIds: number[], defaultTitle?: string) => void;
   onClose: () => void;
 }) {
   const { isEn, bi } = useLocale();
@@ -781,6 +799,18 @@ function CounterpartySoaModal({
         <>
           <span className="muted small grow">{soa ? bi(`账龄基准日 ${soa.asOf} · 共 ${soa.orders.length} 笔订单 / ${soa.transfers.length} 笔流水`, `As of ${soa.asOf} · ${soa.orders.length} order(s) / ${soa.transfers.length} transfer(s)`) : ''}</span>
           <button className="btn" onClick={onClose}>{bi('关闭', 'Close')}</button>
+          {onPackFiles && (fileIds?.length ?? 0) > 0 && (
+            <button
+              className="btn"
+              onClick={() => {
+                onClose();
+                onPackFiles(fileIds!, `${partyName} 交付包`);
+              }}
+              data-testid="cp-soa-pack-btn"
+            >
+              <Icon name="archive" size={13} /> {bi(`打包外发关联文件 (${fileIds!.length})`, `Pack Linked Files (${fileIds!.length})`)}
+            </button>
+          )}
           <button className="btn" onClick={() => exportFile('md')} data-testid="cp-soa-export-md">
             {bi('导出 Markdown (.md)', 'Export Markdown (.md)')}
           </button>

@@ -1203,7 +1203,7 @@ export function App() {
             ) : nav.kind === 'social' ? (
               <SocialView state={state} dataVersion={dataVersion} onSelect={(id) => setFocusId(id)} onChanged={refreshAll} />
             ) : nav.kind === 'admin' ? (
-              <AdminView state={state} dataVersion={dataVersion} initialTab={nav.tab} initialRecordId={nav.recordId} privacyMode={privacyMode} onSelectFile={(id) => setFocusId(id)} onOpenSocial={() => go({ kind: 'social' })} onOpenVault={() => privacyMode ? toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info') : go({ kind: 'vault' })} onOpenSealStudio={(sealId) => setModal({ type: 'seal', sealId })} onOpenAttendance={() => setModal({ type: 'attendance' })} onChanged={refreshAll} />
+              <AdminView state={state} dataVersion={dataVersion} initialTab={nav.tab} initialRecordId={nav.recordId} privacyMode={privacyMode} onSelectFile={(id) => setFocusId(id)} onOpenSocial={() => go({ kind: 'social' })} onOpenVault={() => privacyMode ? toast(bi('投屏保护开启期间已隐藏密码库', 'Vault disabled during Privacy Mode'), 'info') : go({ kind: 'vault' })} onOpenSealStudio={(sealId) => setModal({ type: 'seal', sealId })} onOpenAttendance={() => setModal({ type: 'attendance' })} onPackFiles={(fileIds, defaultTitle) => setModal({ type: 'delivery', fileIds, defaultTitle })} onChanged={refreshAll} />
             ) : nav.kind === 'projects' ? (
               <div className="page" data-testid="projects-empty">
                 <div className="title-row">

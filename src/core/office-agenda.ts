@@ -64,6 +64,10 @@ export interface OpsSummary {
   agendaShipments: number;
   agendaApprovals: number;
   agendaInvoices: number;
+  intakePending?: number;
+  intakeDuplicates?: number;
+  opsRulesActive?: number;
+  overdueArParties?: number;
 }
 
 export type ReminderAdminTab =

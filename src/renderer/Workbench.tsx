@@ -66,6 +66,10 @@ export function WorkbenchView({
   const commitDue30 = ops?.commitDue30 ?? 0;
   const procInFlight = ops?.procInFlight ?? 0;
   const procOrdered = ops?.procOrdered ?? 0;
+  const intakePending = ops?.intakePending ?? 0;
+  const intakeDuplicates = ops?.intakeDuplicates ?? 0;
+  const opsRulesActive = ops?.opsRulesActive ?? 0;
+  const overdueArParties = ops?.overdueArParties ?? 0;
 
   const groups: { id: string; title: string; subtitle: string; cards: WbCard[] }[] = [
     {
@@ -148,7 +152,10 @@ export function WorkbenchView({
         },
         ...(!privacyMode ? [
           {id:'business' as const,icon:'book',title:bi('业务台账','Sales ledger'),
-            desc:bi('订单、客户跟进、发货与回款','Orders, customer follow-ups, shipping and payments'),onClick:()=>onGo('business')},
+            desc:bi('订单、客户跟进、发货与回款','Orders, customer follow-ups, shipping and payments'),
+            badge: overdueArParties > 0 ? bi(`${overdueArParties} 户逾期应收`, `${overdueArParties} overdue AR`) : undefined,
+            warn: overdueArParties > 0,
+            onClick:()=>onGo('business')},
           {
             id: 'hr' as const,
             icon: 'clipboard',
@@ -176,6 +183,8 @@ export function WorkbenchView({
             icon: 'inbox',
             title: bi('批量单据队列', 'Document Intake'),
             desc: bi('批量解析票据、重报检测与多台账智能匹配入账', 'Batch parse, dedup & multi-ledger matching'),
+            badge: intakePending > 0 ? bi(`${intakePending} 待核对`, `${intakePending} pending`) : undefined,
+            warn: intakeDuplicates > 0,
             onClick: () => onGo('intake'),
           },
         ] : []),
@@ -244,7 +253,11 @@ export function WorkbenchView({
           icon: 'wand',
           title: bi('自动规则', 'Auto Rules'),
           desc: bi('按条件自动分类、打标签', 'Auto-categorize & tag by rules'),
-          badge: state.queueCount > 0 ? bi(`${state.queueCount} 待整理`, `${state.queueCount} queued`) : undefined,
+          badge: state.queueCount > 0
+            ? bi(`${state.queueCount} 待整理`, `${state.queueCount} queued`)
+            : opsRulesActive > 0
+              ? bi(`${opsRulesActive} 联动启用`, `${opsRulesActive} ops active`)
+              : undefined,
           warn: state.queueCount > 0,
           onClick: () => onGo('rules'),
         },

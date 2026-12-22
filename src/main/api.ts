@@ -315,6 +315,10 @@ export class Api {
       agendaShipments: 0,
       agendaApprovals: 0,
       agendaInvoices: 0,
+      intakePending: 0,
+      intakeDuplicates: 0,
+      opsRulesActive: 0,
+      overdueArParties: 0,
     };
     try {
       const h = hr.hrSummary(this.store);
@@ -349,6 +353,53 @@ export class Api {
         else if (t.group === '发票核对') out.agendaInvoices++;
       }
     } catch { /* ignore */ }
+    try {
+      if (this.store.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ops_rules'")) {
+        out.opsRulesActive = Number(
+          this.store.get<{ n: number }>('SELECT COUNT(*) AS n FROM ops_rules WHERE enabled = 1')?.n ?? 0,
+        );
+      }
+    } catch { /* ignore */ }
+    if (!this.privacyMode) {
+      try {
+        if (this.store.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'intake_queue'")) {
+          const row = this.store.get<{ pending: number; dups: number }>(
+            `SELECT
+               COUNT(*) AS pending,
+               SUM(CASE WHEN trim(COALESCE(duplicate_warning, '')) <> '' THEN 1 ELSE 0 END) AS dups
+             FROM intake_queue WHERE status IN ('pending', 'error')`,
+          );
+          out.intakePending = Number(row?.pending ?? 0);
+          out.intakeDuplicates = Number(row?.dups ?? 0);
+        }
+      } catch { /* ignore */ }
+      try {
+        const aliasMap = new Map<string, string>();
+        if (this.store.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'counterparties'")) {
+          for (const r of this.store.all<{ id: number; name: string; aliases_json: string }>(
+            'SELECT id, name, aliases_json FROM counterparties',
+          )) {
+            const key = `master:${r.id}`;
+            aliasMap.set(String(r.name ?? '').trim().toLowerCase(), key);
+            try {
+              for (const a of JSON.parse(String(r.aliases_json ?? '[]')) as string[]) {
+                const ak = String(a ?? '').trim().toLowerCase();
+                if (ak && !aliasMap.has(ak)) aliasMap.set(ak, key);
+              }
+            } catch { /* ignore */ }
+          }
+        }
+        const todayStr = reminders.ymd();
+        const overdueKeys = new Set<string>();
+        for (const o of trades.tradeList(this.store)) {
+          if (o.kind === '销售' && o.balance > 0 && o.due && reminders.isYmd(o.due) && o.due < todayStr) {
+            const lk = o.party.trim().toLowerCase();
+            if (lk) overdueKeys.add(aliasMap.get(lk) ?? `adhoc:${lk}`);
+          }
+        }
+        out.overdueArParties = overdueKeys.size;
+      } catch { /* ignore */ }
+    }
     return out;
   }
 
@@ -3426,6 +3477,7 @@ export class Api {
       applicant: opts.applicant,
       readText: (file, ext) => this.extractIntakeText(file, ext, null),
     });
+    this.triggerOpsRules();
     this.hooks.trayRefresh?.();
     this.store.save();
     return item;
@@ -3436,6 +3488,14 @@ export class Api {
       ...opts,
       readText: (file, ext) => this.extractIntakeText(file, ext, null),
     });
+    if (res.committed > 0) this.triggerOpsRules();
+    this.hooks.trayRefresh?.();
+    this.store.save();
+    return res;
+  }
+  intakeCommitMergedExpense(ids: number[], opts: { title?: string; applicant?: string; forceDuplicate?: boolean } = {}) {
+    if (this.privacyMode) throw new Error('隐私模式下不开放财务单据入账队列');
+    const res = intakeQueue.commitIntakeMergedExpense(this.store, ids, opts);
     this.hooks.trayRefresh?.();
     this.store.save();
     return res;

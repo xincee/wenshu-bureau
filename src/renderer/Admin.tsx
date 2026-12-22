@@ -65,6 +65,7 @@ export function AdminView({
   onOpenVault,
   onOpenSealStudio,
   onOpenAttendance,
+  onPackFiles,
   onChanged,
 }: {
   state: AppState;
@@ -77,6 +78,7 @@ export function AdminView({
   onOpenVault: () => void;
   onOpenSealStudio: (sealId?: number) => void;
   onOpenAttendance?: () => void;
+  onPackFiles?: (fileIds: number[], defaultTitle?: string) => void;
   onChanged: () => void;
 }) {
   const { isEn, bi } = useLocale();
@@ -996,6 +998,7 @@ export function AdminView({
           onOpenSocial={onOpenSocial}
           onCreateSocialDraft={setPublishDraft}
           onJumpToTab={jumpToTab}
+          onPackFiles={onPackFiles}
           onMutated={refreshAfterMutation}
         />
       ) : tab === 'handover' && !privacyMode ? (
