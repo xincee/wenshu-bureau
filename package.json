@@ -13,6 +13,7 @@
     "test": "vitest run",
     "start": "npm run build && electron .",
     "e2e:business": "npm run build && node e2e/business.mjs",
+    "e2e:stage3": "npm run build && node e2e/stage3.mjs",
     "e2e:long-document": "npm run build && node e2e/long-document.mjs",
     "e2e:lattice": "npm run build && node e2e/lattice-desktop.mjs",
     "eval:lattice": "node scripts/lattice-eval.mjs",
