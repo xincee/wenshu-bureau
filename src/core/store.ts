@@ -361,6 +361,7 @@ const FILE_COLS = `f.id, f.root_id, f.path, f.rel_path, f.name, f.ext, f.kind, f
 
 export class Store {
   private saveTimer: NodeJS.Timeout | null = null;
+  private versionProposalsCache: VersionProposal[] | null = null;
   dirty = false;
   onChange: (() => void) | null = null;
 
@@ -368,17 +369,48 @@ export class Store {
 
   /** Set when opening upgraded an older database (path of the safety copy, if one was written). */
   migratedFrom: { schema: number; backup: string | null } | null = null;
+  /** Set when primary DB failed to open/migrate and Store fell back to `.lastgood`. */
+  recoveredFromLastGood = false;
   /** Optional document-text index (separate database) used by search. */
   content: ContentSearch | null = null;
 
   static async open(dbPath: string | null, wasmPath = defaultWasmPath(), bytes?: Uint8Array): Promise<Store> {
     const SQL = await loadSql(wasmPath);
-    let data = bytes;
-    if (!data && dbPath && fs.existsSync(dbPath)) data = fs.readFileSync(dbPath);
-    const db = new SQL.Database(data);
-    const s = new Store(db, dbPath);
-    s.migrate();
-    return s;
+    if (bytes || !dbPath || !fs.existsSync(dbPath)) {
+      const data = bytes ?? (dbPath && fs.existsSync(dbPath) ? fs.readFileSync(dbPath) : undefined);
+      const db = new SQL.Database(data);
+      const s = new Store(db, dbPath);
+      s.migrate();
+      return s;
+    }
+    let primaryDb: Database | null = null;
+    try {
+      const data = fs.readFileSync(dbPath);
+      primaryDb = new SQL.Database(data);
+      const s = new Store(primaryDb, dbPath);
+      s.migrate();
+      return s;
+    } catch (err: any) {
+      if (err?.code === 'SCHEMA_TOO_NEW') {
+        try { primaryDb?.close(); } catch { /* ignore */ }
+        throw err;
+      }
+      try { primaryDb?.close(); } catch { /* ignore */ }
+      const lastGood = `${dbPath}.lastgood`;
+      if (!fs.existsSync(lastGood)) throw err;
+      try {
+        fs.copyFileSync(dbPath, `${dbPath}.corrupt-${Date.now()}`);
+      } catch {
+        /* best effort quarantine */
+      }
+      const backupBytes = fs.readFileSync(lastGood);
+      const db = new SQL.Database(backupBytes);
+      const s = new Store(db, dbPath);
+      s.migrate();
+      s.recoveredFromLastGood = true;
+      s.dirty = true;
+      return s;
+    }
   }
 
   /** Schema version stored in the database (0 = brand new). */
@@ -398,6 +430,11 @@ export class Store {
   private migrate() {
     this.db.exec('PRAGMA foreign_keys = OFF;');
     const before = this.schemaVersion();
+    if (before > SCHEMA_VERSION) {
+      const err = new Error(`数据库版本 (v${before}) 高于当前应用支持的版本 (v${SCHEMA_VERSION})，请升级文枢后再打开`) as Error & { code?: string };
+      err.code = 'SCHEMA_TOO_NEW';
+      throw err;
+    }
     // Upgrading an existing database: keep a byte-for-byte copy of the old file first.
     if (before > 0 && before < SCHEMA_VERSION) {
       let backup: string | null = null;
@@ -520,14 +557,17 @@ export class Store {
     try {
       const r = fn();
       this.db.exec('COMMIT');
+      this.versionProposalsCache = null;
       return r;
     } catch (e) {
       this.db.exec('ROLLBACK');
+      this.versionProposalsCache = null;
       throw e;
     }
   }
   touch() {
     this.dirty = true;
+    this.versionProposalsCache = null;
     if (this.dbPath && !this.saveTimer) {
       this.saveTimer = setTimeout(() => {
         this.saveTimer = null;
@@ -1391,12 +1431,14 @@ export class Store {
 
   // ---------------------------------------------------------------- versions
   versionProposals(): VersionProposal[] {
+    if (this.versionProposalsCache) return this.versionProposalsCache;
     const inGroups = new Set(this.all<{ file_id: number }>('SELECT file_id FROM version_members').map((r) => Number(r.file_id)));
     const dismissed = new Set(this.all<{ key: string }>('SELECT key FROM version_dismissed').map((r) => String(r.key)));
     const files = this.all<Row>('SELECT id, path, name, ext, mtime, category FROM files').map((r) => ({
       id: Number(r.id), path: String(r.path), name: String(r.name), ext: String(r.ext ?? ''), mtime: Number(r.mtime), category: (r.category as string) ?? null,
     }));
-    return proposeVersionGroups(files, { excludeIds: inGroups, dismissed });
+    this.versionProposalsCache = proposeVersionGroups(files, { excludeIds: inGroups, dismissed });
+    return this.versionProposalsCache;
   }
   dismissProposal(key: string) {
     this.run('INSERT OR IGNORE INTO version_dismissed (key) VALUES (?)', [key]);

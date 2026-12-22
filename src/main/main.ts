@@ -80,7 +80,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'suku', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ]);
 
-if (!process.env.SUKU_E2E && !app.requestSingleInstanceLock()) app.quit();
+const gotInstanceLock = Boolean(process.env.SUKU_E2E) || app.requestSingleInstanceLock();
+if (!gotInstanceLock) app.quit();
 
 let win: BrowserWindow | null = null;
 let api: Api | null = null;
@@ -88,6 +89,9 @@ let ocrWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quickSearch: QuickSearchController | null = null;
 let isQuitting = false;
+let shutdownDone = false;
+let shutdownPromise: Promise<void> | null = null;
+const intervalTimers: NodeJS.Timeout[] = [];
 let registeredShortcut: string | null = null;
 let shortcutState = { enabled: true, shortcut: 'Alt+Space', registered: false, error: null as string | null };
 let e2eShellMenuEnabled = false;
@@ -229,8 +233,9 @@ function registerProtocol(paths: Paths) {
     m = /^\/(thumb|strip)\/(\d+)\.jpg$/.exec(p);
     if (m) return serveFile(path.join(paths.thumbs, m[1] === 'thumb' ? `${m[2]}.jpg` : `${m[2]}_strip.jpg`), req, 'image/jpeg');
     const rel = p === '/' ? 'index.html' : p.replace(/^\/+/, '');
-    const file = path.normalize(path.join(rendererDir(), rel));
-    if (!file.startsWith(rendererDir())) return new Response('forbidden', { status: 403 });
+    const base = path.resolve(rendererDir());
+    const file = path.resolve(base, rel);
+    if (file !== base && !file.startsWith(base + path.sep)) return new Response('forbidden', { status: 403 });
     return serveFile(file, req);
   });
 }
@@ -480,7 +485,7 @@ async function createWindow(theme: ThemeId, locale: Locale = 'zh', showOnReady =
   await w.loadURL(qStr ? `suku://app/index.html?${qStr}` : 'suku://app/index.html');
 }
 
-app.whenReady().then(async () => {
+if (gotInstanceLock) app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   // Headless Linux test runs have no keyring; the encrypted-key code path is then exercised with Chromium's
   // built-in key. Never on Windows (DPAPI) and never outside the E2E harness.
@@ -645,9 +650,9 @@ app.whenReady().then(async () => {
   }
 
   void api.startAll();
-  setInterval(() => void api?.checkOnline(), 30_000);
+  intervalTimers.push(setInterval(() => void api?.checkOnline(), 30_000));
   setTimeout(() => api?.maybeAutoBackup(), 60_000);
-  setInterval(() => api?.maybeAutoBackup(), 3600_000);
+  intervalTimers.push(setInterval(() => api?.maybeAutoBackup(), 3600_000));
 
   // v0.2: reminders + date rules on start and once a day while running.
   let lastDaily = '';
@@ -661,12 +666,12 @@ app.whenReady().then(async () => {
     }
   };
   setTimeout(daily, process.env.SUKU_E2E ? 1500 : 8000);
-  setInterval(() => {
+  intervalTimers.push(setInterval(() => {
     if (ymd() !== lastDaily) daily();
-  }, 10 * 60_000);
+  }, 10 * 60_000));
   setTimeout(() => api?.kickContent(), 5000);
   // Password vault: lock when idle, on screen lock and on sleep.
-  setInterval(() => api?.vaultIdleCheck(), 15_000);
+  intervalTimers.push(setInterval(() => api?.vaultIdleCheck(), 15_000));
   powerMonitor.on('lock-screen', () => api?.vaultLock(true));
   powerMonitor.on('suspend', () => api?.vaultLock(true));
 
@@ -684,40 +689,63 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('before-quit', () => {
+function shutdownServices(): Promise<void> {
+  if (shutdownPromise) return shutdownPromise;
+  shutdownPromise = (async () => {
+    for (const t of intervalTimers.splice(0)) clearInterval(t);
+    globalShortcut.unregisterAll();
+    quickSearch?.destroy();
+    try {
+      await api?.stopAll();
+    } catch {
+      /* ignore stopAll errors on quit */
+    }
+    try {
+      api?.clearClipboardOnQuit();
+      api?.vault.lock();
+      api?.content?.close();
+    } catch {
+      /* ignore */
+    }
+    try {
+      api?.store.save();
+    } catch {
+      /* ignore */
+    }
+  })();
+  return shutdownPromise;
+}
+
+app.on('before-quit', (e) => {
   isQuitting = true;
-  globalShortcut.unregisterAll();
-  quickSearch?.destroy();
-  try {
-    api?.clearClipboardOnQuit();
-    api?.vault.lock();
-    api?.content?.close();
-  } catch {
-    /* ignore */
-  }
-  try {
-    api?.store.save();
-  } catch {
-    /* ignore */
-  }
+  if (shutdownDone) return;
+  e.preventDefault();
+  void shutdownServices().finally(() => {
+    shutdownDone = true;
+    app.quit();
+  });
 });
 
 app.on('will-quit', () => {
+  for (const t of intervalTimers.splice(0)) clearInterval(t);
   globalShortcut.unregisterAll();
   quickSearch?.destroy();
   if (tray && !tray.isDestroyed()) tray.destroy();
   tray = null;
 });
 
-app.on('window-all-closed', async () => {
+app.on('window-all-closed', () => {
   if (ocrWin && !ocrWin.isDestroyed()) ocrWin.destroy();
   if (isQuitting || process.env.SUKU_E2E || !tray) {
-    globalShortcut.unregisterAll();
-    quickSearch?.destroy();
     if (tray && !tray.isDestroyed()) tray.destroy();
     tray = null;
-    await api?.stopAll();
-    api?.store.save();
-    app.quit();
+    if (shutdownDone) {
+      app.quit();
+      return;
+    }
+    void shutdownServices().finally(() => {
+      shutdownDone = true;
+      app.quit();
+    });
   }
 });

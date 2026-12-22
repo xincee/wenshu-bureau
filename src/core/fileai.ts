@@ -23,6 +23,7 @@ export interface FileAnalysisInput {
   tags: string[];
   textSnippet?: string;
   thumbPath?: string;
+  allowDiskRead?: boolean;
 }
 
 export interface FileAnalysisPreviewItem {
@@ -119,13 +120,14 @@ export interface FileContextData {
 
 /** Extract safe text preview and/or vision data URL (preferring generated JPEG thumbnail to keep payload small). */
 export function buildFileContext(
-  file: Pick<FileAnalysisInput, 'path' | 'ext' | 'size' | 'textSnippet' | 'thumbPath'>,
-  opts: { includeImages?: boolean } = {},
+  file: Pick<FileAnalysisInput, 'path' | 'ext' | 'size' | 'textSnippet' | 'thumbPath' | 'allowDiskRead'>,
+  opts: { includeImages?: boolean; allowDiskRead?: boolean } = {},
 ): FileContextData {
   let text = String(file.textSnippet ?? '').trim();
   const ext = String(file.ext ?? '').toLowerCase().replace(/^\./, '');
+  const canReadDisk = opts.allowDiskRead ?? file.allowDiskRead ?? true;
 
-  if (!text && TEXT_READABLE_EXTS.has(ext) && file.path && fs.existsSync(file.path)) {
+  if (!text && canReadDisk && TEXT_READABLE_EXTS.has(ext) && file.path && fs.existsSync(file.path)) {
     try {
       const st = fs.statSync(file.path);
       if (st.isFile() && st.size > 0 && st.size <= MAX_TEXT_READ_BYTES) {
@@ -254,7 +256,7 @@ export function buildFileAnalysisMessages(
 ): ChatMessage[] {
   const catList = categories.length ? categories.join('、') : '工作文件、品牌素材、社媒成品、合同单据、原始视频';
   const promptText = [
-    '你是个人工作资料管家「素库」的文件整理助手。请根据文件名、所在路径、文本摘要和图片（若有），判断这个文件是什么，并给出归类与重命名建议。',
+    '你是工作与行政资料管家「文枢 · Bureau」的文件整理助手。请根据文件名、所在路径、文本摘要和图片（若有），判断这个文件是什么，并给出归类与重命名建议。',
     '要求：只输出一个 JSON 对象，不要 markdown 代码块，不要任何多余解释文字。',
     'JSON 字段定义：',
     '{',

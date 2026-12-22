@@ -73,7 +73,7 @@ import { applyOnboarding, getQuickFolders, ONBOARDING_TEMPLATES, previewOnboardi
 import { buildWeeklyReportMarkdown, buildWorkLog, type WorkLogOptions } from '../core/worklog';
 import { RootWatcher } from './watcher';
 import type { ShellMenuStatus } from './shellMenu';
-import { aiReady, AiError, askMessages, buildContext, chat, extractedPoints, extractMessages, isLoopback, KeyStore, listModels, normalizeAiConfig, summaryMessages, validateAiConfig, type AiConfig, type AiFile, type ChatMessage, type Crypt, type JsonResponseFormat } from '../core/ai';
+import { aiReady, AiError, askMessages, buildContext, chat, classifyAiEndpoint, extractedPoints, extractMessages, isBlockedSensitiveFile, isLoopback, KeyStore, listModels, normalizeAiConfig, summaryMessages, validateAiConfig, type AiConfig, type AiFile, type ChatMessage, type Crypt, type JsonResponseFormat } from '../core/ai';
 import * as projects from '../core/projects';
 import * as boardai from '../core/boardai';
 import { exportDecisionDocx, exportProjectDocx } from '../core/exportDocx';
@@ -150,6 +150,7 @@ export interface AiRequest {
 const AI_MAX_FILES = 30;
 
 const TEXT_PREVIEW_BYTES = 256 * 1024;
+const allowAutomatedTarget = () => process.env.SUKU_E2E === '1' || Boolean(process.env.VITEST);
 
 export class Api {
   private watchers = new Map<number, RootWatcher>();
@@ -157,6 +158,7 @@ export class Api {
   private mindmapPlans = new Map<string, mindmap.MindmapOrganizePreview>();
   private scanning = new Set<number>();
   private busyRoots = new Set<number>();
+  private privacyMode = false;
   /** Files handed to the OCR window and not reported back yet. */
   private contentRunning = new Map<number, number>();
   private clueOcr = new Map<number, { fingerprint: string; waiters: number; done: boolean; source?: ClueText }>();
@@ -721,7 +723,7 @@ export class Api {
     return this.maybeAutoBackup(true);
   }
   async exportBackup(target?: string) {
-    let file = target;
+    let file = allowAutomatedTarget() ? target : undefined;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const r = await dialog.showSaveDialog(win, { title: '导出文枢备份', defaultPath: `文枢备份-${stamp()}.sukubak`, filters: [{ name: '文枢备份', extensions: ['sukubak'] }] });
@@ -785,7 +787,7 @@ export class Api {
       backupSha256 = createHash('sha256').update(fs.readFileSync(latest.path)).digest('hex');
     }
     const markdown = privacyAudit.formatMigrationChecklistMarkdown(checklist, audit, backupSha256);
-    let file = opts.targetPath;
+    let file = allowAutomatedTarget() ? opts.targetPath : undefined;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const r = await dialog.showSaveDialog(win, {
@@ -1701,11 +1703,16 @@ export class Api {
       if (ids.length >= 50) break;
     }
     const inputs: FileAnalysisInput[] = [];
+    const vaultPath = this.store.getConfig().vaultPath;
     let skipped = Math.max(0, (fileIds?.length ?? 0) - ids.length);
     for (const id of ids) {
       const f = this.store.getFile(id);
       const root = f ? this.store.getRoot(f.rootId) : undefined;
       if (!f || !root || !root.online || !fs.existsSync(f.path)) {
+        skipped += 1;
+        continue;
+      }
+      if (isBlockedSensitiveFile(f.path, vaultPath)) {
         skipped += 1;
         continue;
       }
@@ -1727,15 +1734,16 @@ export class Api {
         tags: f.tags,
         textSnippet,
         thumbPath: fs.existsSync(thumbPath) ? thumbPath : undefined,
+        allowDiskRead: root.contentMode !== 'off',
       });
     }
     return { inputs, skipped };
   }
 
-  aiFileAnalyzePreview(fileIds: number[]): { files: FileAnalysisPreviewItem[]; skipped: number; isLocal: boolean } {
+  aiFileAnalyzePreview(fileIds: number[]): { files: FileAnalysisPreviewItem[]; skipped: number; isLocal: boolean; endpointScope: 'loopback' | 'lan' | 'cloud'; baseUrl: string; model: string } {
     const { inputs, skipped } = this.fileAnalysisInputs(fileIds);
     const files: FileAnalysisPreviewItem[] = inputs.map((f) => {
-      const ctx = buildFileContext(f, { includeImages: true });
+      const ctx = buildFileContext(f, { includeImages: true, allowDiskRead: f.allowDiskRead });
       return {
         id: f.id,
         name: f.name,
@@ -1747,7 +1755,9 @@ export class Api {
         hasImage: !!ctx.imageDataUrl,
       };
     });
-    return { files, skipped, isLocal: isLoopback(this.aiConfig().baseUrl) };
+    const c = this.aiConfig();
+    const endpointScope = classifyAiEndpoint(c.baseUrl);
+    return { files, skipped, isLocal: endpointScope === 'loopback', endpointScope, baseUrl: c.baseUrl, model: c.model };
   }
 
   async aiAnalyzeFiles(fileIds: number[], opts: { includeImages?: boolean } = {}): Promise<FileAnalysisBatchResult> {
@@ -1773,7 +1783,9 @@ export class Api {
 
   // ------------------------------------------------------------------ knowledge base
   kbList(filter: kb.KbFilter = {}) {
-    return { entries: kb.listEntries(this.store, filter), counts: kb.kbCounts(this.store), types: kb.kbTypes(this.store) };
+    const excludePersonal = Boolean(filter.excludePersonal || this.privacyMode);
+    const eff = excludePersonal ? { ...filter, excludePersonal: true } : filter;
+    return { entries: kb.listEntries(this.store, eff), counts: kb.kbCounts(this.store, { excludePersonal }), types: kb.kbTypes(this.store) };
   }
   kbGet(id: number) {
     return kb.getEntry(this.store, id);
@@ -1880,8 +1892,13 @@ export class Api {
     } else if (scope.kind === 'root') rows = this.store.all(`${cols} WHERE f.root_id = ? ORDER BY f.mtime DESC LIMIT 400`, [scope.rootId]);
     else rows = this.store.all(`${cols} WHERE f.category = ? ORDER BY f.mtime DESC LIMIT 400`, [scope.category]);
     const files: DraftFile[] = [];
+    const vaultPath = this.store.getConfig().vaultPath;
     let noText = 0;
     for (const r of rows) {
+      if (isBlockedSensitiveFile(String(r.path ?? ''), vaultPath)) {
+        noText++;
+        continue;
+      }
       const text = r.text_status === 'ok' ? this.content?.get(Number(r.id))?.text ?? '' : '';
       if (text.trim()) files.push({ id: Number(r.id), name: String(r.name), path: String(r.path), text });
       else noText++;
@@ -1933,7 +1950,7 @@ export class Api {
   }
   /** 导出岗位手册 as Word or Markdown. */
   async kbExport(format: 'docx' | 'md', opts: HandbookOptions = {}, target?: string) {
-    let file = target;
+    let file = allowAutomatedTarget() ? target : undefined;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const r = await dialog.showSaveDialog(win, {
@@ -2042,17 +2059,23 @@ export class Api {
     return { file: this.store.getFile(id)!, added: true };
   }
 
+  setPrivacyMode(enabled: boolean): boolean {
+    this.privacyMode = Boolean(enabled);
+    return this.privacyMode;
+  }
+
   quickSearch(q: string) {
     const keyword = String(q ?? '').trim();
+    const excludePersonal = this.privacyMode;
     if (!keyword) {
       return {
         files: this.store.query({ sort: 'added_desc', limit: 6 }),
-        kb: kb.listEntries(this.store, { status: 'active' }).slice(0, 4),
+        kb: kb.listEntries(this.store, { status: 'active', excludePersonal }).slice(0, 4),
       };
     }
     return {
       files: this.store.query({ q: keyword, limit: 10 }),
-      kb: kb.listEntries(this.store, { q: keyword, status: 'active' }).slice(0, 6),
+      kb: kb.listEntries(this.store, { q: keyword, status: 'active', excludePersonal }).slice(0, 6),
     };
   }
   quickSearchShow() {
@@ -2114,7 +2137,7 @@ export class Api {
   async exportWorklogReport(opts: WorkLogOptions = {}, target?: string) {
     const res = buildWorkLog(this.store, opts);
     const md = buildWeeklyReportMarkdown(res);
-    let file = target;
+    let file = allowAutomatedTarget() ? target : undefined;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const prefix = res.range === 'today' ? '今日做了什么' : res.range === 'month' ? '本月做了什么' : '本周做了什么';
@@ -2329,7 +2352,7 @@ export class Api {
     const project = projects.getProject(this.store, id);
     const decision = getDecision(this.store, id);
     if (!project || !decision?.verdict) throw new Error('请先完成结案');
-    let file = target;
+    let file = allowAutomatedTarget() ? target : undefined;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const safe = project.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
@@ -2394,7 +2417,7 @@ export class Api {
     const fileIds = rec.data.nodes.map((n) => n.fileId).filter((x): x is number => typeof x === 'number' && x > 0);
     const relations = mindmap.detectMindmapRelations(this.store, fileIds, { excludePersonal: opts.excludePersonal });
     const markdown = mindmap.formatMindmapMarkdown(rec, relations);
-    let file = opts.targetPath;
+    let file = allowAutomatedTarget() ? opts.targetPath : undefined;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const safe = rec.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'mindmap';
@@ -2415,7 +2438,7 @@ export class Api {
     }
     const rec = mindmap.getMindmap(this.store, id);
     if (!rec) throw new Error('思维导图不存在');
-    let file = targetPath;
+    let file = allowAutomatedTarget() ? targetPath : undefined;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const safe = rec.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'mindmap';
@@ -2572,7 +2595,7 @@ export class Api {
   async exportProject(id: number, opts: { thumbnails?: boolean; snapshot?: string | null } = {}, target?: string) {
     const project = projects.getProject(this.store, id);
     if (!project) throw new Error('项目不存在');
-    let file = target;
+    let file = allowAutomatedTarget() ? target : undefined;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const safe = project.name.replace(/[\\/:*?"<>|]/g, '_');

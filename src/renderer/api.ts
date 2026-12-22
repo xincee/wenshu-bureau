@@ -414,7 +414,9 @@ export const api = {
   aiClearKey: () => call<AiStatus>('aiClearKey'),
   aiTest: (patch: Partial<AiConfig> = {}, typedKey = '') => call<{ ms: number; reply: string; model: string }>('aiTest', patch, typedKey),
   aiListModels: (draft?: { baseUrl?: string }, typedKey = '') => call<string[]>('aiListModels', draft, typedKey),
-  aiFileAnalyzePreview: (fileIds: number[]) => call<{ files: FileAnalysisPreviewItem[]; skipped: number; isLocal: boolean }>('aiFileAnalyzePreview', fileIds),
+  aiFileAnalyzePreview: (fileIds: number[]) =>
+    call<{ files: FileAnalysisPreviewItem[]; skipped: number; isLocal: boolean; endpointScope?: 'loopback' | 'lan' | 'cloud'; baseUrl?: string; model?: string }>('aiFileAnalyzePreview', fileIds),
+  setPrivacyMode: (enabled: boolean) => call<boolean>('setPrivacyMode', enabled),
   aiAnalyzeFiles: (fileIds: number[], opts: { includeImages?: boolean } = {}) => call<FileAnalysisBatchResult>('aiAnalyzeFiles', fileIds, opts),
   aiApplyFileAnalyses: (items: ApplyFileAnalysisItem[]) => call<{ applied: number; queued: number; rootIds: number[] }>('aiApplyFileAnalyses', items),
   // ---- projects (board/canvas + notes)

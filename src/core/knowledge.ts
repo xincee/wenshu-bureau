@@ -353,9 +353,12 @@ export function entriesForFile(store: Store, fileId: number): KbEntry[] {
   return listEntries(store, { fileId, status: 'active' });
 }
 
-export function kbCounts(store: Store): KbCounts {
-  const active = listEntries(store, { status: 'active' });
-  const drafts = Number(store.get<Row>("SELECT COUNT(*) AS n FROM kb_entries WHERE status = 'draft'")!.n);
+export function kbCounts(store: Store, opts: { excludePersonal?: boolean } = {}): KbCounts {
+  const active = listEntries(store, { status: 'active', excludePersonal: opts.excludePersonal });
+  const draftSql = opts.excludePersonal
+    ? "SELECT COUNT(*) AS n FROM kb_entries WHERE status = 'draft' AND owner <> 'personal'"
+    : "SELECT COUNT(*) AS n FROM kb_entries WHERE status = 'draft'";
+  const drafts = Number(store.get<Row>(draftSql)!.n);
   return {
     total: active.length, stale: active.filter((e) => e.stale).length, missing: active.filter((e) => e.missing).length,
     attention: active.filter((e) => e.stale || e.missing).length, drafts,

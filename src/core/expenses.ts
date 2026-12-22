@@ -289,8 +289,11 @@ export interface ExpenseSummary {
   byCurrency: Record<string, number>;
   monthTotalByCurrency: Record<string, number>;
   monthPaidByCurrency: Record<string, number>;
+  monthNetPayByCurrency: Record<string, number>;
   yearPaidByCurrency: Record<string, number>;
   openAdvanceBalanceByCurrency: Record<string, number>;
+  categoryByCurrency?: Record<string, Record<string, number>>;
+  departmentByCurrency?: Record<string, Record<string, number>>;
   byCategory: ExpenseCategoryBreakdown[];
   byDepartment: ExpenseDepartmentBreakdown[];
 }
@@ -330,6 +333,29 @@ export function normalizeInvoiceNo(raw: unknown): string {
 function normalizeCurrency(raw: unknown): string {
   const s = clean(raw, 12).toUpperCase();
   return s || 'CNY';
+}
+
+export function currencySymbol(cur: string): string {
+  switch (normalizeCurrency(cur)) {
+    case 'CNY':
+    case 'RMB':
+    case 'JPY':
+      return '¥';
+    case 'USD':
+      return '$';
+    case 'EUR':
+      return '€';
+    case 'HKD':
+      return 'HK$';
+    case 'GBP':
+      return '£';
+    default:
+      return `${normalizeCurrency(cur)} `;
+  }
+}
+
+function formatMoney(cents: number, cur = 'CNY'): string {
+  return `${currencySymbol(cur)}${formatYuan(cents)}`;
 }
 
 function normalizeDate(raw: unknown, label: string): string {
@@ -663,12 +689,13 @@ export function settleAdvanceDirect(store: Store, id: number, amountCents: numbe
 
 export function deleteAdvance(store: Store, id: number): void {
   ensureExpensesSchema(store);
-  const paidRef = store.get<{ code: string }>(
-    "SELECT code FROM admin_expenses WHERE offset_advance_id = ? AND status = 'paid' LIMIT 1",
+  const activeRef = store.get<{ code: string; status: string }>(
+    "SELECT code, status FROM admin_expenses WHERE offset_advance_id = ? AND status IN ('submitted', 'approved', 'paid') LIMIT 1",
     [id],
   );
-  if (paidRef) {
-    throw new Error(`该备用金已被已付款报销单 ${paidRef.code} 冲账引用，无法删除`);
+  if (activeRef) {
+    const label = activeRef.status === 'paid' ? '已付款报销单' : activeRef.status === 'approved' ? '已批准报销单' : '待审批报销单';
+    throw new Error(`该备用金已被${label} ${activeRef.code} 冲账引用，无法删除`);
   }
   store.transaction(() => {
     store.db.run(
@@ -805,6 +832,7 @@ export function saveExpense(store: Store, input: ExpenseInput): AdminExpense {
     checkDuplicateInvoices(store, normalizedItems, input.id);
   }
 
+  const currency = normalizeCurrency(input.currency);
   const totalCents = normalizedItems.reduce((sum, it) => sum + it.amountCents, 0);
   const offsetAdvanceId = input.offsetAdvanceId ? Number(input.offsetAdvanceId) : null;
   let offsetCents = offsetAdvanceId ? normalizeCents(input.offsetCents ?? 0, '冲账金额', true) : 0;
@@ -812,7 +840,7 @@ export function saveExpense(store: Store, input: ExpenseInput): AdminExpense {
     throw new Error('填写冲账金额前请先选择要冲销的备用金');
   }
   if (offsetCents > totalCents) {
-    throw new Error(`冲账金额（¥${formatYuan(offsetCents)}）不能超过报销总额（¥${formatYuan(totalCents)}）`);
+    throw new Error(`冲账金额（${formatMoney(offsetCents, currency)}）不能超过报销总额（${formatMoney(totalCents, currency)}）`);
   }
 
   const oldStatus: ExpenseStatus | null = existing ? normalizeExpenseStatus(existing.status) : null;
@@ -824,6 +852,10 @@ export function saveExpense(store: Store, input: ExpenseInput): AdminExpense {
     if (!adv) throw new Error('所选冲账备用金不存在');
     const advStatus = normalizeAdvanceStatus(adv.status);
     if (advStatus === 'draft') throw new Error('草稿状态的备用金不能用于冲账');
+    const advCurrency = normalizeCurrency(adv.currency);
+    if (advCurrency !== currency) {
+      throw new Error(`不能用 ${advCurrency} 备用金（${String(adv.code ?? '')}）冲销 ${currency} 报销单，请保证币种一致`);
+    }
     const advAmount = Math.max(0, Math.round(Number(adv.amount_cents ?? 0)));
     const advSettled = Math.max(0, Math.round(Number(adv.settled_cents ?? 0)));
     // If editing an already-paid expense bound to this same advance, credit back its old offset when checking ceiling.
@@ -832,7 +864,7 @@ export function saveExpense(store: Store, input: ExpenseInput): AdminExpense {
       : advSettled;
     const maxOffset = Math.max(0, advAmount - effectiveSettled);
     if (offsetCents > maxOffset) {
-      throw new Error(`冲账金额（¥${formatYuan(offsetCents)}）超过该备用金剩余可冲余额（¥${formatYuan(maxOffset)}）`);
+      throw new Error(`冲账金额（${formatMoney(offsetCents, currency)}）超过该备用金剩余可冲余额（${formatMoney(maxOffset, currency)}）`);
     }
   } else {
     offsetCents = 0;
@@ -842,7 +874,6 @@ export function saveExpense(store: Store, input: ExpenseInput): AdminExpense {
   const empCode = clean(input.empCode, 40);
   const department = clean(input.department, 80);
   const category = normalizeExpenseCategory(input.category);
-  const currency = normalizeCurrency(input.currency);
   const claimDate = normalizeDate(input.claimDate, '申请日期') || (existing ? String(existing.claim_date ?? '') : ymd()) || ymd();
   const paidDate = status === 'paid'
     ? (normalizeDate(input.paidDate, '付款日期') || (existing ? String(existing.paid_date ?? '') : '') || ymd())
@@ -1050,6 +1081,7 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
 
   const monthTotalByCurrency: Record<string, number> = {};
   const monthPaidByCurrency: Record<string, number> = {};
+  const monthNetPayByCurrency: Record<string, number> = {};
   const yearPaidByCurrency: Record<string, number> = {};
   const openAdvanceBalanceByCurrency: Record<string, number> = {};
   const addCur = (bag: Record<string, number>, cur: string, val: number) => {
@@ -1057,8 +1089,8 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
     bag[cur] = (bag[cur] ?? 0) + val;
   };
 
-  const catMap = new Map<ExpenseCategory, { count: number; totalCents: number }>();
-  const deptMap = new Map<string, { count: number; totalCents: number }>();
+  const catMap = new Map<ExpenseCategory, { count: number; totalCents: number; byCurrency: Record<string, number> }>();
+  const deptMap = new Map<string, { count: number; totalCents: number; byCurrency: Record<string, number> }>();
 
   for (const r of expenses) {
     const status = normalizeExpenseStatus(r.status);
@@ -1087,17 +1119,20 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
       monthTotalCents += total;
       monthNetPayCents += netPay;
       addCur(monthTotalByCurrency, currency, total);
+      addCur(monthNetPayByCurrency, currency, Math.max(0, netPay));
 
       const cat = normalizeExpenseCategory(r.category);
-      const cEntry = catMap.get(cat) ?? { count: 0, totalCents: 0 };
+      const cEntry = catMap.get(cat) ?? { count: 0, totalCents: 0, byCurrency: {} };
       cEntry.count++;
       cEntry.totalCents += total;
+      addCur(cEntry.byCurrency, currency, total);
       catMap.set(cat, cEntry);
 
       const dept = clean(r.department, 80) || '未填部门';
-      const dEntry = deptMap.get(dept) ?? { count: 0, totalCents: 0 };
+      const dEntry = deptMap.get(dept) ?? { count: 0, totalCents: 0, byCurrency: {} };
       dEntry.count++;
       dEntry.totalCents += total;
+      addCur(dEntry.byCurrency, currency, total);
       deptMap.set(dept, dEntry);
     }
   }
@@ -1120,6 +1155,11 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
     .map(([department, v]) => ({ department, count: v.count, totalCents: v.totalCents }))
     .sort((a, b) => b.totalCents - a.totalCents || a.department.localeCompare(b.department, 'zh'));
 
+  const categoryByCurrency: Record<string, Record<string, number>> = {};
+  for (const [k, v] of catMap.entries()) categoryByCurrency[k] = v.byCurrency;
+  const departmentByCurrency: Record<string, Record<string, number>> = {};
+  for (const [k, v] of deptMap.entries()) departmentByCurrency[k] = v.byCurrency;
+
   return {
     month: targetMonth,
     monthTotalCents,
@@ -1133,8 +1173,11 @@ export function expenseSummary(store: Store, month?: string): ExpenseSummary {
     byCurrency: { ...monthTotalByCurrency },
     monthTotalByCurrency,
     monthPaidByCurrency,
+    monthNetPayByCurrency,
     yearPaidByCurrency,
     openAdvanceBalanceByCurrency,
+    categoryByCurrency,
+    departmentByCurrency,
     byCategory,
     byDepartment,
   };
@@ -1145,11 +1188,12 @@ export function collectExpenseReminders(store: Store, _today = ymd()): ReminderS
 
   if (tableExists(store, 'admin_advances')) {
     for (const r of store.all<Row>(
-      "SELECT id, code, applicant, department, purpose, amount_cents, settled_cents, expected_settle_date FROM admin_advances WHERE status IN ('open', 'partial') AND expected_settle_date <> ''",
+      "SELECT id, code, applicant, department, purpose, amount_cents, settled_cents, currency, expected_settle_date FROM admin_advances WHERE status IN ('open', 'partial') AND expected_settle_date <> ''",
     )) {
       const due = String(r.expected_settle_date ?? '');
       if (!isYmd(due)) continue;
       const remaining = Math.max(0, Math.round(Number(r.amount_cents ?? 0)) - Math.round(Number(r.settled_cents ?? 0)));
+      const currency = normalizeCurrency(r.currency);
       const code = String(r.code ?? '');
       const applicant = String(r.applicant ?? '');
       const note = [String(r.department ?? '').trim(), String(r.purpose ?? '').trim()].filter(Boolean).join(' · ');
@@ -1160,7 +1204,7 @@ export function collectExpenseReminders(store: Store, _today = ymd()): ReminderS
         fieldId: null,
         fieldName: '备用金核销',
         reminderId: null,
-        title: `备用金待核销：${applicant} · ${code}（未冲 ¥${formatYuan(remaining)}）`,
+        title: `备用金待核销：${applicant} · ${code}（未冲 ${formatMoney(remaining, currency)}）`,
         dueDate: due,
         remindDays: [7, 1, 0],
         note,
@@ -1170,7 +1214,7 @@ export function collectExpenseReminders(store: Store, _today = ymd()): ReminderS
 
   if (tableExists(store, 'admin_expenses')) {
     for (const r of store.all<Row>(
-      "SELECT id, code, applicant, department, title, total_cents, claim_date FROM admin_expenses WHERE status = 'submitted' AND claim_date <> ''",
+      "SELECT id, code, applicant, department, title, total_cents, currency, claim_date FROM admin_expenses WHERE status = 'submitted' AND claim_date <> ''",
     )) {
       const claimDate = String(r.claim_date ?? '');
       if (!isYmd(claimDate)) continue;
@@ -1179,6 +1223,7 @@ export function collectExpenseReminders(store: Store, _today = ymd()): ReminderS
       const applicant = String(r.applicant ?? '');
       const title = String(r.title ?? '');
       const total = Math.max(0, Math.round(Number(r.total_cents ?? 0)));
+      const currency = normalizeCurrency(r.currency);
       const note = [code, String(r.department ?? '').trim(), `申请日 ${claimDate}`].filter(Boolean).join(' · ');
       out.push({
         key: `admin-expense-pending:${Number(r.id)}:${due}`,
@@ -1187,7 +1232,7 @@ export function collectExpenseReminders(store: Store, _today = ymd()): ReminderS
         fieldId: null,
         fieldName: '报销待审批',
         reminderId: null,
-        title: `报销待审批：${applicant} · ${title || code}（¥${formatYuan(total)}）`,
+        title: `报销待审批：${applicant} · ${title || code}（${formatMoney(total, currency)}）`,
         dueDate: due,
         remindDays: [0],
         note,

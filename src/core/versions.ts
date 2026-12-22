@@ -38,8 +38,8 @@ export function cleanBaseName(fileName: string): string {
 /** Explicit version hint in a name, for ordering ties (v3 → 3, (2) → 2, 最终版2 → 2). */
 export function versionHint(fileName: string): number {
   const s = fileName.replace(/\.[^.]+$/, '');
-  let m = /[vV](\d+)(?!.*[vV]\d)/.exec(s);
-  if (m) return Number(m[1]);
+  let m = /[vV](\d+)(?:\.(\d+))?(?!.*[vV]\d)/.exec(s);
+  if (m) return Number(m[1]) + (m[2] ? Number(m[2]) / 1000 : 0);
   m = /[(（](\d+)[)）]\s*$/.exec(s);
   if (m) return Number(m[1]) + 1;
   m = /(?:最终版|终版|定稿|final)(\d+)$/i.exec(s);

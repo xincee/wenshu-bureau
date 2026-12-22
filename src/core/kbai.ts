@@ -79,7 +79,7 @@ export function draftBatches(files: DraftFile[], budget: number, cap = PER_FILE_
   return out;
 }
 
-const DRAFT_SYSTEM = '你是「素库」里的助手，帮用户把工作文件整理成岗位知识条目，让接手的人照着就能干活。只能根据提供的文件内容来写：文件里没有的不要写，不要猜，不要补充常识。只输出 JSON，不要输出其它文字。';
+const DRAFT_SYSTEM = '你是「文枢 · Bureau」里的助手，帮用户把工作文件整理成岗位知识条目，让接手的人照着就能干活。只能根据提供的文件内容来写：文件里没有的不要写，不要猜，不要补充常识。只输出 JSON，不要输出其它文字。';
 
 export function draftMessages(files: DraftFile[], types: string[], cap = PER_FILE_CHARS): ChatMessage[] {
   const blocks = files.map((f, i) => `【文件${i + 1}】${f.name}\n${draftText(f, cap)}`).join('\n\n----\n\n');
@@ -220,7 +220,7 @@ export function answerContext(res: AskResult, budget = 12000): ContextItem[] {
   return out;
 }
 
-const ANSWER_SYSTEM = `你是「素库」里的助手。只能根据下面编了号的资料回答问题，不能用资料以外的知识，不能猜。每句话后面用方括号标出依据的资料编号，例如 [1] 或 [2][3]。资料里没有答案时，只回答「${NOT_FOUND}」这几个字。回答用简体中文，简短，分点。`;
+const ANSWER_SYSTEM = `你是「文枢 · Bureau」里的助手。只能根据下面编了号的资料回答问题，不能用资料以外的知识，不能猜。每句话后面用方括号标出依据的资料编号，例如 [1] 或 [2][3]。资料里没有答案时，只回答「${NOT_FOUND}」这几个字。回答用简体中文，简短，分点。`;
 
 export function answerMessages(question: string, items: ContextItem[]): ChatMessage[] {
   const blocks = items.map((i) => (i.kind === 'entry' ? `[${i.n}] 知识条目「${i.title}」\n${i.text}` : `[${i.n}] 文件「${i.title}」（${i.location}）\n${i.text}`)).join('\n\n');

@@ -163,7 +163,6 @@ export function KnowledgeView({
   const [tab, setTab] = useState<KbTab>(focus.tab ?? 'entries');
   const [f, setF] = useState<{ q: string; type: string; owner: '' | KbOwner; state: '' | 'stale' | 'missing' | 'attention'; tag: string; sort: KbSort }>({ q: '', type: '', owner: '', state: focus.state ?? '', tag: '', sort: 'updated_desc' });
   const [data, setData] = useState<KbListResult | null>(null);
-  const [personalEntries, setPersonalEntries] = useState<KbEntry[]>([]);
   const [drafts, setDrafts] = useState<KbEntry[]>([]);
   const [selId, setSelId] = useState<number | null>(focus.entryId ?? null);
   const [exporting, setExporting] = useState(false);
@@ -191,7 +190,7 @@ export function KnowledgeView({
     const n = ++seq.current;
     const t = setTimeout(async () => {
       const effectiveOwner = privacyMode && f.owner === 'personal' ? undefined : f.owner || undefined;
-      const [r, d, p] = await Promise.all([
+      const [r, d] = await Promise.all([
         api.kbList({
           q: f.q,
           type: f.type || undefined,
@@ -202,12 +201,10 @@ export function KnowledgeView({
           sort: f.sort,
         }),
         api.kbList({ status: 'draft', excludePersonal: privacyMode || undefined, sort: 'created_desc' }),
-        privacyMode ? api.kbList({ owner: 'personal' }) : Promise.resolve(null),
       ]);
       if (n !== seq.current) return;
       setData(r);
       setDrafts(privacyMode ? d.entries.filter((e) => e.owner !== 'personal') : d.entries);
-      setPersonalEntries(p?.entries ?? []);
     }, f.q ? 160 : 0);
     return () => clearTimeout(t);
   }, [f, dataVersion, privacyMode]);
@@ -217,20 +214,10 @@ export function KnowledgeView({
     return privacyMode ? raw.filter((e) => e.owner !== 'personal') : raw;
   }, [data?.entries, privacyMode]);
   const rawCounts = data?.counts ?? state.kb;
-  const counts = useMemo(() => {
-    if (!privacyMode) return rawCounts;
-    const pTotal = personalEntries.length;
-    const pStale = personalEntries.filter((e) => e.stale).length;
-    const pMissing = personalEntries.filter((e) => e.missing).length;
-    const pAttention = personalEntries.filter((e) => e.stale || e.missing).length;
-    return {
-      ...rawCounts,
-      total: Math.max(0, rawCounts.total - pTotal),
-      stale: Math.max(0, rawCounts.stale - pStale),
-      missing: Math.max(0, rawCounts.missing - pMissing),
-      attention: Math.max(0, rawCounts.attention - pAttention),
-    };
-  }, [rawCounts, privacyMode, personalEntries]);
+  const counts = useMemo(
+    () => (privacyMode ? { ...rawCounts, drafts: drafts.length } : rawCounts),
+    [rawCounts, privacyMode, drafts.length],
+  );
   const types = data?.types ?? state.kbTypes;
   const sel = entries.find((e) => e.id === selId) ?? entries[0] ?? null;
   const filtered = !!(f.q || f.type || f.owner || f.state || f.tag);

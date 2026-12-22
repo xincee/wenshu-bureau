@@ -182,7 +182,13 @@ export function App() {
       if (target) {
         void api.vaultLock().catch(() => undefined);
         setModal((m) => (m && (m.type === 'attendance' || m.type === 'payroll' || m.type === 'business') ? null : m));
-        setNav((cur) => (cur.kind === 'vault' ? { kind: 'home' } : cur.kind === 'admin' && (cur.tab === 'hr' || cur.tab === 'expenses') ? { kind: 'admin', tab: 'agenda' } : cur));
+        setNav((cur) =>
+          cur.kind === 'vault'
+            ? { kind: 'home' }
+            : cur.kind === 'admin' && ['hr', 'expenses', 'sales', 'purchases', 'invoices', 'commitments', 'handover'].includes(cur.tab ?? '')
+              ? { kind: 'admin', tab: 'items' }
+              : cur,
+        );
         toast(
           biText(
             '已开启投屏保护（已锁定保险箱，隐藏个人知识、花名册、考勤薪资及报销）',
@@ -198,6 +204,10 @@ export function App() {
   }, []);
   const togglePrivacyRef = useRef(togglePrivacyMode);
   togglePrivacyRef.current = togglePrivacyMode;
+
+  useEffect(() => {
+    void api.setPrivacyMode(privacyMode).catch(() => undefined);
+  }, [privacyMode]);
 
   const toggleSideSection = (k: SideSectionKey) => {
     setSideOpen((prev) => {
@@ -1398,7 +1408,7 @@ export function App() {
             <TradeDesk business kind="销售" ai={state.ai.ready} onOpen={(key) => { setModal(null); go({ kind: 'admin', tab: 'forms', recordId: key }); }} />
           </Modal>
         )}
-        {(modal?.type==='attendance'||modal?.type==='payroll') && <Attendance project={null} files={[]} workspace={modal.type}
+        {!privacyMode && (modal?.type==='attendance'||modal?.type==='payroll') && <Attendance project={null} files={[]} workspace={modal.type}
           projects={state.projects.filter(p=>p.boardSkin!=='clue'&&p.decisionClosedAt===undefined)} onClose={()=>setModal(null)}/>}
         {modal?.type === 'seal' && (
           <SealStudioModal

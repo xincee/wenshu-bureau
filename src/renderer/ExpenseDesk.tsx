@@ -56,6 +56,7 @@ const EMPTY_SUMMARY = (month: string): ExpenseSummary => ({
   byCurrency: {},
   monthTotalByCurrency: {},
   monthPaidByCurrency: {},
+  monthNetPayByCurrency: {},
   yearPaidByCurrency: {},
   openAdvanceBalanceByCurrency: {},
   byCategory: [],
@@ -90,6 +91,14 @@ function fmtCurrencyKpi(byCur: Record<string, number> | undefined, fallbackCents
     main: fmtMoney(entries[0][1], entries[0][0]),
     hint: entries.map(([c, v]) => fmtMoney(v, c)).join(' + '),
   };
+}
+
+function fmtBreakdownTotals(byCur: Record<string, number> | undefined, fallbackCents: number): string {
+  const entries = Object.entries(byCur ?? {})
+    .filter(([, v]) => v > 0)
+    .sort(([a], [b]) => (a === 'CNY' ? -1 : b === 'CNY' ? 1 : a.localeCompare(b)));
+  if (entries.length === 0) return fmtMoney(fallbackCents, 'CNY');
+  return entries.map(([c, v]) => fmtMoney(v, c)).join(' + ');
 }
 
 function centsToYuanInput(cents: number): string {
@@ -648,7 +657,7 @@ export function ExpenseDesk({
                 onClick={() => setExpCategory(active ? '' : c.category)}
               >
                 <span>{categoryLabel(c.category)}</span>
-                <b className="mono">{fmtMoney(c.totalCents)}</b>
+                <b className="mono">{fmtBreakdownTotals(summary.categoryByCurrency?.[c.category], c.totalCents)}</b>
                 <span className="muted">({c.count})</span>
               </button>
             );
@@ -663,7 +672,7 @@ export function ExpenseDesk({
                 onClick={() => setExpDept(active ? '' : d.department)}
               >
                 <span>{d.department}</span>
-                <b className="mono">{fmtMoney(d.totalCents)}</b>
+                <b className="mono">{fmtBreakdownTotals(summary.departmentByCurrency?.[d.department], d.totalCents)}</b>
                 <span className="muted">({d.count})</span>
               </button>
             );
@@ -1446,10 +1455,18 @@ function ExpenseEditorModal({
   };
 
   const selectableAdvances = useMemo(() => {
+    const cur = (form.currency || 'CNY').toUpperCase();
     return advances.filter(
-      (a) => a.status === 'open' || a.status === 'partial' || (form.offsetAdvanceId !== null && a.id === form.offsetAdvanceId),
+      (a) =>
+        (a.currency || 'CNY').toUpperCase() === cur
+        && (a.status === 'open' || a.status === 'partial' || (form.offsetAdvanceId !== null && a.id === form.offsetAdvanceId)),
     );
-  }, [advances, form.offsetAdvanceId]);
+  }, [advances, form.offsetAdvanceId, form.currency]);
+
+  const anySelectedAdvance = useMemo(
+    () => advances.find((a) => a.id === form.offsetAdvanceId) ?? null,
+    [advances, form.offsetAdvanceId],
+  );
 
   const selectedAdvance = useMemo(
     () => selectableAdvances.find((a) => a.id === form.offsetAdvanceId) ?? null,
@@ -1497,7 +1514,14 @@ function ExpenseEditorModal({
   }, [form.items, usedInvoices, bi]);
 
   const offsetWarning = useMemo(() => {
-    if (!form.offsetAdvanceId || offsetCents <= 0) return '';
+    if (!form.offsetAdvanceId) return '';
+    if (anySelectedAdvance && (anySelectedAdvance.currency || 'CNY').toUpperCase() !== (form.currency || 'CNY').toUpperCase()) {
+      return bi(
+        `所选备用金 ${anySelectedAdvance.code} 币种为 ${anySelectedAdvance.currency}，与报销币种 ${form.currency} 不一致`,
+        `Selected advance ${anySelectedAdvance.code} (${anySelectedAdvance.currency}) does not match claim currency ${form.currency}`,
+      );
+    }
+    if (offsetCents <= 0) return '';
     if (offsetCents > totalCents) {
       return bi('冲账金额不能超过报销总额', 'Offset cannot exceed total claim amount');
     }
@@ -1508,7 +1532,7 @@ function ExpenseEditorModal({
       );
     }
     return '';
-  }, [form.offsetAdvanceId, form.currency, offsetCents, totalCents, maxOffsetCents, bi]);
+  }, [form.offsetAdvanceId, form.currency, anySelectedAdvance, offsetCents, totalCents, maxOffsetCents, bi]);
 
   const filteredInvoices = useMemo(() => {
     const q = invoiceQ.trim().toLowerCase();
@@ -1671,7 +1695,19 @@ function ExpenseEditorModal({
             <select
               className="input"
               value={form.currency}
-              onChange={(e) => setForm({ ...form, currency: e.target.value })}
+              onChange={(e) => {
+                const nextCur = e.target.value;
+                setForm((prev) => {
+                  const sel = advances.find((a) => a.id === prev.offsetAdvanceId);
+                  const clearOffset = sel && (sel.currency || 'CNY').toUpperCase() !== nextCur.toUpperCase();
+                  return {
+                    ...prev,
+                    currency: nextCur,
+                    offsetAdvanceId: clearOffset ? null : prev.offsetAdvanceId,
+                    offsetYuan: clearOffset ? '' : prev.offsetYuan,
+                  };
+                });
+              }}
             >
               <option value="CNY">CNY (¥)</option>
               <option value="USD">USD ($)</option>

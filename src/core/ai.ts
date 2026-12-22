@@ -51,6 +51,44 @@ export function isLoopback(baseUrl: string): boolean {
   }
 }
 
+export type AiEndpointScope = 'loopback' | 'lan' | 'cloud';
+
+export function classifyAiEndpoint(baseUrl: string): AiEndpointScope {
+  if (isLoopback(baseUrl)) return 'loopback';
+  try {
+    const h = new URL(baseUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (isLocalHost(h)) return 'lan';
+  } catch {
+    /* ignore */
+  }
+  return 'cloud';
+}
+
+const SENSITIVE_EXTS = new Set(['kdbx', 'kdb', 'pem', 'key', 'p12', 'pfx']);
+const SENSITIVE_TEXT_EXTS = new Set(['txt', 'json', 'ini', 'cfg', 'conf', 'csv', 'log', 'md', 'yaml', 'yml']);
+const SENSITIVE_BASENAME_RE = /(?:^|[\s_\-.])(?:passwords?|passwd|secrets?|credentials?|api[_-]?keys?|tokens?|密码|口令|密钥)(?:[\s_\-.]|$)/i;
+
+/** Returns a blocking reason when a file appears to be a password vault, private key, or credential file. */
+export function isBlockedSensitiveFile(filePath: string, vaultPath?: string | null): string | null {
+  const p = String(filePath ?? '').trim();
+  if (!p) return null;
+  if (vaultPath && path.resolve(p).toLowerCase() === path.resolve(vaultPath).toLowerCase()) {
+    return '当前密码库文件不允许发送给 AI';
+  }
+  const base = path.basename(p).toLowerCase();
+  const ext = path.extname(base).replace(/^\./, '');
+  if (SENSITIVE_EXTS.has(ext)) {
+    return `密钥/密码库文件（.${ext}）不允许发送给 AI`;
+  }
+  if (base === '.env' || base.startsWith('.env.')) {
+    return '环境凭据文件（.env）不允许发送给 AI';
+  }
+  if (SENSITIVE_TEXT_EXTS.has(ext) && SENSITIVE_BASENAME_RE.test(base.slice(0, base.length - (ext ? ext.length + 1 : 0)))) {
+    return '疑似包含明文口令/密钥的文本文件不允许发送给 AI';
+  }
+  return null;
+}
+
 export function validateAiConfig(c: AiConfig): string | null {
   if (!c.baseUrl) return '请填写接口地址';
   let u: URL;
@@ -392,7 +430,7 @@ export function buildContext(files: AiFile[], budget: number, question = ''): { 
   return { text: blocks.join('\n\n---\n\n'), parts };
 }
 
-const SYS_BASE = '你是「素库」里的助手，帮一家锻造轮毂工厂的老板看他自己的文件（合同、报价、视频说明、社媒素材等）。只根据提供的资料回答；资料里没有的就说「资料里没有」，不要编造。回答用简体中文，简洁、分点。';
+const SYS_BASE = '你是「文枢 · Bureau」里的文档助手，帮助团队或个人整理与查阅自己的文件（合同、报价、行政单据、视频说明、社媒素材等）。只根据提供的资料回答；资料里没有的就说「资料里没有」，不要编造。回答用简体中文，简洁、分点。';
 
 export function askMessages(context: string, question: string, project?: { name: string; note: string }): ChatMessage[] {
   return [

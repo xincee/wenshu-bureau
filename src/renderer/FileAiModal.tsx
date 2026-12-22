@@ -40,7 +40,14 @@ export function FileAiModal({
   onOpenOrganize: (rootId: number) => void;
 }) {
   const ready = state.ai.ready;
-  const [preview, setPreview] = useState<{ files: FileAnalysisPreviewItem[]; skipped: number; isLocal: boolean } | null>(null);
+  const [preview, setPreview] = useState<{
+    files: FileAnalysisPreviewItem[];
+    skipped: number;
+    isLocal: boolean;
+    endpointScope?: 'loopback' | 'lan' | 'cloud';
+    baseUrl?: string;
+    model?: string;
+  } | null>(null);
   const [includeImages, setIncludeImages] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; currentName: string } | null>(null);
@@ -354,16 +361,24 @@ export function FileAiModal({
           ) : (
             <>
               <div className="notice">
-                {preview.isLocal
-                  ? '当前使用的是本机模型（127.0.0.1），文件内容和图片只在本机处理，不会发往外网。'
-                  : '当前配置的是远程模型地址，点击「开始分析」后会将下方文件摘要（及所选图片）发往该地址。'}
+                {(() => {
+                  const scope = preview.endpointScope ?? (preview.isLocal ? 'loopback' : 'cloud');
+                  const target = [preview.model, preview.baseUrl].filter(Boolean).join(' · ');
+                  if (scope === 'loopback') {
+                    return `当前使用的是本机模型${target ? `（${target}）` : ''}，文件内容和图片只在本机处理，不会发往外网。`;
+                  }
+                  if (scope === 'lan') {
+                    return `当前使用的是局域网内网模型${target ? `（${target}）` : ''}，文件内容和图片只发往内网服务，不会发往公网。`;
+                  }
+                  return `当前配置的是云端模型地址${target ? `（${target}）` : ''}，点击「开始分析」后会将下方文件摘要（及所选图片）发往该地址（已自动排除密码库、密钥及含口令标识的敏感文件）。`;
+                })()}
               </div>
               <label className="form-row checkbox" style={{ marginTop: 10 }}>
                 <input type="checkbox" checked={includeImages} onChange={(e) => setIncludeImages(e.target.checked)} />
                 同时把图片 / 缩略图发给视觉模型识别画面内容（推荐用于 qwen2.5vl 等视觉模型）
               </label>
               <div className="v5-fileai-scope">
-                待分析 <b>{preview.files.length}</b> 个文件{preview.skipped > 0 ? `（已跳过 ${preview.skipped} 个离线/不存在或超出单批 50 个上限的文件）` : ''}：
+                待分析 <b>{preview.files.length}</b> 个文件{preview.skipped > 0 ? `（已跳过 ${preview.skipped} 个离线、不存在、敏感受保护或超出单批 50 个上限的文件）` : ''}：
               </div>
               <div className="v5-fileai-preview-list">
                 {preview.files.map((f) => (

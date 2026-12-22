@@ -20,20 +20,68 @@ export type { AdminItemMode, AdminItemStatus, AdminLogAction, AdminPhoneStatus, 
 export { ADMIN_ITEM_CATEGORIES, ADMIN_ITEM_STATUS_LABEL, ADMIN_LOG_ACTION_LABEL, ADMIN_PHONE_STATUS_LABEL, ADMIN_SOCIAL_PLATFORMS, ADMIN_SOCIAL_STATUS_LABEL, SAMPLE_STATUS_LABEL, formatAdminLogAction };
 
 const SEAL_PIN_SALT = 'suku:admin-seal:v1:';
+const SEAL_PIN_SCRYPT_PREFIX = 'scrypt:';
 const MAX_SEAL_IMAGE_LEN = 2_800_000;
+const SEAL_PIN_FAIL_LIMIT = 5;
+const SEAL_PIN_COOLDOWN_MS = 15_000;
+const sealPinFailures = new Map<number, { count: number; blockedUntil: number }>();
+
+export function isLegacySealPinHash(hash: string): boolean {
+  const h = String(hash ?? '').trim();
+  return Boolean(h) && !h.startsWith(SEAL_PIN_SCRYPT_PREFIX) && /^[0-9a-f]{64}$/i.test(h);
+}
 
 export function hashSealPin(pin: string): string {
   const cleanPin = String(pin ?? '').trim();
   if (!cleanPin) return '';
-  return crypto.createHash('sha256').update(SEAL_PIN_SALT + cleanPin).digest('hex');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(cleanPin, salt, 32).toString('hex');
+  return `${SEAL_PIN_SCRYPT_PREFIX}${salt}:${derived}`;
 }
 
 export function verifySealPin(hash: string, pin?: string): boolean {
   const h = String(hash ?? '').trim();
   if (!h) return true;
-  const actual = hashSealPin(pin ?? '');
-  if (!actual || actual.length !== h.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(h, 'hex'));
+  const cleanPin = String(pin ?? '').trim();
+  if (!cleanPin) return false;
+  if (h.startsWith(SEAL_PIN_SCRYPT_PREFIX)) {
+    const parts = h.slice(SEAL_PIN_SCRYPT_PREFIX.length).split(':');
+    if (parts.length !== 2) return false;
+    const [salt, expectedHex] = parts;
+    if (!salt || !/^[0-9a-f]{64}$/i.test(expectedHex)) return false;
+    const actual = crypto.scryptSync(cleanPin, salt, 32);
+    const expected = Buffer.from(expectedHex, 'hex');
+    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+  }
+  if (!/^[0-9a-f]{64}$/i.test(h)) return false;
+  const actualHex = crypto.createHash('sha256').update(SEAL_PIN_SALT + cleanPin).digest('hex');
+  const actual = Buffer.from(actualHex, 'hex');
+  const expected = Buffer.from(h, 'hex');
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+function checkAndVerifySealPin(itemId: number, hash: string, pin?: string): void {
+  const h = String(hash ?? '').trim();
+  if (!h) {
+    sealPinFailures.delete(itemId);
+    return;
+  }
+  const now = Date.now();
+  const state = sealPinFailures.get(itemId);
+  if (state && state.blockedUntil > now) {
+    const waitSec = Math.max(1, Math.ceil((state.blockedUntil - now) / 1000));
+    throw new Error(`印章口令连续输入错误过多，请 ${waitSec} 秒后再试`);
+  }
+  if (!verifySealPin(h, pin)) {
+    const nextCount = (state?.count ?? 0) + 1;
+    const blockedUntil = nextCount >= SEAL_PIN_FAIL_LIMIT ? now + SEAL_PIN_COOLDOWN_MS : 0;
+    sealPinFailures.set(itemId, { count: blockedUntil ? 0 : nextCount, blockedUntil });
+    if (blockedUntil) {
+      throw new Error('印章用印口令连续错误 5 次，请 15 秒后再试');
+    }
+    throw new Error('印章用印口令不正确');
+  }
+  sealPinFailures.delete(itemId);
 }
 
 export interface AdminItem {
@@ -493,12 +541,14 @@ export function listAdminLogs(
     onlyOpenLoans?: boolean;
     action?: AdminLogAction;
     category?: string;
+    sealOnly?: boolean;
     batchId?: string;
     counterparty?: string;
     trackingNo?: string;
     q?: string;
     onlySamples?: boolean;
     limit?: number;
+    unbounded?: boolean;
   } = {},
 ): AdminLog[] {
   const where: string[] = [];
@@ -506,6 +556,9 @@ export function listAdminLogs(
   if (opts.itemId) {
     where.push('l.item_id = ?');
     params.push(opts.itemId);
+  }
+  if (opts.sealOnly) {
+    where.push("(l.action = 'seal' OR i.category = '证件印章')");
   }
   if (opts.person?.trim()) {
     where.push('lower(l.person) LIKE ?');
@@ -544,13 +597,16 @@ export function listAdminLogs(
     );
     params.push(qq, qq, qq, qq, qq, qq, qq, qq);
   }
+  const limitClause = opts.unbounded ? '' : ' LIMIT ?';
   const sql = `SELECT l.*, i.name AS item_name, i.code AS item_code, i.category AS item_category, i.unit AS item_unit, i.mode AS item_mode, f.name AS live_fname
     FROM admin_logs l
     JOIN admin_items i ON i.id = l.item_id
     LEFT JOIN files f ON f.id = l.file_id
     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-    ORDER BY l.created_at DESC, l.id DESC LIMIT ?`;
-  params.push(Math.max(1, Math.min(500, opts.limit ?? 200)));
+    ORDER BY l.created_at DESC, l.id DESC${limitClause}`;
+  if (!opts.unbounded) {
+    params.push(Math.max(1, Math.min(500, opts.limit ?? 200)));
+  }
 
   return store.all<Row>(sql, params).map((r) => {
     const qty = Number(r.qty ?? 0);
@@ -812,9 +868,7 @@ export function adjustAdminItem(store: Store, input: AdjustAdminItemInput): { it
 export function verifyAdminSealPin(store: Store, itemId: number, sealPin?: string): void {
   const item = store.get<Row>('SELECT seal_pin_hash FROM admin_items WHERE id = ?', [itemId]);
   if (!item) throw new Error('印章不存在');
-  if (!verifySealPin(String(item.seal_pin_hash ?? ''), sealPin)) {
-    throw new Error('印章用印口令不正确');
-  }
+  checkAndVerifySealPin(itemId, String(item.seal_pin_hash ?? ''), sealPin);
 }
 
 export function recordSealUsage(store: Store, input: RecordSealInput): { item: AdminItem; log: AdminLog } {
@@ -825,9 +879,9 @@ export function recordSealUsage(store: Store, input: RecordSealInput): { item: A
   const item = store.get<Row>('SELECT * FROM admin_items WHERE id = ?', [input.itemId]);
   if (!item) throw new Error('印章不存在');
   if (item.status === 'retired') throw new Error('该印章已标记停用/报废，无法用印');
-  if (!verifySealPin(String(item.seal_pin_hash ?? ''), input.sealPin)) {
-    throw new Error('印章用印口令不正确');
-  }
+  const currentPinHash = String(item.seal_pin_hash ?? '');
+  checkAndVerifySealPin(input.itemId, currentPinHash, input.sealPin);
+  const upgradedPinHash = isLegacySealPinHash(currentPinHash) && input.sealPin ? hashSealPin(input.sealPin) : null;
 
   const copies = Math.max(1, Math.floor(Number(input.copies ?? 1)) || 1);
   const mode: SealMode = input.mode === 'digital' ? 'digital' : 'cabinet';
@@ -868,7 +922,11 @@ export function recordSealUsage(store: Store, input: RecordSealInput): { item: A
       ],
     );
     logId = store.lastId();
-    store.db.run('UPDATE admin_items SET updated_at = ? WHERE id = ?', [now, input.itemId]);
+    if (upgradedPinHash) {
+      store.db.run('UPDATE admin_items SET seal_pin_hash = ?, updated_at = ? WHERE id = ?', [upgradedPinHash, now, input.itemId]);
+    } else {
+      store.db.run('UPDATE admin_items SET updated_at = ? WHERE id = ?', [now, input.itemId]);
+    }
   });
 
   store.touch();
@@ -938,8 +996,10 @@ function fmtTimestamp(ms: number): string {
 }
 
 export function sealLedgerLogs(store: Store, opts: { itemId?: number } = {}): AdminLog[] {
-  return listAdminLogs(store, { itemId: opts.itemId, limit: 500 }).filter(
-    (l) => l.action === 'seal' || l.itemCategory === '证件印章',
+  const all = listAdminLogs(store, { sealOnly: true, unbounded: true });
+  if (!opts.itemId) return all;
+  return all.filter(
+    (l) => l.itemId === opts.itemId || (l.sealMeta?.extraSeals ?? []).some((x) => x.id === opts.itemId),
   );
 }
 
