@@ -71,7 +71,7 @@ const EN_THEME_LABEL: Record<ThemeId, string> = {
 };
 
 const EN_THEME_HINT: Record<ThemeId, string> = {
-  standard: 'Clean neutral palette with soft shadows for everyday office work.',
+  standard: 'Warm alabaster paper, obsidian ink, and restrained vermilion accents with Swiss editorial typography.',
   'hazard-dark': 'Pitch-black canvas with crimson tactical bars and high-contrast HUD.',
   'hazard-light': 'Pure white canvas with bold tactical bars and sharp corner geometry.',
 };

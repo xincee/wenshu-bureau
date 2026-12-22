@@ -9,14 +9,14 @@ export const THEME_LABEL: Record<ThemeId, string> = {
 };
 
 export const THEME_HINT: Record<ThemeId, string> = {
-  standard: '浅灰底、蓝色按钮，和以前一样。',
+  standard: '温润石膏纸白、深墨炭黑与克制朱砂点缀，瑞士平面工作台质感。',
   'hazard-dark': '黑底、红色标题条、高对比战术控制台。',
   'hazard-light': '纯白底、橙色标题条、红色警示。',
 };
 
 /** Window background painted before the page loads (avoids a flash of the wrong colour on start). */
 export const THEME_WINDOW_BG: Record<ThemeId, string> = {
-  standard: '#f5f6f8',
+  standard: '#f4f3ee',
   'hazard-dark': '#000000',
   'hazard-light': '#ffffff',
 };
