@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Store } from '../src/core/store';
 import { scanRoot } from '../src/core/indexer';
-import { buildPlan, runPlan, undoBatch } from '../src/core/service';
+import { buildPlan, recoverInterruptedBatches, runPlan, undoBatch } from '../src/core/service';
 import { executePlan, undoLog, HISTORY_DIR } from '../src/core/organize';
 import { dirs, listing, makeTree, tmpDir, WASM } from './helpers';
 
@@ -181,5 +181,60 @@ describe('organize: execute + undo round trip', () => {
     expect(plan.moves).toHaveLength(0);
     await expect(runPlan(store, plan)).rejects.toThrow('托管');
     expect(Object.keys(listing(root))).toContain('RY26-0832/装车/DJI_0042.MP4');
+  });
+
+  it('buildPlan with onlyIds organises only selected files and removes WAL on completion', async () => {
+    const { base, store, rootId } = ctx;
+    const fullPlan = await buildPlan(store, rootId);
+    expect(fullPlan.moves.length).toBeGreaterThan(1);
+    const target = fullPlan.moves[0];
+    const untouched = fullPlan.moves.find((m) => m.fileId !== target.fileId)!;
+
+    const selectedPlan = await buildPlan(store, rootId, { onlyIds: [target.fileId] });
+    expect(selectedPlan.moves.map((m) => m.fileId)).toEqual([target.fileId]);
+
+    const logDir = path.join(base, 'oplogs');
+    const log = await runPlan(store, selectedPlan, { logDir });
+    expect(log.status).toBe('done');
+    expect(fs.existsSync(target.to)).toBe(true);
+    expect(fs.existsSync(untouched.from)).toBe(true);
+    expect(fs.existsSync(path.join(logDir, `${log.batchId}.wal.jsonl`))).toBe(false);
+    expect(fs.existsSync(path.join(logDir, `${log.batchId}.json`))).toBe(true);
+  });
+
+  it('recoverInterruptedBatches reconciles WAL journals (even with truncated trailing line) and supports undo', async () => {
+    const { base, store, rootId, root } = ctx;
+    const plan = await buildPlan(store, rootId);
+    expect(plan.moves.length).toBeGreaterThan(0);
+    const m = plan.moves[0];
+
+    fs.mkdirSync(path.dirname(m.to), { recursive: true });
+    fs.renameSync(m.from, m.to);
+
+    const logDir = path.join(base, 'oplogs');
+    fs.mkdirSync(logDir, { recursive: true });
+    const batchId = 'b_wal_crash_1';
+    const walLines = [
+      JSON.stringify({ t: 'start', batchId, rootId, rootPath: root, createdAt: Date.now(), preSkipped: [] }),
+      JSON.stringify({ t: 'dir', dir: path.dirname(m.to) }),
+      JSON.stringify({ t: 'entry', entry: { fileId: m.fileId, from: m.from, to: m.to, size: m.size, at: Date.now() } }),
+      '{"t":"entry","entry":{"fileId":999999,"from":"truncated',
+    ].join('\n');
+    fs.writeFileSync(path.join(logDir, `${batchId}.wal.jsonl`), walLines, 'utf8');
+
+    const recovered = recoverInterruptedBatches(store, logDir);
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0].batchId).toBe(batchId);
+    expect(recovered[0].status).toBe('running');
+    expect(recovered[0].entries).toHaveLength(1);
+    expect(fs.existsSync(path.join(logDir, `${batchId}.wal.jsonl`))).toBe(false);
+    expect(fs.existsSync(path.join(logDir, `${batchId}.json`))).toBe(true);
+    expect(store.query({ rootId, allVersions: true }).find((f) => f.id === m.fileId)?.path).toBe(m.to);
+
+    const undone = await undoBatch(store, batchId, { logDir });
+    expect(undone.status).toBe('undone');
+    expect(fs.existsSync(m.from)).toBe(true);
+    expect(fs.existsSync(m.to)).toBe(false);
+    expect(store.query({ rootId, allVersions: true }).find((f) => f.id === m.fileId)?.path).toBe(m.from);
   });
 });

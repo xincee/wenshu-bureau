@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fmtDate, fmtDuration, fmtSize, stripUrl, thumbUrl, type FieldDef, type FileRow } from './api';
 import { catColor, Icon } from './ui';
 
@@ -177,11 +177,79 @@ export function Grid({ rows, selected, focusId, onSelect, onOpen, inbox, onAccep
   );
 }
 
+type ListSortCol = 'name' | 'category' | 'size' | 'mtime';
+const LIST_ROW_H = 38;
+const LIST_OVERSCAN = 10;
+
 export function ListView({ rows, fields, selected, focusId, onSelect, onOpen, q = '', onMenu }: {
   rows: FileRow[]; fields: FieldDef[]; selected: Set<number>; focusId: number | null; q?: string;
   onSelect: (id: number, e: React.MouseEvent) => void; onOpen: (id: number) => void; onMenu?: (id: number, e: React.MouseEvent) => void;
 }) {
-  const shown = rows.slice(0, 3000);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [viewH, setViewH] = useState(600);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [sortCol, setSortCol] = useState<ListSortCol | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setViewH(el.clientHeight));
+    ro.observe(el);
+    setViewH(el.clientHeight);
+    return () => ro.disconnect();
+  }, []);
+
+  const toggleSort = (col: ListSortCol) => {
+    if (sortCol !== col) {
+      setSortCol(col);
+      setSortDir('asc');
+    } else if (sortDir === 'asc') {
+      setSortDir('desc');
+    } else {
+      setSortCol(null);
+    }
+  };
+
+  const sortedRows = useMemo(() => {
+    if (!sortCol) return rows;
+    const mult = sortDir === 'asc' ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      if (sortCol === 'size') return (a.size - b.size) * mult;
+      if (sortCol === 'mtime') return (a.mtime - b.mtime) * mult;
+      if (sortCol === 'category') {
+        const ca = a.category ?? '';
+        const cb = b.category ?? '';
+        return ca.localeCompare(cb, 'zh-CN') * mult;
+      }
+      return a.name.localeCompare(b.name, 'zh-CN') * mult;
+    });
+  }, [rows, sortCol, sortDir]);
+
+  useEffect(() => {
+    if (focusId === null || !scrollRef.current) return;
+    const idx = sortedRows.findIndex((r) => r.id === focusId);
+    if (idx < 0) return;
+    const headerOffset = 36;
+    const top = idx * LIST_ROW_H;
+    const el = scrollRef.current;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + LIST_ROW_H + headerOffset > el.scrollTop + el.clientHeight) {
+      el.scrollTop = top + LIST_ROW_H + headerOffset - el.clientHeight + 8;
+    }
+  }, [focusId, sortedRows]);
+
+  const first = Math.max(0, Math.floor(scrollTop / LIST_ROW_H) - LIST_OVERSCAN);
+  const last = Math.min(sortedRows.length, Math.ceil((scrollTop + viewH) / LIST_ROW_H) + LIST_OVERSCAN);
+  const topPad = first * LIST_ROW_H;
+  const botPad = Math.max(0, (sortedRows.length - last) * LIST_ROW_H);
+  const shown = sortedRows.slice(first, last);
+  const colSpan = 6 + fields.length;
+
+  const sortArrow = (col: ListSortCol) => (sortCol === col ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '');
+  const ariaSort = (col: ListSortCol): 'ascending' | 'descending' | 'none' =>
+    sortCol === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none';
+
   const display = (f: FieldDef, v: string | undefined) => {
     if (!v) return '';
     if (f.type === 'multiselect') {
@@ -194,14 +262,30 @@ export function ListView({ rows, fields, selected, focusId, onSelect, onOpen, q 
     return v;
   };
   return (
-    <div className="list-scroll">
+    <div className="list-scroll" ref={scrollRef} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)} data-testid="list-view">
       <table className="list">
         <thead>
           <tr>
-            <th style={{ minWidth: 260 }}>名称</th>
-            <th>类别</th>
-            <th>大小</th>
-            <th>修改日期</th>
+            <th style={{ minWidth: 260 }} aria-sort={ariaSort('name')}>
+              <button type="button" className="list-sort-btn" onClick={() => toggleSort('name')} data-testid="list-sort-name">
+                名称{sortArrow('name')}
+              </button>
+            </th>
+            <th aria-sort={ariaSort('category')}>
+              <button type="button" className="list-sort-btn" onClick={() => toggleSort('category')} data-testid="list-sort-category">
+                类别{sortArrow('category')}
+              </button>
+            </th>
+            <th aria-sort={ariaSort('size')}>
+              <button type="button" className="list-sort-btn" onClick={() => toggleSort('size')} data-testid="list-sort-size">
+                大小{sortArrow('size')}
+              </button>
+            </th>
+            <th aria-sort={ariaSort('mtime')}>
+              <button type="button" className="list-sort-btn" onClick={() => toggleSort('mtime')} data-testid="list-sort-mtime">
+                修改日期{sortArrow('mtime')}
+              </button>
+            </th>
             <th>尺寸/时长</th>
             <th>标签</th>
             {fields.map((f) => (
@@ -210,8 +294,13 @@ export function ListView({ rows, fields, selected, focusId, onSelect, onOpen, q 
           </tr>
         </thead>
         <tbody>
+          {topPad > 0 && (
+            <tr aria-hidden="true">
+              <td colSpan={colSpan} style={{ height: topPad, padding: 0, border: 0 }} />
+            </tr>
+          )}
           {shown.map((r) => (
-            <tr key={r.id} className={`${selected.has(r.id) ? 'selected' : ''} ${focusId === r.id ? 'focused' : ''}`} onClick={(e) => onSelect(r.id, e)} onDoubleClick={() => onOpen(r.id)} data-id={r.id}
+            <tr key={r.id} style={{ height: LIST_ROW_H }} className={`${selected.has(r.id) ? 'selected' : ''} ${focusId === r.id ? 'focused' : ''}`} onClick={(e) => onSelect(r.id, e)} onDoubleClick={() => onOpen(r.id)} data-id={r.id}
               onContextMenu={onMenu ? (e) => onMenu(r.id, e) : undefined} draggable={r.rootOnline}
               onDragStart={(e) => { e.preventDefault(); window.suku.startDrag(selected.has(r.id) ? [...selected] : [r.id]); }}>
               <td className="name-cell" title={r.path}>
@@ -233,9 +322,13 @@ export function ListView({ rows, fields, selected, focusId, onSelect, onOpen, q 
               ))}
             </tr>
           ))}
+          {botPad > 0 && (
+            <tr aria-hidden="true">
+              <td colSpan={colSpan} style={{ height: botPad, padding: 0, border: 0 }} />
+            </tr>
+          )}
         </tbody>
       </table>
-      {rows.length > shown.length && <div className="list-more">只显示前 {shown.length} 条，请用搜索或筛选缩小范围（共 {rows.length} 条）</div>}
     </div>
   );
 }

@@ -143,7 +143,7 @@ export function App() {
   const [focusId, setFocusId] = useState<number | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [view, setView] = useState<'grid' | 'list'>('grid');
-  const [modal, setModal] = useState<null | {type:'attendance'|'payroll'|'business'} | { type: 'settings'; tab?: any } | { type: 'organize'; rootId?: number; fromQueue?: boolean } | { type: 'add'; path?: string } | { type: 'batchField' } | { type: 'onboarding' } | { type: 'fileai'; ids: number[] } | { type: 'seal'; file?: FileRow | null; sealId?: number | null }>(null);
+  const [modal, setModal] = useState<null | {type:'attendance'|'payroll'|'business'} | { type: 'settings'; tab?: any } | { type: 'organize'; rootId?: number; fromQueue?: boolean; onlyIds?: number[] } | { type: 'add'; path?: string } | { type: 'batchField' } | { type: 'onboarding' } | { type: 'fileai'; ids: number[] } | { type: 'seal'; file?: FileRow | null; sealId?: number | null }>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [archived, setArchived] = useState<ProjectRec[]>([]);
   const [projectHits, setProjectHits] = useState<ProjectHit[]>([]);
@@ -1087,6 +1087,29 @@ export function App() {
                     <button className="btn btn-sm" onClick={(e) => openContextMenu(e, addToProjectItems(state, batchIds, () => void refreshAll(), (pid) => go({ kind: 'project', id: pid })))} data-testid="batch-add-project"><Icon name="board" size={14} /> {bi('加到项目', 'Add to Project')}</button>
                     <button className="btn btn-sm" onClick={(e) => openContextMenu(e, addToMindmapItems(batchIds))} data-testid="batch-add-mindmap"><Icon name="mindmap" size={14} /> {bi('加到导图', 'Add to Mind Map')}</button>
                     <button className="btn btn-sm" onClick={() => setModal({ type: 'fileai', ids: batchIds })} data-testid="batch-ai-analyze"><Icon name="wand" size={14} /> {bi('AI 分析文件', 'AI Analyze')}</button>
+                    {(() => {
+                      const managedIds = new Set(state.roots.filter((r) => r.mode === 'managed').map((r) => r.id));
+                      const selectedManaged = rows.filter((r) => selected.has(r.id) && managedIds.has(r.rootId));
+                      return (
+                        <button
+                          className="btn btn-sm"
+                          disabled={selectedManaged.length === 0}
+                          title={selectedManaged.length === 0 ? bi('仅「托管」文件夹支持自动整理', 'Only Managed folders can be organized') : bi(`预览整理所选文件 (${selectedManaged.length})`, `Organize selected (${selectedManaged.length})`)}
+                          onClick={() => {
+                            if (!selectedManaged.length) return;
+                            const firstRoot = selectedManaged[0].rootId;
+                            const idsInRoot = selectedManaged.filter((r) => r.rootId === firstRoot).map((r) => r.id);
+                            if (idsInRoot.length < selectedManaged.length) {
+                              toast(bi('所选文件跨越多个托管目录，先预览第一个目录的所选文件', 'Multiple managed folders selected; previewing first folder'), 'info');
+                            }
+                            setModal({ type: 'organize', rootId: firstRoot, onlyIds: idsInRoot });
+                          }}
+                          data-testid="batch-organize"
+                        >
+                          <Icon name="wand" size={14} /> {bi('整理所选', 'Organize Selected')}
+                        </button>
+                      );
+                    })()}
                     <div className="spacer" />
                     <button className="btn btn-sm btn-ghost" onClick={() => setSelected(new Set())}>{bi('取消选择', 'Clear Selection')}</button>
                   </div>
@@ -1103,7 +1126,7 @@ export function App() {
                   </div>
                 )}
                 {rows.length === 0 && !loading ? (
-                  <EmptyState nav={nav} state={state} filtered={!!(filters.q || filters.kind || filters.dateFrom || filters.dateTo || filters.tags.length || filters.fieldFilters.length)} onAdd={() => setModal({ type: 'add' })} onOnboarding={() => setModal({ type: 'onboarding' })} />
+                  <EmptyState nav={nav} state={state} filtered={!!(filters.q || filters.kind || filters.dateFrom || filters.dateTo || filters.tags.length || filters.fieldFilters.length)} onAdd={() => setModal({ type: 'add' })} onOnboarding={() => setModal({ type: 'onboarding' })} onClearFilters={() => setFilters(EMPTY)} onOpenWorkbench={() => go({ kind: 'workbench' })} />
                 ) : view === 'grid' ? (
                   <Grid rows={rows} selected={selected} focusId={focusId} onSelect={select} onOpen={(id) => attempt(() => api.openFile(id))} inbox={nav.kind === 'inbox'} q={filters.q} onMenu={fileMenu}
                     onAccept={(id) => attempt(async () => { await api.acceptSuggestedCategory([id]); await api.acceptSuggestions([id]); await refreshAll(); })} />
@@ -1116,7 +1139,7 @@ export function App() {
             ) : nav.kind === 'dupes' ? (
               <DupesView onSelect={(id) => setFocusId(id)} />
             ) : nav.kind === 'home' && !state.roots.length ? (
-              <EmptyState nav={nav} state={state} filtered={false} onAdd={() => setModal({ type: 'add' })} onOnboarding={() => setModal({ type: 'onboarding' })} />
+              <EmptyState nav={nav} state={state} filtered={false} onAdd={() => setModal({ type: 'add' })} onOnboarding={() => setModal({ type: 'onboarding' })} onOpenWorkbench={() => go({ kind: 'workbench' })} />
             ) : nav.kind === 'home' ? (
               <HomeView state={state} dataVersion={dataVersion} privacyMode={privacyMode} go={handleHomeGo} onSelect={(id) => setFocusId(id)} onOrganizeQueue={() => setModal({ type: 'organize', fromQueue: true })} onTriage={() => setTriage(true)} onNewProject={() => newProject()} />
             ) : nav.kind === 'workbench' ? (
@@ -1356,7 +1379,7 @@ export function App() {
             ]}
           />
         )}
-        {modal?.type === 'organize' && <OrganizeModal state={state} initialRoot={modal.rootId} fromQueue={modal.fromQueue} onClose={() => setModal(null)} onDone={refreshAll} />}
+        {modal?.type === 'organize' && <OrganizeModal state={state} initialRoot={modal.rootId} fromQueue={modal.fromQueue} onlyIds={modal.onlyIds} onClose={() => setModal(null)} onDone={refreshAll} />}
         {modal?.type === 'add' && <AddFolderModal initialPath={modal.path} onClose={() => setModal(null)} onAdded={() => { if (nav.kind === 'home') go({ kind: 'inbox' }); void refreshAll(); }} />}
         {modal?.type === 'onboarding' && <OnboardingModal state={state} onClose={() => setModal(null)} onDone={() => { setModal(null); if (nav.kind === 'home') go({ kind: 'home' }); void refreshAll(); }} />}
         {modal?.type === 'batchField' && <BatchFieldModal state={state} ids={batchIds} onClose={() => setModal(null)} onDone={refreshAll} />}
@@ -1534,7 +1557,7 @@ function BrandMark() {
   </span>;
 }
 
-function EmptyState({ nav, state, filtered, onAdd, onOnboarding }: { nav: Nav; state: AppState; filtered: boolean; onAdd: () => void; onOnboarding: () => void }) {
+function EmptyState({ nav, state, filtered, onAdd, onOnboarding, onClearFilters, onOpenWorkbench }: { nav: Nav; state: AppState; filtered: boolean; onAdd: () => void; onOnboarding: () => void; onClearFilters?: () => void; onOpenWorkbench?: () => void }) {
   const { bi } = useLocale();
   if (!state.roots.length) {
     return (
@@ -1542,16 +1565,26 @@ function EmptyState({ nav, state, filtered, onAdd, onOnboarding }: { nav: Nav; s
         <div className="empty-logo"><BrandMark /></div>
         <h2>{bi('欢迎使用文枢 · Bureau', 'Welcome to Bureau')}</h2>
         <p>{bi('先关联一个文件夹：文枢会给里面的文件建索引、生成缩略图、按类别归好，原文件不搬动也不复制。', 'Link a folder to start indexing files, generating thumbnails, and organizing by category without moving originals.')}</p>
-        <div className="row gap center">
+        <div className="row gap center wrap">
           <button className="btn btn-primary" onClick={onAdd}><Icon name="folderPlus" size={15} /> {bi('关联文件夹', 'Link Folder')}</button>
           <button className="btn" onClick={onOnboarding} data-testid="onboarding-open"><Icon name="wand" size={15} /> {bi('十分钟快速理好', '10-Min Quick Setup')}</button>
+          {onOpenWorkbench && (
+            <button className="btn" onClick={onOpenWorkbench} data-testid="empty-open-workbench"><Icon name="grid" size={15} /> {bi('直接进入工作台', 'Open Workbench')}</button>
+          )}
         </div>
         <p className="muted small">{bi('也可以直接把文件夹从资源管理器拖进窗口。', 'Or drag and drop a folder directly from Explorer.')}</p>
       </div>
     );
   }
   if (nav.kind === 'inbox') return <div className="empty-state"><h3>{bi('收件箱是空的', 'Inbox is Empty')}</h3><p>{bi('新收录的文件会先放在这里，等你确认类别。', 'Newly indexed files appear here for category confirmation.')}</p></div>;
-  return <div className="empty-state"><p>{filtered ? bi('没有符合条件的文件，换个关键词或清除筛选试试。', 'No matching files. Adjust keywords or clear filters.') : bi('这里还没有文件。', 'No files here yet.')}</p></div>;
+  return (
+    <div className="empty-state">
+      <p>{filtered ? bi('没有符合条件的文件，换个关键词或清除筛选试试。', 'No matching files. Adjust keywords or clear filters.') : bi('这里还没有文件。', 'No files here yet.')}</p>
+      {filtered && onClearFilters && (
+        <button className="btn btn-sm" onClick={onClearFilters} data-testid="empty-clear-filters">{bi('清除全部筛选', 'Clear All Filters')}</button>
+      )}
+    </div>
+  );
 }
 
 /** A knowledge entry shown over the current page (a click on a knowledge card on a canvas): the same detail view as in the knowledge base. */

@@ -411,6 +411,9 @@ export interface ExecOptions {
   onProgress?: (done: number, total: number) => void;
   /** Called with the log after every change so a crash never loses it. */
   persist?: (log: OpLog) => void | Promise<void>;
+  onDir?: (dir: string) => void | Promise<void>;
+  onEntry?: (entry: OpEntry) => void | Promise<void>;
+  onSkip?: (skip: PlanSkip) => void | Promise<void>;
   rename?: (from: string, to: string) => Promise<void>;
 }
 
@@ -425,7 +428,7 @@ async function exists(p: string): Promise<boolean> {
   }
 }
 
-async function mkdirTracked(dir: string, root: string, created: string[]): Promise<void> {
+async function mkdirTracked(dir: string, root: string, created: string[], onDir?: (dir: string) => void | Promise<void>): Promise<void> {
   const chain: string[] = [];
   let d = dir;
   while (isInside(root, d) && path.resolve(d) !== path.resolve(root) && !(await exists(d))) {
@@ -435,6 +438,7 @@ async function mkdirTracked(dir: string, root: string, created: string[]): Promi
   for (const c of chain) {
     await fsp.mkdir(c);
     created.push(c);
+    await onDir?.(c);
   }
 }
 
@@ -453,7 +457,9 @@ export async function executePlan(plan: Plan, opts: ExecOptions = {}): Promise<O
   for (const mv of plan.moves) {
     n++;
     const skip = async (reason: string) => {
-      log.skipped.push({ fileId: mv.fileId, path: mv.from, reason });
+      const s: PlanSkip = { fileId: mv.fileId, path: mv.from, reason };
+      log.skipped.push(s);
+      await opts.onSkip?.(s);
     };
     if (!isInside(root, mv.from) || !isInside(root, mv.to)) {
       await skip('不在托管文件夹内，已拒绝');
@@ -483,7 +489,7 @@ export async function executePlan(plan: Plan, opts: ExecOptions = {}): Promise<O
       continue;
     }
     try {
-      await mkdirTracked(path.dirname(mv.to), root, log.createdDirs);
+      await mkdirTracked(path.dirname(mv.to), root, log.createdDirs, opts.onDir);
       await rename(mv.from, mv.to);
     } catch (e: any) {
       const code = e?.code;
@@ -496,7 +502,9 @@ export async function executePlan(plan: Plan, opts: ExecOptions = {}): Promise<O
       );
       continue;
     }
-    log.entries.push({ fileId: mv.fileId, from: mv.from, to: mv.to, size: mv.size, at: Date.now() });
+    const entry: OpEntry = { fileId: mv.fileId, from: mv.from, to: mv.to, size: mv.size, at: Date.now() };
+    log.entries.push(entry);
+    await opts.onEntry?.(entry);
     opts.onProgress?.(n, total);
     if (log.entries.length % 20 === 0) await opts.persist?.(log);
     if (opts.delayMs) await sleep(opts.delayMs);

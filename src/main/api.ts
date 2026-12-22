@@ -64,7 +64,7 @@ import { BUILTIN_TOKENS, dateTokens, renderFolderTemplate, renderTemplate, SEQ_P
 import { DEFAULT_NAMING_RULES, HISTORY_DIR, type NamingRule, type Plan } from '../core/organize';
 import { isInside } from '../core/protect';
 import { fullHash, imageSize, partialHash } from '../core/scanner';
-import { buildPlan, markPlanSkips, runPlan, undoBatch } from '../core/service';
+import { buildPlan, markPlanSkips, recoverInterruptedBatches, runPlan, undoBatch } from '../core/service';
 import { defaultConfig, type AppConfig, type FileRow, type QueryFilter, type Store } from '../core/store';
 import type { ThemeId } from '../core/theme';
 import { autoBackup, backupDbBytes, checkDbIntegrity, listBackups, makeBackup, readBackup, stamp } from '../core/backup';
@@ -209,6 +209,12 @@ export class Api {
 
   // ------------------------------------------------------------------ lifecycle helpers
   async startAll() {
+    try {
+      const recovered = recoverInterruptedBatches(this.store, this.paths.oplogs);
+      if (recovered.length) {
+        this.emit({ type: 'info', message: `检测到 ${recovered.length} 笔上次意外中断的整理记录，已恢复至「整理记录」（支持整批撤销）` });
+      }
+    } catch { /* ignore startup WAL recovery issues */ }
     for (const r of this.store.listRoots()) await this.watchRoot(r.id);
     for (const r of this.store.listRoots()) void this.rescan(r.id);
   }
@@ -580,8 +586,8 @@ export class Api {
   }
 
   // ------------------------------------------------------------------ organize
-  async previewOrganize(rootId: number, fromQueue = false) {
-    const plan = await buildPlan(this.store, rootId, { fromQueue });
+  async previewOrganize(rootId: number, fromQueue = false, onlyIds?: number[]) {
+    const plan = await buildPlan(this.store, rootId, { fromQueue, onlyIds });
     markPlanSkips(this.store, plan);
     this.plans.set(plan.id, plan);
     const root = this.store.getRoot(rootId)!;
@@ -614,6 +620,9 @@ export class Api {
   }
 
   listBatches() {
+    try {
+      recoverInterruptedBatches(this.store, this.paths.oplogs);
+    } catch { /* ignore missing oplogs dir */ }
     const roots = new Map(this.store.listRoots().map((r) => [r.id, r]));
     return this.store.listBatches().map((b) => ({ ...b, rootPath: roots.get(b.rootId)?.path ?? '(已移除的文件夹)' }));
   }

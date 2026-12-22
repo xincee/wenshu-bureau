@@ -57,11 +57,12 @@ function Tree({ node, depth = 0 }: { node: TreeNode; depth?: number }) {
   );
 }
 
-export function OrganizeModal({ state, onClose, onDone, initialRoot, fromQueue: initialQueue = false }: { state: AppState; onClose: () => void; onDone: () => void; initialRoot?: number; fromQueue?: boolean }) {
+export function OrganizeModal({ state, onClose, onDone, initialRoot, fromQueue: initialQueue = false, onlyIds }: { state: AppState; onClose: () => void; onDone: () => void; initialRoot?: number; fromQueue?: boolean; onlyIds?: number[] }) {
   const { bi } = useLocale();
   const managed = state.roots.filter((r) => r.mode === 'managed');
   const [rootId, setRootId] = useState<number>(initialRoot ?? managed[0]?.id ?? 0);
   const [fromQueue, setFromQueue] = useState(initialQueue && state.queueCount > 0);
+  const [useOnlyIds, setUseOnlyIds] = useState(Boolean(onlyIds?.length));
   const [plan, setPlan] = useState<Plan | null>(null);
   const [cloud, setCloud] = useState<string | null>(null);
   const [tab, setTab] = useState<'tree' | 'moves' | 'skipped'>('moves');
@@ -72,10 +73,11 @@ export function OrganizeModal({ state, onClose, onDone, initialRoot, fromQueue: 
   useEffect(() => window.suku.on((e) => e.type === 'organize-progress' && setProgress({ done: e.done, total: e.total })), []);
   const tree = useMemo(() => (plan ? buildTree(plan) : null), [plan]);
 
-  const preview = async () => {
+  const previewWith = async (targetRoot: number, queueFlag: boolean, idsFlag: boolean) => {
     setBusy(true);
     setResult(null);
-    const r = await attempt(() => api.previewOrganize(rootId, fromQueue));
+    const ids = idsFlag && onlyIds?.length ? onlyIds : undefined;
+    const r = await attempt(() => api.previewOrganize(targetRoot, queueFlag, ids));
     setBusy(false);
     if (r) {
       setPlan(r.plan);
@@ -83,6 +85,18 @@ export function OrganizeModal({ state, onClose, onDone, initialRoot, fromQueue: 
       setTab(r.plan.moves.length ? 'moves' : 'skipped');
     }
   };
+
+  const preview = async () => {
+    await previewWith(rootId, fromQueue, useOnlyIds);
+  };
+
+  useEffect(() => {
+    if (initialRoot && onlyIds?.length) {
+      setRootId(initialRoot);
+      setUseOnlyIds(true);
+      void previewWith(initialRoot, initialQueue && state.queueCount > 0, true);
+    }
+  }, []);
   const execute = async () => {
     if (!plan) return;
     const ok = await confirmDialog(bi('确认执行整理', 'Confirm Auto-Organize'), (
@@ -159,6 +173,12 @@ export function OrganizeModal({ state, onClose, onDone, initialRoot, fromQueue: 
             <select className="input" value={rootId} onChange={(e) => { setRootId(Number(e.target.value)); setPlan(null); setResult(null); }}>
               {managed.map((r) => <option key={r.id} value={r.id}>{r.label} — {r.path}</option>)}
             </select>
+            {onlyIds && onlyIds.length > 0 && (
+              <label className="checkbox small" title={bi('仅预览整理所选文件', 'Only organize selected files')}>
+                <input type="checkbox" checked={useOnlyIds} onChange={(e) => { setUseOnlyIds(e.target.checked); setPlan(null); }} data-testid="organize-only-selected" />
+                {' '}{bi(`仅整理所选文件（${onlyIds.length} 个）`, `Selected only (${onlyIds.length})`)}
+              </label>
+            )}
             {state.queueCount > 0 && (
               <label className="checkbox small" title={bi('自动规则决定要改名/移动的文件', 'Files queued by automation rules')}><input type="checkbox" checked={fromQueue} onChange={(e) => { setFromQueue(e.target.checked); setPlan(null); }} data-testid="organize-from-queue" /> {bi(`只整理规则排队的文件（${state.queueCount} 个）`, `Rule-queued only (${state.queueCount})`)}</label>
             )}

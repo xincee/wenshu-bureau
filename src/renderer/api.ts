@@ -301,7 +301,7 @@ export const api = {
   removeFromGroup: (fid: number) => call('removeFromGroup', fid),
   duplicates: () => call<{ hash: string; confirmed: boolean; files: FileRow[] }[]>('duplicates'),
   confirmDuplicates: (ids: number[]) => call<{ hash: string; confirmed: boolean; files: FileRow[] }[]>('confirmDuplicates', ids),
-  previewOrganize: (rootId: number, fromQueue = false) => call<{ plan: Plan; cloud: string | null }>('previewOrganize', rootId, fromQueue),
+  previewOrganize: (rootId: number, fromQueue = false, onlyIds?: number[]) => call<{ plan: Plan; cloud: string | null }>('previewOrganize', rootId, fromQueue, onlyIds),
   executeOrganize: (planId: string) => call<OpLog>('executeOrganize', planId),
   listBatches: () => call<(BatchRec & { rootPath: string })[]>('listBatches'),
   getBatch: (id: string) => call<OpLog | null>('getBatch', id),
