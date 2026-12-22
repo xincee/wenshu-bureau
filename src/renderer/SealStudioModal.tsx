@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { api, mediaUrl, today, type AdminItem, type AdminLog, type FileRow, type StampPlacement } from './api';
+import { api, mediaUrl, today, type AdminItem, type AdminLog, type FileRow, type SealPreflightReport, type StampPlacement, type TradeView } from './api';
 import { loadPdfjs } from './QuickLook';
 import { compositeImageWithStamps, renderWatermarkPng } from './sealCutout';
 import { attempt, Icon, Modal, toast } from './ui';
@@ -94,6 +94,13 @@ export function SealStudioModal({
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Pre-stamp consistency & clause preflight
+  const [preflightOrders, setPreflightOrders] = useState<TradeView[]>([]);
+  const [preflightOrderId, setPreflightOrderId] = useState('');
+  const [contractKind, setContractKind] = useState<'销售合同' | '采购合同' | ''>('');
+  const [preflightReport, setPreflightReport] = useState<SealPreflightReport | null>(null);
+  const [preflightBusy, setPreflightBusy] = useState(false);
+
   const dragRef = useRef<{ uid: string; offsetX: number; offsetY: number } | null>(null);
 
   useEffect(() => {
@@ -110,6 +117,39 @@ export function SealStudioModal({
       }
     });
   }, [initialSealId]);
+
+  useEffect(() => {
+    void api.tradeList().then((orders) => setPreflightOrders(orders)).catch(() => setPreflightOrders([]));
+  }, []);
+
+  const runPreflightCheck = async (targetFileId = file?.id, orderId = preflightOrderId, cp = counterparty, kind = contractKind) => {
+    if (!targetFileId) {
+      setPreflightReport(null);
+      return;
+    }
+    setPreflightBusy(true);
+    try {
+      const r = await api.adminSealPreflight({
+        fileId: targetFileId,
+        orderId: orderId || undefined,
+        counterparty: cp || undefined,
+        contractKind: kind,
+      });
+      setPreflightReport(r);
+    } catch {
+      setPreflightReport(null);
+    } finally {
+      setPreflightBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!file?.id) {
+      setPreflightReport(null);
+      return;
+    }
+    void runPreflightCheck(file.id, preflightOrderId, counterparty, contractKind);
+  }, [file?.id, preflightOrderId, contractKind]);
 
   // Search files when modal opened without a preselected file (or user wants to switch file).
   useEffect(() => {
@@ -767,6 +807,85 @@ export function SealStudioModal({
           </div>
 
           <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '6px 0' }} />
+
+          {file && (
+            <details className="v5-seal-preflight" open data-testid="seal-preflight">
+              <summary className="row between center">
+                <span>
+                  <b>盖章前风险预检</b>
+                  {preflightReport && (
+                    <span
+                      className={`audit-sev ${preflightReport.errors > 0 ? 'is-high' : preflightReport.warnings > 0 ? 'is-medium' : 'is-ok'}`}
+                      style={{ marginLeft: 8 }}
+                      data-testid="seal-preflight-badge"
+                    >
+                      {preflightReport.errors > 0
+                        ? `${preflightReport.errors} 项高危`
+                        : preflightReport.warnings > 0
+                          ? `${preflightReport.warnings} 项提醒`
+                          : '预检通过'}
+                    </span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  disabled={preflightBusy}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void runPreflightCheck();
+                  }}
+                  data-testid="seal-preflight-run"
+                >
+                  {preflightBusy ? '检查中…' : '重新预检'}
+                </button>
+              </summary>
+              <div className="v5-seal-preflight-controls row gap wrap">
+                <select
+                  className="input input-xs grow"
+                  value={preflightOrderId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setPreflightOrderId(nextId);
+                    const matched = preflightOrders.find((o) => o.id === nextId);
+                    if (matched && !counterparty.trim()) setCounterparty(matched.party);
+                  }}
+                  data-testid="seal-preflight-order"
+                >
+                  <option value="">关联核对订单（可选）…</option>
+                  {preflightOrders.slice(0, 60).map((o) => (
+                    <option key={o.id} value={o.id}>
+                      [{o.kind}] {o.number || o.id} · {o.party} · {o.currency} {o.amount}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="input input-xs"
+                  value={contractKind}
+                  onChange={(e) => setContractKind(e.target.value as '销售合同' | '采购合同' | '')}
+                >
+                  <option value="">合同类型（自动判断）</option>
+                  <option value="销售合同">销售合同条款核查</option>
+                  <option value="采购合同">采购合同条款核查</option>
+                </select>
+              </div>
+              {preflightReport && (
+                <div className="v5-seal-preflight-list">
+                  {preflightReport.checks.map((c) => (
+                    <div key={c.id} className="v5-seal-preflight-item">
+                      <span className={`audit-sev ${c.severity === 'error' ? 'is-high' : c.severity === 'warn' ? 'is-medium' : 'is-ok'}`}>
+                        {c.severity === 'error' ? '风险' : c.severity === 'warn' ? '提醒' : '通过'}
+                      </span>
+                      <div className="audit-main">
+                        <div className="small"><b>{c.title}</b></div>
+                        <div className="muted small">{c.detail}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </details>
+          )}
 
           <div className="row gap">
             <label className="form-row grow"><span>申请人 *</span>

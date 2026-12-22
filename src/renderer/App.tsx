@@ -563,6 +563,14 @@ export function App() {
       ]);
     },
     openProject: (pid: number, item?: string) => { setKbPeek(null); go({ kind: 'project', id: pid, item }); },
+    toMindmap: (entryId: number) => {
+      void attempt(async () => {
+        const created = await api.mindmapGenerate({ mode: 'knowledge', entryId, excludePersonal: privacyMode });
+        await refreshAll();
+        toast(biText(`已展开导图「${created.name}」`, `Expanded into Mind Map "${created.name}"`), 'ok');
+        go({ kind: 'mindmap', id: created.id });
+      });
+    },
   };
   const boardKb = {
     create: (prefill: NonNullable<KbEditInit['prefill']>, onSaved: (e: KbEntry) => void) => setKbEdit({ prefill, onSaved, stay: true }),
@@ -1159,6 +1167,7 @@ export function App() {
             ) : nav.kind === 'reminders' ? (
               <RemindersView
                 dataVersion={dataVersion}
+                privacyMode={privacyMode}
                 onSelect={(id) => setFocusId(id)}
                 onNavigate={(route) => {
                   if (route.kind === 'admin') go({ kind: 'admin', tab: route.tab, recordId: route.recordId });
@@ -1202,6 +1211,12 @@ export function App() {
                 onPreviewFile={(id) => void openQuickLook(id)}
                 onLocateFile={(id, name) => jumpToFile(id, name)}
                 onOpenBatches={() => go({ kind: 'batches' })}
+                onSaveToKb={(mid, nid) => {
+                  void attempt(() => api.kbFromMindmapBranch(mid, nid)).then((pre) => {
+                    if (pre) setKbEdit({ prefill: { ...pre, from: biText('导图分支', 'Mind Map Branch') } });
+                  });
+                }}
+                onOpenKbEntry={(entryId) => openKb({ entryId })}
                 onChanged={refreshAll}
               />
             ) : nav.kind === 'knowledge' ? (

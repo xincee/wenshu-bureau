@@ -31,6 +31,8 @@ interface KbActions {
   settings: () => void;
   /** Menu 「放到画布」 for these entries. */
   toProject?: (e: React.MouseEvent, entryIds: number[]) => void;
+  /** Expand one KB entry into a Mind Map of cited & related files. */
+  toMindmap?: (entryId: number) => void;
   /** Open a project canvas (and show one card). */
   openProject?: (projectId: number, itemId?: string) => void;
 }
@@ -448,6 +450,11 @@ export function EntryView({ e, act, onChanged, dataVersion = 0, aiReady = false 
         <StateBadges e={e} />
         {e.origin === 'ai' && <span className="kb-pill" title="由 AI 起草、经你确认后入库">AI 起草</span>}
         <span className="spacer" />
+        {act.toMindmap && e.status === 'active' && e.sources.some((s) => s.fileId !== null) && (
+          <button className="btn btn-sm" onClick={() => act.toMindmap!(e.id)} data-testid="kb-to-mindmap" title="基于出处与同标签文件生成思维导图">
+            <Icon name="mindmap" size={14} /> 在导图展开
+          </button>
+        )}
         {act.toProject && e.status === 'active' && <button className="btn btn-sm" onClick={(ev) => act.toProject!(ev, [e.id])} data-testid="kb-to-canvas" title="在项目画布上放一张这条知识的卡片"><Icon name="board" size={14} /> 放到画布</button>}
         <button className="btn btn-sm" onClick={() => act.edit({ entry: e })} data-testid="kb-edit">编辑</button>
         <button className="btn btn-sm btn-ghost" onClick={remove} data-testid="kb-delete">删除</button>

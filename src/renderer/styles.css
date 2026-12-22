@@ -1847,3 +1847,22 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 22px; 
 .audit-sev.is-high{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-border,var(--warn))}
 .audit-sev.is-medium{background:color-mix(in srgb,var(--warn) 12%,var(--panel));color:var(--warn)}
 .audit-sev.is-ok{background:color-mix(in srgb,var(--ok) 15%,var(--panel));color:var(--ok)}
+
+/* Batch B: Seal Preflight & Ops Calendar */
+.v5-seal-preflight{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--raised);margin:8px 0}
+.v5-seal-preflight summary{cursor:pointer;list-style:none}
+.v5-seal-preflight-controls{margin-top:8px}
+.v5-seal-preflight-list{display:grid;gap:6px;margin-top:8px}
+.v5-seal-preflight-item{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:6px;background:var(--panel);border:1px solid var(--line)}
+.opscal-wrap{margin-top:8px}
+.opscal-day{cursor:pointer}
+.opscal-day.is-selected{box-shadow:inset 0 0 0 2px var(--primary)}
+.opscal-chip{appearance:none;border:0;text-align:left;font-size:11px;padding:2px 6px;border-radius:4px;background:var(--chip-bg);color:var(--text);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.opscal-chip.cat-social{background:var(--primary-soft);color:var(--primary)}
+.opscal-chip.cat-trade,.opscal-chip.cat-expense,.opscal-chip.cat-commitment{background:var(--warn-bg);color:var(--warn)}
+.opscal-chip.cat-hr,.opscal-chip.cat-reminder{background:var(--danger-bg);color:var(--danger-text)}
+.opscal-chip.cat-procurement,.opscal-chip.cat-admin{background:var(--ok-bg);color:var(--ok-text)}
+.opscal-agenda{margin-top:12px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--panel)}
+.opscal-agenda h4{margin:0 0 8px;font-size:13px}
+.opscal-agenda-list{display:grid;gap:6px}
+.opscal-agenda-row{padding:6px 8px;border-radius:6px;background:var(--raised);border:1px solid var(--line)}

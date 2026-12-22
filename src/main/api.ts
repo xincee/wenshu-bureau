@@ -42,6 +42,9 @@ import * as trades from '../core/trade';
 import type {FileKind, OrderInput, TradeKind} from '../core/trade-types';
 import {enrichContract} from '../core/contract-extract';
 import {archiveTradeContract,tradeContractHistory,saleContractDraft,purchaseContractDraft} from '../core/sale-contract';
+import {archiveTradeDoc,type TradeDocOptions} from '../core/trade-docs';
+import {runSealPreflight} from '../core/seal-preflight';
+import {collectOpsCalendarEvents,formatOpsCalendarIcs} from '../core/ops-calendar';
 import {contractDraft} from '../core/contract-draft';
 import {listContracts,saveContract} from '../core/contract-archive';
 import {callOfficeSkill} from '../core/office-tool-call';
@@ -78,7 +81,7 @@ import * as projects from '../core/projects';
 import * as boardai from '../core/boardai';
 import { exportDecisionDocx, exportProjectDocx } from '../core/exportDocx';
 import { notePlainText } from '../core/notes';
-import { prefillFromCards, prefillFromText } from '../core/kbcanvas';
+import { prefillFromCards, prefillFromMindmapBranch, prefillFromText } from '../core/kbcanvas';
 import {
   applyFileAnalyses, buildFileContext, runFileAnalysisBatch,
   type ApplyFileAnalysisItem, type FileAnalysisBatchResult, type FileAnalysisInput, type FileAnalysisPreviewItem,
@@ -927,6 +930,29 @@ export class Api {
   }
   remindersForFile(fileId: number) {
     return reminders.remindersForFile(this.store, fileId);
+  }
+  opsCalendar(opts: { month?: string; excludePersonal?: boolean } = {}) {
+    return collectOpsCalendarEvents(this.store, {
+      month: opts.month,
+      excludePersonal: Boolean(opts.excludePersonal || this.privacyMode),
+    });
+  }
+  async opsCalendarExportIcs(opts: { month?: string; excludePersonal?: boolean; targetPath?: string } = {}) {
+    const events = this.opsCalendar(opts);
+    const ics = formatOpsCalendarIcs(events);
+    let file = allowAutomatedTarget() ? opts.targetPath : undefined;
+    if (!file) {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const r = await dialog.showSaveDialog(win, {
+        title: '导出运营日历 (.ics)',
+        defaultPath: `文枢运营日历-${opts.month || stamp().slice(0, 7)}.ics`,
+        filters: [{ name: 'iCalendar 日历', extensions: ['ics'] }],
+      });
+      if (r.canceled || !r.filePath) return null;
+      file = r.filePath;
+    }
+    await fsp.writeFile(file, ics, 'utf8');
+    return { file, count: events.length };
   }
   reminderDone(key: string) {
     reminders.markDone(this.store, key);
@@ -2404,7 +2430,8 @@ export class Api {
     return mindmap.detectMindmapRelations(this.store, fileIds, opts);
   }
   mindmapGenerate(opts: mindmap.MindmapGenerateOptions) {
-    const r = mindmap.generateMindmap(this.store, opts);
+    const effOpts = { ...opts, excludePersonal: Boolean(opts.excludePersonal || this.privacyMode) };
+    const r = mindmap.generateMindmap(this.store, effOpts);
     this.store.save();
     return r;
   }
@@ -2623,6 +2650,9 @@ export class Api {
   // ------------------------------------------------------------------ 画布 ↔ 知识库
   kbFromCards(projectId: number, itemIds: string[]) {
     return prefillFromCards(this.store, this.content, projectId, (itemIds ?? []).map(String).slice(0, 200));
+  }
+  kbFromMindmapBranch(mindmapId: number, nodeId: string) {
+    return prefillFromMindmapBranch(this.store, this.content, Number(mindmapId), String(nodeId));
   }
   kbFromText(text: string, fileIds: number[] = [], opts: { question?: string; quote?: string } = {}) {
     const ids = [...new Set((fileIds ?? []).filter((n) => Number.isInteger(n)))].slice(0, 30);
@@ -3040,6 +3070,10 @@ export class Api {
   saleContractGenerate(id:string){
     const order=trades.readOrder(this.store,id);
     return archiveTradeContract(this.paths.userData,order,saleContractDraft(order),this.formCompanies().find(c=>c.name===order.company));
+  }
+  tradeDocGenerate(id: string, opts: TradeDocOptions) {
+    const order = trades.readOrder(this.store, id);
+    return archiveTradeDoc(this.paths.userData, order, opts, this.formCompanies().find((c) => c.name === order.company));
   }
   tradeContracts(id:string){
     return tradeContractHistory(this.paths.userData,id);
@@ -3572,6 +3606,9 @@ export class Api {
     this.emit({ type: 'index-changed', added: 1 });
     this.hooks.trayRefresh?.();
     return { file: addedRow, log: logged.log, item: logged.item, outPath };
+  }
+  adminSealPreflight(opts: { fileId: number; orderId?: string; counterparty?: string; contractKind?: '销售合同' | '采购合同' | '' }) {
+    return runSealPreflight(this.store, this.content, opts);
   }
   adminVerifySealFile(input: { fileId?: number; filePath?: string }) {
     let targetPath = input.filePath ? String(input.filePath) : '';

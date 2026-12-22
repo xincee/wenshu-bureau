@@ -1,6 +1,6 @@
 import {saleLines,lineGoods,orderFields} from '../core/trade-types';
 import React,{useEffect,useState} from 'react';
-import {api} from './api';
+import {api, type TradeDocType} from './api';
 import {ymd} from '../core/calendar';
 import {docChecks,fileKinds,money,standardDocs,type TradeView,type FileKind} from '../core/trade-types';
 import type {Company} from '../core/company-form';
@@ -19,6 +19,8 @@ export function TradeDetail({order:o,company,refresh,onOpen,onEdit,onClose}:Prop
   async function work(fn:()=>Promise<void>){setBusy(true);msg('');try{await fn();}catch(e){msg(String(e instanceof Error?e.message:e));}finally{setBusy(false);}}
   const [contracts,setContracts]=useState<{name:string;file:string}[]>([]);
   const [generated,setGenerated]=useState('');
+  const [docType,setDocType]=useState<TradeDocType>('pi');
+  const [generatedTradeDoc,setGeneratedTradeDoc]=useState('');
   useEffect(()=>{
     let active=true;
     void api.tradeContracts(o.id).then(rows=>{if(active)setContracts(rows);}).catch(e=>{if(active)msg(String(e));});
@@ -31,6 +33,14 @@ export function TradeDetail({order:o,company,refresh,onOpen,onEdit,onClose}:Prop
     msg(saved.created?bi(contractTitle+'已生成并归档。',contractTitle+' generated and archived.'):bi('这笔记录已有相同内容的合同，已找到原草稿。','Identical contract draft already exists; opened existing file.'));
     if(saved.created){
       toast(bi('合同已生成','Contract generated'),'ok',{label:bi('收进文件库','Save to Library'),onClick:()=>void work(()=>saveContractToLibrary(saved.file))});
+    }
+  }
+  async function generateForeignTradeDoc(){
+    const saved=await api.tradeDocGenerate(o.id,{type:docType});
+    setGeneratedTradeDoc(saved.file);
+    msg(saved.created?bi(`外贸单据已生成：${saved.name}`,`Generated document: ${saved.name}`):bi(`已找到相同内容单据：${saved.name}`,`Opened matching document: ${saved.name}`));
+    if(saved.created){
+      toast(bi('外贸单据已生成','Trade document generated'),'ok',{label:bi('收进文件库','Save to Library'),onClick:()=>void work(()=>saveContractToLibrary(saved.file))});
     }
   }
   async function revealContract(file:string){
@@ -77,6 +87,20 @@ export function TradeDetail({order:o,company,refresh,onOpen,onEdit,onClose}:Prop
         <button type="button" onClick={()=>void work(()=>saveContractToLibrary(currentContract))}>{bi('收进文件库','Save to Library')}</button>
       </>}
     </div></div>
+      {sales&&<div className="row gap wrap" style={{marginTop:8,alignItems:'center'}}>
+        <select className="input input-sm" value={docType} onChange={e=>setDocType(e.target.value as TradeDocType)} data-testid="trade-doc-select">
+          <option value="quote">{bi('外贸报价单 (Quotation)','Quotation')}</option>
+          <option value="pi">{bi('形式发票 (PI)','Proforma Invoice (PI)')}</option>
+          <option value="ci">{bi('商业发票 (CI)','Commercial Invoice (CI)')}</option>
+          <option value="pl">{bi('装箱单 (PL)','Packing List (PL)')}</option>
+        </select>
+        <button type="button" onClick={()=>void work(generateForeignTradeDoc)} data-testid="trade-doc-generate">{bi('生成外贸单据','Generate Trade Doc')}</button>
+        {generatedTradeDoc&&<>
+          <button type="button" onClick={()=>void work(()=>api.officeOpenContract(generatedTradeDoc))}>{bi('打开外贸单据','Open Doc')}</button>
+          <button type="button" onClick={()=>void work(()=>revealContract(generatedTradeDoc))}>{bi('打开所在目录','Reveal in Folder')}</button>
+          <button type="button" onClick={()=>void work(()=>saveContractToLibrary(generatedTradeDoc))}>{bi('收进文件库','Save to Library')}</button>
+        </>}
+      </div>}
       {contracts.length>0&&<details><summary>{bi(`本单合同档案（${contracts.length}）`,`Order Contracts (${contracts.length})`)}</summary>{contracts.map(({file,name})=>
         <div className="trade-file" key={file}>
           <button type="button" title={file} onClick={()=>void work(()=>api.officeOpenContract(file))}>{name.replace(/_ord-[a-f0-9]+-[a-f0-9]+\.docx$/,'.docx')}</button>

@@ -83,8 +83,12 @@ import type {
 import type {
   AuditFinding, MigrationCheckItem, MigrationChecklist, PrivacyAuditReport,
 } from '../core/privacy-audit';
+import type { TradeDocOptions, TradeDocResult, TradeDocType } from '../core/trade-docs';
+import type { PreflightCheck, PreflightSeverity, SealPreflightReport } from '../core/seal-preflight';
+import type { OpsCalCategory, OpsCalendarEvent } from '../core/ops-calendar';
 import { getCurrentLocale } from './i18n';
 
+export type { TradeKind, FileKind, TradeView, OrderInput };
 export type { SpreadsheetPreview, FileRow, QueryFilter, RootRec, SmartFolder, AppConfig, VersionGroupInfo, FieldDef, NewFieldDef, Plan, OpLog, NamingRule, BatchRec, StartupView, InvoiceClaimInfo, AttendanceLoadOptions, CarryFixedPayResult, OfficeSheetFile };
 export type { TagInfo, UnfinishedKind, MetaSnapshot, ContentMode, TriageKey, ReminderItem, NewReminder, ReminderRoute, ReminderAdminTab, OpsSummary, DbIntegrityResult, Rule, NewRule, FilePlan, RuleLogRec, QueueItem, Condition, Action, Trigger, Change };
 export { routeForReminder, reminderSourceLabel };
@@ -155,6 +159,9 @@ export type {
 };
 export type {
   AuditFinding, MigrationCheckItem, MigrationChecklist, PrivacyAuditReport,
+  TradeDocOptions, TradeDocResult, TradeDocType,
+  PreflightCheck, PreflightSeverity, SealPreflightReport,
+  OpsCalCategory, OpsCalendarEvent,
 };
 
 export interface QuickSearchStatus { enabled: boolean; shortcut: string; registered: boolean; error: string | null }
@@ -717,6 +724,16 @@ export const api = {
     call<MigrationChecklist>('migrationChecklist', opts),
   exportMigrationChecklist: (opts: { excludePersonal?: boolean; targetPath?: string } = {}) =>
     call<{ file: string; markdown: string } | null>('exportMigrationChecklist', opts),
+  tradeDocGenerate: (orderId: string, opts: TradeDocOptions) =>
+    call<TradeDocResult>('tradeDocGenerate', orderId, opts),
+  adminSealPreflight: (opts: { fileId: number; orderId?: string; counterparty?: string; contractKind?: '销售合同' | '采购合同' | '' }) =>
+    call<SealPreflightReport>('adminSealPreflight', opts),
+  opsCalendar: (opts: { month?: string; excludePersonal?: boolean } = {}) =>
+    call<OpsCalendarEvent[]>('opsCalendar', opts),
+  opsCalendarExportIcs: (opts: { month?: string; excludePersonal?: boolean; targetPath?: string } = {}) =>
+    call<{ file: string; count: number } | null>('opsCalendarExportIcs', opts),
+  kbFromMindmapBranch: (mindmapId: number, nodeId: string) =>
+    call<KbPrefill>('kbFromMindmapBranch', mindmapId, nodeId),
 };
 
 export const mediaUrl = (id: number) => `suku://app/media/${id}`;

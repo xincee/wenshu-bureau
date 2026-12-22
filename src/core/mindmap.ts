@@ -1,4 +1,5 @@
 import type { SqlValue } from 'sql.js';
+import { getEntry, listEntries } from './knowledge';
 import type { Plan } from './organize';
 import { getBoard, getProject } from './projects';
 import type { FileRow, Store } from './store';
@@ -711,13 +712,15 @@ export function detectMindmapRelations(
   return out;
 }
 
-export type MindmapGenerateMode = 'category' | 'folder' | 'order' | 'project';
+export type MindmapGenerateMode = 'category' | 'folder' | 'order' | 'project' | 'knowledge';
 
 export interface MindmapGenerateOptions {
   mode: MindmapGenerateMode;
   name?: string;
   rootId?: number;
   projectId?: number;
+  entryId?: number;
+  excludePersonal?: boolean;
   maxFiles?: number;
   maxDepth?: number;
 }
@@ -946,6 +949,150 @@ export function generateMindmap(store: Store, opts: MindmapGenerateOptions): Min
           filePath: f.path,
         });
       });
+    }
+  } else if (opts.mode === 'knowledge') {
+    if (opts.entryId) {
+      const entry = getEntry(store, opts.entryId);
+      if (!entry) throw new Error('找不到指定的知识条目');
+      if (opts.excludePersonal && entry.owner === 'personal') {
+        throw new Error('投屏保护模式已开启，已隐藏个人知识条目');
+      }
+      defaultTitle = `${entry.question.slice(0, 48)} · 知识导图`;
+      desc = `由知识条目「${entry.question}」展开的关联文件思维导图`;
+      pushRoot(cleanText(opts.name, 120) || defaultTitle);
+
+      let branchIdx = 0;
+      const attachedFids = new Set<number>();
+      const sourceFiles = entry.sources
+        .map((s) => (s.fileId ? store.getFile(s.fileId) : undefined))
+        .filter((f): f is FileRow => Boolean(f));
+      if (sourceFiles.length) {
+        const srcBranch = nextMindmapId('b');
+        nodes.push({
+          id: srcBranch,
+          parentId: 'root',
+          title: '出处文件',
+          order: branchIdx++,
+          color: 'blue',
+        });
+        sourceFiles.forEach((f, idx) => {
+          attachedFids.add(f.id);
+          const srcMeta = entry.sources.find((s) => s.fileId === f.id);
+          nodes.push({
+            id: nextMindmapId('f'),
+            parentId: srcBranch,
+            title: f.name,
+            order: idx,
+            fileId: f.id,
+            fileName: f.name,
+            filePath: f.path,
+            ...(srcMeta?.snippet ? { note: srcMeta.snippet.slice(0, 200) } : {}),
+          });
+        });
+      }
+
+      if (entry.tags.length) {
+        const tagCandidates = store.query({
+          tags: entry.tags,
+          allVersions: false,
+          content: false,
+          limit: Math.min(24 + attachedFids.size, 60),
+        });
+        const relFiles = tagCandidates.filter((f) => !attachedFids.has(f.id)).slice(0, 24);
+        if (relFiles.length) {
+          const relBranch = nextMindmapId('b');
+          nodes.push({
+            id: relBranch,
+            parentId: 'root',
+            title: '同标签关联文件',
+            order: branchIdx++,
+            color: 'green',
+            bindTag: entry.tags[0],
+          });
+          relFiles.forEach((f, idx) => {
+            attachedFids.add(f.id);
+            nodes.push({
+              id: nextMindmapId('f'),
+              parentId: relBranch,
+              title: f.name,
+              order: idx,
+              fileId: f.id,
+              fileName: f.name,
+              filePath: f.path,
+            });
+          });
+        }
+      }
+
+      if (entry.answer.trim()) {
+        const noteBranch = nextMindmapId('b');
+        nodes.push({
+          id: noteBranch,
+          parentId: 'root',
+          title: '知识要点摘要',
+          note: entry.answer.trim().slice(0, 600),
+          order: branchIdx++,
+          color: 'amber',
+        });
+      }
+    } else {
+      const entries = listEntries(store, {
+        status: 'active',
+        excludePersonal: opts.excludePersonal,
+      });
+      if (!entries.length) throw new Error('知识库中暂无可用条目');
+      defaultTitle = '知识库全景导图';
+      desc = '按知识类型组织的知识条目与出处文件树';
+      pushRoot(cleanText(opts.name, 120) || defaultTitle);
+
+      const byType = new Map<string, typeof entries>();
+      for (const e of entries) {
+        const key = e.type || '未分类';
+        const arr = byType.get(key) ?? [];
+        arr.push(e);
+        byType.set(key, arr);
+      }
+      let tIdx = 0;
+      let attached = 0;
+      for (const [typeName, groupEntries] of byType.entries()) {
+        if (attached >= cap) break;
+        const typeBid = nextMindmapId('b');
+        nodes.push({
+          id: typeBid,
+          parentId: 'root',
+          title: typeName,
+          order: tIdx,
+          color: BRANCH_COLORS[tIdx % BRANCH_COLORS.length],
+        });
+        tIdx++;
+        groupEntries.forEach((e, eIdx) => {
+          if (attached >= cap) return;
+          const entryNid = nextMindmapId('n');
+          nodes.push({
+            id: entryNid,
+            parentId: typeBid,
+            title: e.question.slice(0, 80),
+            order: eIdx,
+            ...(e.answer.trim() ? { note: e.answer.trim().slice(0, 300) } : {}),
+          });
+          let fOrder = 0;
+          for (const s of e.sources) {
+            if (!s.fileId || attached >= cap) continue;
+            const row = store.getFile(s.fileId);
+            if (!row) continue;
+            attached++;
+            nodes.push({
+              id: nextMindmapId('f'),
+              parentId: entryNid,
+              title: row.name,
+              order: fOrder++,
+              fileId: row.id,
+              fileName: row.name,
+              filePath: row.path,
+            });
+          }
+        });
+      }
     }
   } else {
     if (!opts.projectId) throw new Error('请选择有效的项目看板');

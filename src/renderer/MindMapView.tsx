@@ -20,7 +20,7 @@ import {
   type MindmapRecord,
 } from '../core/mindmap';
 import type { NewRule } from '../core/rules';
-import { api, fmtDate, thumbUrl, type AppState, type FileRow } from './api';
+import { api, fmtDate, thumbUrl, type AppState, type FileRow, type KbEntry } from './api';
 import { canDrop, idsFromDrop, setDragIds } from './dnd';
 import { useLocale } from './i18n';
 import { attempt, confirmDialog, Icon, Modal, openContextMenu, promptDialog, toast, type MenuItem } from './ui';
@@ -171,6 +171,8 @@ export function MindMapView({
   onPreviewFile,
   onLocateFile,
   onOpenBatches,
+  onSaveToKb,
+  onOpenKbEntry,
   onChanged,
 }: {
   state: AppState;
@@ -180,6 +182,8 @@ export function MindMapView({
   onPreviewFile: (id: number) => void;
   onLocateFile: (id: number, name: string) => void;
   onOpenBatches?: () => void;
+  onSaveToKb?: (mindmapId: number, nodeId: string) => void;
+  onOpenKbEntry?: (entryId: number) => void;
   onChanged: () => Promise<void> | void;
 }) {
   const { bi } = useLocale();
@@ -202,6 +206,7 @@ export function MindMapView({
   const [linkFromId, setLinkFromId] = useState<string | null>(null);
   const [showImplicit, setShowImplicit] = useState(true);
   const [implicit, setImplicit] = useState<ImplicitFileRelation[]>([]);
+  const [linkedKb, setLinkedKb] = useState<KbEntry[]>([]);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -400,6 +405,22 @@ export function MindMapView({
   }, []);
 
   const selectedNode = selectedId ? nodeMap.get(selectedId) ?? null : null;
+
+  useEffect(() => {
+    const fid = selectedNode?.fileId;
+    if (!fid) {
+      setLinkedKb([]);
+      return;
+    }
+    let alive = true;
+    void api.kbForFile(fid).then((list) => {
+      if (!alive) return;
+      setLinkedKb(privacyMode ? list.filter((e) => e.owner !== 'personal') : list);
+    }).catch(() => {
+      if (alive) setLinkedKb([]);
+    });
+    return () => { alive = false; };
+  }, [selectedNode?.fileId, privacyMode, record?.updatedAt]);
 
   const matchIds = useMemo(() => {
     const term = searchQ.trim().toLowerCase();
@@ -1754,6 +1775,16 @@ export function MindMapView({
                       >
                         <Icon name="wand" size={11} /> {bi('沉淀为自动规则', 'Save as Rule')}
                       </button>
+                      {onSaveToKb && activeId && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => onSaveToKb(activeId, selectedNode.id)}
+                          data-testid="mindmap-to-kb"
+                        >
+                          <Icon name="book" size={11} /> {bi('沉淀为知识条目', 'Save to KB')}
+                        </button>
+                      )}
                     </div>
                   );
                 })()}
@@ -1803,6 +1834,22 @@ export function MindMapView({
                   </>
                 )}
               </div>
+              {linkedKb.length > 0 && (
+                <div style={{ marginTop: 8, display: 'grid', gap: 4 }} data-testid="mm-linked-kb">
+                  <div className="muted small">{bi(`关联知识库条目 (${linkedKb.length})`, `Linked KB Entries (${linkedKb.length})`)}</div>
+                  {linkedKb.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className="link small"
+                      style={{ textAlign: 'left' }}
+                      onClick={() => onOpenKbEntry?.(entry.id)}
+                    >
+                      {entry.question}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -2108,6 +2155,12 @@ function AutoGenerateModal({
       icon: 'board',
       title: bi('从项目看板导入', 'From Project Board'),
       desc: bi('将画布文件、便签要点、知识卡和连线导入导图', 'Convert canvas files, notes, KB cards, and links'),
+    },
+    {
+      id: 'knowledge',
+      icon: 'book',
+      title: bi('从知识库全景展开', 'From Knowledge Base'),
+      desc: bi('按知识类型聚合条目与出处文件成树', 'Build tree of KB entries and cited source files'),
     },
   ];
 

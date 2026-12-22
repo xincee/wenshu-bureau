@@ -1,4 +1,5 @@
 import { findQuote, type TextIndex } from './kbsearch';
+import { getMindmap, type MindmapNode } from './mindmap';
 import { getBoard, type BoardItem } from './projects';
 import type { Store } from './store';
 
@@ -143,4 +144,55 @@ export function prefillFromCards(store: Store, content: TextIndex | null, projec
   }
   const pre = prefillFromText(texts.map((i) => i.text), files, content, board.files.map((f) => ({ id: f.id, name: f.name })));
   return { ...pre, itemIds: fresh.map((i) => i.id), existing: [...existing.values()] };
+}
+
+/** Convert a selected mind map branch (and its descendant subtree) into prefilled KB editor content. */
+export function prefillFromMindmapBranch(
+  store: Store,
+  content: TextIndex | null,
+  mindmapId: number,
+  nodeId: string,
+): KbPrefill {
+  const rec = getMindmap(store, mindmapId);
+  if (!rec) throw new Error('找不到指定的思维导图');
+  const byId = new Map<string, MindmapNode>(rec.data.nodes.map((n) => [n.id, n]));
+  const start = byId.get(nodeId);
+  if (!start) throw new Error('找不到指定的导图节点');
+
+  const children = new Map<string, MindmapNode[]>();
+  for (const n of rec.data.nodes) {
+    if (!n.parentId) continue;
+    const arr = children.get(n.parentId) ?? [];
+    arr.push(n);
+    children.set(n.parentId, arr);
+  }
+  for (const arr of children.values()) arr.sort((a, b) => a.order - b.order);
+
+  const ordered: { node: MindmapNode; depth: number }[] = [];
+  const walk = (id: string, depth: number) => {
+    const node = byId.get(id);
+    if (!node) return;
+    ordered.push({ node, depth });
+    for (const child of children.get(id) ?? []) walk(child.id, depth + 1);
+  };
+  walk(start.id, 0);
+
+  const files: FileRef[] = [];
+  const lines: string[] = [];
+  for (const { node, depth } of ordered) {
+    const indent = depth > 0 ? `${'  '.repeat(depth - 1)}- ` : '';
+    const refTag = node.fileId ? ` [#${node.fileId}]` : '';
+    if (depth > 0) lines.push(`${indent}${node.title}${refTag}`);
+    if (node.note?.trim()) lines.push(`${indent ? `${indent}  ` : ''}${node.note.trim()}`);
+    if (node.fileId && !files.some((f) => f.id === node.fileId)) {
+      const row = store.getFile(node.fileId);
+      if (row) files.push({ id: row.id, name: row.name });
+    }
+  }
+
+  const pre = prefillFromText(lines.length ? [lines.join('\n')] : [start.title], files, content, files);
+  return {
+    ...pre,
+    question: start.title.slice(0, MAX_QUESTION) || pre.question,
+  };
 }
