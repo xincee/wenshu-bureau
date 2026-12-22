@@ -478,13 +478,13 @@ export function SealStudioModal({
                 className="input"
                 value={fileQ}
                 onChange={(e) => setFileQ(e.target.value)}
-                placeholder="输入文件名关键词搜索文枢中的 PDF / 图片…"
+                placeholder="输入文件名关键词搜索 Vektor 中的 PDF / 图片…"
                 autoFocus
                 data-testid="seal-studio-file-search"
               />
               <div className="v5-seal-file-list">
                 {fileHits.length === 0 ? (
-                  <div className="muted small">暂无匹配的 PDF 或图片文件，可先将合同/报价单/图片收录进文枢。</div>
+                  <div className="muted small">暂无匹配的 PDF 或图片文件，可先将合同/报价单/图片收录进 Vektor。</div>
                 ) : (
                   fileHits.map((f) => (
                     <div key={f.id} className="v5-seal-file-opt" onClick={() => setFile(f)} data-testid="seal-studio-file-opt">

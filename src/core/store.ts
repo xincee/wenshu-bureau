@@ -431,7 +431,7 @@ export class Store {
     this.db.exec('PRAGMA foreign_keys = OFF;');
     const before = this.schemaVersion();
     if (before > SCHEMA_VERSION) {
-      const err = new Error(`数据库版本 (v${before}) 高于当前应用支持的版本 (v${SCHEMA_VERSION})，请升级文枢后再打开`) as Error & { code?: string };
+      const err = new Error(`数据库版本 (v${before}) 高于当前应用支持的版本 (v${SCHEMA_VERSION})，请升级 Vektor 后再打开`) as Error & { code?: string };
       err.code = 'SCHEMA_TOO_NEW';
       throw err;
     }

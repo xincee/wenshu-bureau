@@ -89,7 +89,7 @@ try {
   await page.getByTestId('migration-export-md').click();
   await delay(300);
   const md = fs.readFileSync(mdOut, 'utf8');
-  assert.ok(md.includes('# 文枢 · 换电脑迁移与还电脑检查单'));
+  assert.ok(md.includes('# Vektor · 换电脑迁移与还电脑检查单'));
   assert.ok(md.includes('测试账号密码.txt'));
   assert.ok(!md.includes(rawKey), 'Exported checklist must mask API key');
   assert.ok(!md.includes(rawId), 'Exported checklist must mask ID card');

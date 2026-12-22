@@ -456,7 +456,7 @@ export function formatMigrationChecklistMarkdown(
   const dt = new Date(checklist.generatedAt);
   const stampStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
   const lines: string[] = [
-    '# 文枢 · 换电脑迁移与还电脑检查单',
+    '# Vektor · 换电脑迁移与还电脑检查单',
     '',
     `- 生成时间：${stampStr}`,
     `- 软件版本：v${checklist.appVersion}`,
@@ -500,7 +500,7 @@ export function formatMigrationChecklistMarkdown(
     '## 4. 换机 / 还电脑操作步骤',
     '',
     '1. 导出 `.sukubak` 备份包并拷贝需要迁移的原文件夹；若使用密码保险箱，同步拷贝 `.kdbx` 文件（主密码需人工保管）。',
-    '2. 在新电脑安装并打开文枢，进入「设置 → 数据与备份 → 从备份恢复…」。',
+    '2. 在新电脑安装并打开 Vektor，进入「设置 → 数据与备份 → 从备份恢复…」。',
     '3. 若盘符或目录路径变化，在「设置 → 文件夹」对每个目录点一次「重新定位」，即可保留全部标签、字段、知识库与导图。',
     '4. 若是还电脑或离职交接：确认待归还借用已清零、保险箱已锁定、并在「按人交接清单」核对工作手机号与公章权限。',
     '',

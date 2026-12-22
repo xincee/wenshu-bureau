@@ -506,7 +506,7 @@ function CommitmentEditorModal({
         fileId={d.fileId}
         fileName={d.fileName}
         onPick={(f) => setD({ ...d, fileId: f.id, fileName: f.name })}
-        placeholder={bi('搜索文枢内合同、保单、行驶证或营业执照…', 'Search indexed contracts, policies, or licenses…')}
+        placeholder={bi('搜索 Vektor 内合同、保单、行驶证或营业执照…', 'Search indexed contracts, policies, or licenses…')}
       />
 
       <label className="form-row">
@@ -659,7 +659,7 @@ function CompletePeriodModal({
         fileId={fileId}
         fileName={fileName}
         onPick={(f) => { setFileId(f.id); setFileName(f.name); }}
-        placeholder={bi('搜索文枢内银行回单、发票或年检报告…', 'Search indexed receipts, invoices, or reports…')}
+        placeholder={bi('搜索 Vektor 内银行回单、发票或年检报告…', 'Search indexed receipts, invoices, or reports…')}
       />
 
       <label className="form-row">

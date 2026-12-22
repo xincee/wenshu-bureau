@@ -150,7 +150,7 @@ export function HelpCenterModal({
 
   return (
     <Modal
-      title={<><Icon name="help" /> {bi('文枢入口地图与快捷键', 'Feature Map & Shortcuts')}</>}
+      title={<><Icon name="help" /> {bi('Vektor 入口地图与快捷键', 'Feature Map & Shortcuts')}</>}
       onClose={onClose}
       width={800}
       className="help-modal"

@@ -23,7 +23,7 @@ export interface PeerReviewSummary {
   rows: { optionId: string; name: string; mean: number; min: number; max: number; belowMinimum: number }[];
 }
 
-const SHEET_LABEL = '文枢匿名评分表';
+const SHEET_LABEL = 'Vektor 匿名评分表';
 const FORMAT = 'Bureau-review-v1';
 const HEADINGS = ['项目行号', '方案', '评分标准', '权重', '底线分', '评分（0–10）'];
 export const MAX_REVIEW_BYTES = 2 * 1024 * 1024;
@@ -85,8 +85,8 @@ export function readReviewSheet(packet: ReviewPacket, bytes: Uint8Array) {
   const parsed = parseSpreadsheetPreview(bytes, 'csv', expected.length + 12, HEADINGS.length + 1);
   const rows = parsed.sheets[0].rows;
   const [header, , , columns] = rows;
-  if (header?.[0] !== SHEET_LABEL || header[1] !== FORMAT || !validBallotId(header[3]) ||
-    columns?.[0] !== HEADINGS[0] || columns[5] !== HEADINGS[5]) throw new Error('请导入文枢导出的匿名评分表 CSV');
+  if ((header?.[0] !== SHEET_LABEL && header?.[0] !== '文枢匿名评分表') || header[1] !== FORMAT || !validBallotId(header[3]) ||
+    columns?.[0] !== HEADINGS[0] || columns[5] !== HEADINGS[5]) throw new Error('请导入 Vektor 导出的匿名评分表 CSV');
   if (header[2] !== packet.key) throw new Error('这份评分表对应其他项目或较早的评分标准，请重新导出');
   const rowById = new Map(expected.map((row) => [row.rowId, row]));
   const scores = new Map<string, number>();

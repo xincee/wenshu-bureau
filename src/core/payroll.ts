@@ -359,8 +359,8 @@ export function formatEmployeePayslip(
   lines.push('');
   lines.push(
     en
-      ? '_Generated locally by Wenshu for review only._'
-      : '_本工资条由文枢本地试算生成，仅供核对，请勿对外转发。_',
+      ? '_Generated locally by Vektor for review only._'
+      : '_本工资条由 Vektor 本地试算生成，仅供核对，请勿对外转发。_',
   );
   return lines.join('\n');
 }

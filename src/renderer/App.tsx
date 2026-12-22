@@ -424,7 +424,7 @@ export function App() {
       }
       if (query && (e.key === 'Delete' || e.key === 'Backspace')) {
         e.preventDefault();
-        toast(biText('文枢不会删除文件。如需删除，请在资源管理器里操作。', 'Bureau never deletes files from disk. Use File Explorer if needed.'), 'info');
+        toast(biText('Vektor 不会删除文件。如需删除，请在资源管理器里操作。', 'Vektor never deletes files from disk. Use File Explorer if needed.'), 'info');
         return;
       }
       if (e.key === 'Escape') {
@@ -612,7 +612,7 @@ export function App() {
     return state.fields.filter((f) => !cat || !f.categories.length || f.categories.includes(cat));
   }, [state, nav]);
 
-  if (!state) return <div className="boot">{bi('文枢 · Bureau 正在启动…', 'Starting Bureau…')}</div>;
+  if (!state) return <div className="boot">{bi('Vektor 正在启动…', 'Starting Vektor…')}</div>;
 
   const toggleLocale = async () => {
     const next: Locale = locale === 'en' ? 'zh' : 'en';
@@ -725,7 +725,7 @@ export function App() {
       const kbIds = kbIdsFromDrop(e);
       if (kbIds.length) return void kbToProject(pid, kbIds);
       const r = await idsFromDrop(e);
-      if (!r.ids.length) return toast(bi('这些文件不在文枢里，先关联它们所在的文件夹', 'Files are not indexed yet — link their folder first'), 'info');
+      if (!r.ids.length) return toast(bi('这些文件不在 Vektor 里，先关联它们所在的文件夹', 'Files are not indexed yet — link their folder first'), 'info');
       const name = state.projects.find((p) => p.id === pid)?.name ?? '';
       const res = await attempt(() => api.addToProject(pid, r.ids));
       if (res) {
@@ -758,7 +758,7 @@ export function App() {
     <LocaleProvider value={{ locale, isEn: locale === 'en', bi, setLocale }}>
       <div className="app">
         <header className="topbar">
-          <div className="brand"><span className="logo"><BrandMark /></span>{bi('文枢 · Bureau', 'Bureau')}</div>
+          <div className="brand"><span className="logo"><BrandMark /></span>Vektor</div>
           <span className="hz-telemetry" aria-hidden>
             <span className="hz-tel-cell">SYS</span>
             <span className="hz-tel-cell is-on"><i className="hz-led" />NOMINAL</span>
@@ -1324,7 +1324,7 @@ export function App() {
               { id: 'intent-procurement', group: bi('我想做什么', 'I Want To…'), icon: 'layers', label: bi('从请购比价到验收自动入库', 'Compare vendor quotes & restock inventory'), keywords: '我想 请购 比价 采购 验收 入库 procurement', run: () => go({ kind: 'admin', tab: 'procurement' }) },
               { id: 'intent-setup', group: bi('我想做什么', 'I Want To…'), icon: 'wand', label: bi('十分钟理好桌面与下载文件夹（不删原件）', '10-minute safe folder cleanup (never deletes)'), keywords: '我想 整理 桌面 下载 文件夹 向导 setup cleanup', run: () => setModal({ type: 'onboarding' }) },
               { id: 'intent-privacy-audit', group: bi('我想做什么', 'I Want To…'), icon: 'lock', label: bi('敏感信息体检与换电脑 / 还电脑检查单', 'Privacy audit & PC migration checklist'), keywords: '我想 敏感 体检 密码 泄露 换电脑 还电脑 迁移 交接 备份 privacy audit migration', run: () => setModal({ type: 'settings', tab: 'backup' }) },
-              { id: 'intent-help', group: bi('我想做什么', 'I Want To…'), icon: 'help', label: bi('查看文枢入口地图与全部快捷键', 'Open Feature Map & Keyboard Shortcuts'), shortcut: '?', keywords: '我想 帮助 怎么用 功能 入口 地图 快捷键 help map shortcuts', run: () => setHelpOpen(true) },
+              { id: 'intent-help', group: bi('我想做什么', 'I Want To…'), icon: 'help', label: bi('查看 Vektor 入口地图与全部快捷键', 'Open Feature Map & Keyboard Shortcuts'), shortcut: '?', keywords: '我想 帮助 怎么用 功能 入口 地图 快捷键 help map shortcuts', run: () => setHelpOpen(true) },
               { id: 'go-home', group: bi('页面导航', 'Navigation'), icon: 'home', label: bi('首页看板', 'Dashboard'), keywords: '首页 dashboard home', run: () => go({ kind: 'home' }) },
               { id: 'go-workbench', group: bi('页面导航', 'Navigation'), icon: 'grid', label: bi('工作台总览', 'Workbench Overview'), keywords: '工作台 workbench overview modules', run: () => go({ kind: 'workbench' }) },
               { id: 'go-inbox', group: bi('页面导航', 'Navigation'), icon: 'inbox', label: bi('收件箱', 'Inbox'), hint: bi(`${c.inbox} 待理`, `${c.inbox} pending`), keywords: '收件箱 inbox triage', run: () => go({ kind: 'inbox' }) },
@@ -1574,11 +1574,10 @@ function SideItem({ icon, dot, label, count, on, onClick, strong, badge, tag, ta
 }
 
 function BrandMark() {
-  const { bi } = useLocale();
   const [ready, setReady] = useState(false);
   return <span className={`brand-mark ${ready ? 'ready' : ''}`} aria-hidden="true">
     <img src="theme/logo.svg" alt="" onLoad={() => setReady(true)} />
-    {ready ? null : bi('文', 'B')}
+    {ready ? null : 'V'}
   </span>;
 }
 
@@ -1588,8 +1587,8 @@ function EmptyState({ nav, state, filtered, onAdd, onOnboarding, onClearFilters,
     return (
       <div className="empty-state big">
         <div className="empty-logo"><BrandMark /></div>
-        <h2>{bi('欢迎使用文枢 · Bureau', 'Welcome to Bureau')}</h2>
-        <p>{bi('先关联一个文件夹：文枢会给里面的文件建索引、生成缩略图、按类别归好，原文件不搬动也不复制。', 'Link a folder to start indexing files, generating thumbnails, and organizing by category without moving originals.')}</p>
+        <h2>{bi('欢迎使用 Vektor', 'Welcome to Vektor')}</h2>
+        <p>{bi('先关联一个文件夹：Vektor 会给里面的文件建索引、生成缩略图、按类别归好，原文件不搬动也不复制。', 'Link a folder to start indexing files, generating thumbnails, and organizing by category without moving originals.')}</p>
         <div className="row gap center wrap">
           <button className="btn btn-primary" onClick={onAdd}><Icon name="folderPlus" size={15} /> {bi('关联文件夹', 'Link Folder')}</button>
           <button className="btn" onClick={onOnboarding} data-testid="onboarding-open"><Icon name="wand" size={15} /> {bi('十分钟快速理好', '10-Min Quick Setup')}</button>

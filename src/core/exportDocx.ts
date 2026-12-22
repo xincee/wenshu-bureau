@@ -107,7 +107,7 @@ export async function exportDecisionDocx(project: ProjectRec, decision: Decision
   if (decision.retrospective) children.push(h('复盘'), p(`决策质量 ${decision.retrospective.decisionQuality} / 10　　实际结果 ${decision.retrospective.outcome} / 10`),
     p(decision.retrospective.result), p(decision.retrospective.lessons));
   return Packer.toBuffer(new Document({
-    creator: '文枢 Bureau', title: `${project.name} · 决策记录`,
+    creator: 'Vektor', title: `${project.name} · 决策记录`,
     styles: { default: { document: { run: { font: FONT, size: 21 } } } },
     sections: [{ properties: { page: { margin: { top: 1000, bottom: 1000, left: 1100, right: 1100 } } }, children }],
   }));

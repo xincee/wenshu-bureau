@@ -21,19 +21,25 @@ const MIME: Record<string, string> = {
   mjs: 'text/javascript; charset=utf-8', gz: 'application/octet-stream', bcmap: 'application/octet-stream', pfb: 'application/octet-stream', txt: 'text/plain; charset=utf-8',
 };
 
-// Portable mode: check "文枢数据" (or legacy "素库数据") beside the exe; otherwise preserve legacy "%APPDATA%\素库" DB when present.
+// Portable mode: check "Vektor数据" (or legacy "文枢数据" / "素库数据") beside the exe; otherwise preserve legacy "%APPDATA%\文枢" or "%APPDATA%\素库" DB when present.
 const exeDir = path.dirname(app.getPath('exe'));
-const portableDir = path.join(exeDir, '文枢数据');
+const portableDir = path.join(exeDir, 'Vektor数据');
+const legacyWenshuPortableDir = path.join(exeDir, '文枢数据');
 const legacyPortableDir = path.join(exeDir, '素库数据');
 if (app.isPackaged && fs.existsSync(portableDir)) {
   app.setPath('userData', portableDir);
+} else if (app.isPackaged && fs.existsSync(legacyWenshuPortableDir)) {
+  app.setPath('userData', legacyWenshuPortableDir);
 } else if (app.isPackaged && fs.existsSync(legacyPortableDir)) {
   app.setPath('userData', legacyPortableDir);
 } else if (!process.env.SUKU_DATA_DIR) {
   const curDb = path.join(app.getPath('userData'), 'suku.db');
-  const legacyAppDataDir = path.join(app.getPath('appData'), '素库');
-  if (!fs.existsSync(curDb) && fs.existsSync(path.join(legacyAppDataDir, 'suku.db'))) {
-    app.setPath('userData', legacyAppDataDir);
+  if (!fs.existsSync(curDb)) {
+    const legacyAppDataDir = [
+      path.join(app.getPath('appData'), '文枢'),
+      path.join(app.getPath('appData'), '素库'),
+    ].find((dir) => fs.existsSync(path.join(dir, 'suku.db')));
+    if (legacyAppDataDir) app.setPath('userData', legacyAppDataDir);
   }
 }
 if (process.env.SUKU_DATA_DIR) app.setPath('userData', process.env.SUKU_DATA_DIR);
@@ -127,7 +133,7 @@ function ensureOcr() {
     show: false,
     width: 480,
     height: 320,
-    title: '文枢 · 文字识别',
+    title: 'Vektor · 文字识别',
     icon: WINDOW_ICON,
     skipTaskbar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
@@ -155,7 +161,7 @@ function ensureOcr() {
 function ensureNotifyShortcut() {
   if (process.platform !== 'win32' || !app.isPackaged) return;
   try {
-    const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', '文枢.lnk');
+    const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Vektor.lnk');
     let ok = false;
     if (fs.existsSync(lnk)) {
       try {
@@ -166,7 +172,7 @@ function ensureNotifyShortcut() {
       }
     }
     if (!ok) shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'replace' : 'create', {
-      target: process.execPath, icon: process.execPath, iconIndex: 0, appUserModelId: APP_ID, description: '文枢 · Bureau 本地文件与行政工作台',
+      target: process.execPath, icon: process.execPath, iconIndex: 0, appUserModelId: APP_ID, description: 'Vektor 本地文件与行政工作台',
     });
   } catch {
     /* notifications may not show; the in-app reminder centre still works */
@@ -276,8 +282,8 @@ function refreshTray() {
     }
   }
   const tip = en
-    ? (total > 0 ? `Bureau · ${total} pending (${inbox} inbox, ${rem} reminders)` : 'Bureau · Local Asset & Admin Workspace')
-    : (total > 0 ? `文枢 · Bureau · 待处理 ${total} 项（收件箱 ${inbox}，到期提醒 ${rem}）` : '文枢 · Bureau · 本地文件与行政工作台');
+    ? (total > 0 ? `Vektor · ${total} pending (${inbox} inbox, ${rem} reminders)` : 'Vektor · Local Asset & Admin Workspace')
+    : (total > 0 ? `Vektor · 待处理 ${total} 项（收件箱 ${inbox}，到期提醒 ${rem}）` : 'Vektor · 本地文件与行政工作台');
   tray.setToolTip(tip);
   const sc = shortcutState.enabled ? ` (${shortcutState.shortcut})` : '';
   const scZh = shortcutState.enabled ? `（${shortcutState.shortcut}）` : '';
@@ -301,19 +307,19 @@ function refreshTray() {
               if (win && !win.isDestroyed() && win.isVisible()) {
                 win.webContents.send('suku:event', { type: 'info', message: msg });
               } else {
-                notify(en ? 'Bureau · Backup Complete' : '文枢 · 备份完成', msg);
+                notify(en ? 'Vektor · Backup Complete' : 'Vektor · 备份完成', msg);
               }
             }
           } catch (e: any) {
             const msg = en ? `Backup failed: ${e?.message ?? e}` : `立即备份失败：${e?.message ?? e}`;
             if (win && !win.isDestroyed()) win.webContents.send('suku:event', { type: 'error', message: msg });
-            else notify(en ? 'Bureau · Backup Failed' : '文枢 · 备份失败', msg);
+            else notify(en ? 'Vektor · Backup Failed' : 'Vektor · 备份失败', msg);
           }
         },
       },
       { label: en ? 'Rescan Folders' : '立即扫描文件夹', click: () => void api?.rescan() },
       {
-        label: en ? 'Quit Bureau' : '退出文枢',
+        label: en ? 'Quit Vektor' : '退出 Vektor',
         click: () => {
           isQuitting = true;
           app.quit();
@@ -404,9 +410,9 @@ async function handleInboxPaths(pathsList: readonly string[], showToastOrNotify:
       okCount++;
       if (r?.added) addedCount++;
     } catch (e: any) {
-      const msg = `收进文枢失败（${path.basename(p)}）：${e?.message ?? e}`;
+      const msg = `收进 Vektor 失败（${path.basename(p)}）：${e?.message ?? e}`;
       if (win && !win.isDestroyed()) win.webContents.send('suku:event', { type: 'error', message: msg });
-      else if (showToastOrNotify && !process.env.SUKU_E2E) notify('文枢 · 收进失败', msg);
+      else if (showToastOrNotify && !process.env.SUKU_E2E) notify('Vektor · 收进失败', msg);
     }
   }
   if (okCount > 0) {
@@ -415,7 +421,7 @@ async function handleInboxPaths(pathsList: readonly string[], showToastOrNotify:
       win.webContents.send('suku:event', { type: 'index-changed', added: addedCount });
     }
     if (showToastOrNotify && !process.env.SUKU_E2E) {
-      notify('文枢 · 已收进收件箱', `已将 ${okCount} 个文件收进收件箱（原文件位置不变）`);
+      notify('Vektor · 已收进收件箱', `已将 ${okCount} 个文件收进收件箱（原文件位置不变）`);
     }
   }
   return okCount;
@@ -447,7 +453,7 @@ async function createWindow(theme: ThemeId, locale: Locale = 'zh', showOnReady =
     height: 900,
     minWidth: 1100,
     minHeight: 680,
-    title: locale === 'en' ? 'Bureau · Local Asset & Admin Workspace' : '文枢 · Bureau',
+    title: locale === 'en' ? 'Vektor · Local Asset & Admin Workspace' : 'Vektor',
     icon: WINDOW_ICON,
     backgroundColor: THEME_WINDOW_BG[theme],
     show: false,
@@ -533,7 +539,7 @@ if (gotInstanceLock) app.whenReady().then(async () => {
       const loc = normalizeLocale(cfg.locale);
       writeBootLocale(userData, loc);
       quickSearch?.setLocale(loc);
-      if (win && !win.isDestroyed()) win.setTitle(loc === 'en' ? 'Bureau · Local Asset & Admin Workspace' : '文枢 · Bureau');
+      if (win && !win.isDestroyed()) win.setTitle(loc === 'en' ? 'Vektor · Local Asset & Admin Workspace' : 'Vektor');
       applyQuickShortcut(cfg);
       refreshTray();
     },

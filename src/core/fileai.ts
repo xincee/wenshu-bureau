@@ -256,7 +256,7 @@ export function buildFileAnalysisMessages(
 ): ChatMessage[] {
   const catList = categories.length ? categories.join('、') : '工作文件、品牌素材、社媒成品、合同单据、原始视频';
   const promptText = [
-    '你是工作与行政资料管家「文枢 · Bureau」的文件整理助手。请根据文件名、所在路径、文本摘要和图片（若有），判断这个文件是什么，并给出归类与重命名建议。',
+    '你是工作与行政资料管家「Vektor」的文件整理助手。请根据文件名、所在路径、文本摘要和图片（若有），判断这个文件是什么，并给出归类与重命名建议。',
     '要求：只输出一个 JSON 对象，不要 markdown 代码块，不要任何多余解释文字。',
     'JSON 字段定义：',
     '{',

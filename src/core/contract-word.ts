@@ -33,6 +33,6 @@ export function contractWord(d:ContractDraft,company?:Company) {
   children.push(new Paragraph({keepNext:true,spacing:{before:260,after:160},children:[text('签署栏',true)]}),
     paragraph('甲方（签字或盖章）：________________　　乙方（签字或盖章）：________________'),
     paragraph('签署日期：________________　　　　　签署日期：________________'));
-  return Packer.toBuffer(new Document({creator:'文枢',title:d.type,sections:[{properties:{page:{size:{width:11906,height:16838},margin:{top:1200,bottom:1200,left:1350,right:1350}}},
+  return Packer.toBuffer(new Document({creator:'Vektor',title:d.type,sections:[{properties:{page:{size:{width:11906,height:16838},margin:{top:1200,bottom:1200,left:1350,right:1350}}},
     footers:{default:new Footer({children:[new Paragraph({alignment:AlignmentType.CENTER,children:[text('合同草稿　·　'),new TextRun({children:[PageNumber.CURRENT]})]})]})},children}]}));
 }

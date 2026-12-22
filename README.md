@@ -1,12 +1,12 @@
-<p align="center"><img src="build/icon.png" width="88" alt="文枢应用图标"></p>
+<p align="center"><img src="build/icon.png" width="88" alt="Vektor"></p>
 
-# 文枢 · Bureau
+# Vektor
 
 **本地优先的智能办公工作台，支持 Windows 和 macOS。** 从一条客户消息开始，把订单、合同、发货和回款串起来。业务、跟单和财务可以围绕同一笔订单核对进度，减少重复录入。
 
 **[下载 Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-win-x64.zip) · [下载 Mac（Apple 芯片）](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-mac-arm64.zip)** · [上手指南](#第一次使用) · [版本记录](https://github.com/xincee/wenshu-bureau/releases) · [问题反馈](https://github.com/xincee/wenshu-bureau/issues) · [English](#english)
 
-![文枢工作台，左侧五个入口，右侧可查找功能、拖入单据或粘贴订单](docs/screenshots/workbench-010.png)
+![Vektor 工作台，左侧五个入口，右侧可查找功能、拖入单据或粘贴订单](docs/screenshots/workbench-010.png)
 
 ## 新版入口在哪
 
@@ -48,7 +48,7 @@
 
 ## 工作台功能
 
-| 工作 | 在文枢里怎么做 |
+| 工作 | 在 Vektor 里怎么做 |
 | --- | --- |
 | **业务台账** | 在工作台直接记录自己的订单编号、客户采购单号、产品型号、价格和运费。按成交或发货月份、业务员和回款状态筛选，导出 Excel。 |
 | **客户跟进表** | 成交前独立记录沟通和下一步，成交后关联订单。查看今日、逾期和历史跟进，点单号回查订单。 |
@@ -100,8 +100,8 @@
 
 | 平台 | 下载 | 打开方式 |
 | --- | --- | --- |
-| Windows x64 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-win-x64.zip) | 完整解压到新目录，运行 `文枢.exe`。 |
-| macOS · Apple 芯片 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-mac-arm64.zip) | 解压后打开 `文枢-整合版.app`。 |
+| Windows x64 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-win-x64.zip) | 完整解压到新目录，运行 `Vektor.exe`（旧发布包为 `文枢.exe`）。 |
+| macOS · Apple 芯片 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-mac-arm64.zip) | 解压后打开 `Vektor.app`（旧发布包为 `文枢-整合版.app`）。 |
 
 [更新说明](https://github.com/xincee/wenshu-bureau/releases/tag/v0.10.1) · [SHA-256 校验文件](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/SHA256SUMS.txt)
 
@@ -109,13 +109,13 @@
 
 ### 试用第一笔订单
 
-打开压缩包内的「文枢实测与上手.html」，保存并解压四份演练单据。按指南把单据拖进工作台，试到「预览建单」时点「取消」，就能熟悉流程而不写入正式订单。
+打开压缩包内的演练上手指南，保存并解压演练单据。按指南把单据拖进工作台，试到「预览建单」时点「取消」，就能熟悉流程而不写入正式订单。
 
 AI 默认关闭。文件整理、台账、制表、发票识别和规则化决策分析都可在本机运行。需要文字抽取或辅助分析时，可在「设置 → AI 模型」接入本机模型或兼容接口。使用远程接口时，参与该次 AI 处理的内容会发给你配置的服务。
 
 ## 从源码运行
 
-文枢基于 Electron、React、TypeScript 和 SQLite。Windows 开发环境可使用 Node.js 24 LTS。
+Vektor 基于 Electron、React、TypeScript 和 SQLite。Windows 开发环境可使用 Node.js 24 LTS。
 
 ```powershell
 git clone https://github.com/xincee/wenshu-bureau.git
@@ -133,10 +133,10 @@ npm start
 
 ## 开源许可
 
-文枢源码采用 [MIT 许可证](LICENSE)。第三方组件与字体适用各自的许可证。Windows 包包含 `LICENSE` 和 `THIRD-PARTY-LICENSES.txt`。
+Vektor 源码采用 [MIT 许可证](LICENSE)。第三方组件与字体适用各自的许可证。Windows 包包含 `LICENSE` 和 `THIRD-PARTY-LICENSES.txt`。
 
 ## English
 
-WenShu Bureau is a local-first desktop workspace for Windows x64 and Apple silicon Macs. Turn messages and documents into draft orders, reconcile shipments and payments, and manage procurement, expenses, attendance and payroll. Compare options on a decision board, check the evidence behind each assumption and schedule a review. AI is optional, with local and remote model support.
+Vektor is a local-first desktop workspace for Windows x64 and Apple silicon Macs. Turn messages and documents into draft orders, reconcile shipments and payments, and manage procurement, expenses, attendance and payroll. Compare options on a decision board, check the evidence behind each assumption and schedule a review. AI is optional, with local and remote model support.
 
 Download v0.10.1 for [Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-win-x64.zip) or [macOS on Apple silicon](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-mac-arm64.zip). Back up your data and quit the previous version before upgrading. The Mac build is ad hoc signed and not notarized. The Windows archive has been verified but has not been tested on Windows hardware. Source code is available under the [MIT License](LICENSE).

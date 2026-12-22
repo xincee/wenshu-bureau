@@ -2,10 +2,12 @@ import { execFileSync } from 'node:child_process';
 
 export const LEGACY_SHELL_MENU_KEY = 'HKCU\\Software\\Classes\\*\\shell\\SukuInbox';
 export const LEGACY_SHELL_MENU_CMD_KEY = `${LEGACY_SHELL_MENU_KEY}\\command`;
-export const SHELL_MENU_KEY = 'HKCU\\Software\\Classes\\*\\shell\\WenshuInbox';
+export const LEGACY_WENSHU_SHELL_MENU_KEY = 'HKCU\\Software\\Classes\\*\\shell\\WenshuInbox';
+export const LEGACY_WENSHU_SHELL_MENU_CMD_KEY = `${LEGACY_WENSHU_SHELL_MENU_KEY}\\command`;
+export const SHELL_MENU_KEY = 'HKCU\\Software\\Classes\\*\\shell\\VektorInbox';
 export const SHELL_MENU_CMD_KEY = `${SHELL_MENU_KEY}\\command`;
-export const ALL_SHELL_MENU_KEYS = [SHELL_MENU_KEY, LEGACY_SHELL_MENU_KEY] as const;
-export const SHELL_MENU_LABEL = '收进文枢';
+export const ALL_SHELL_MENU_KEYS = [SHELL_MENU_KEY, LEGACY_WENSHU_SHELL_MENU_KEY, LEGACY_SHELL_MENU_KEY] as const;
+export const SHELL_MENU_LABEL = '收进 Vektor';
 
 export interface ShellMenuStatus {
   supported: boolean;
@@ -132,7 +134,7 @@ export function queryShellMenu(opts: ShellMenuOptions = {}): ShellMenuStatus {
   const platform = opts.platform ?? process.platform;
   if (platform !== 'win32') return { supported: false, enabled: false, command: '' };
   const runner = opts.runner ?? defaultRegRunner;
-  for (const cmdKey of [SHELL_MENU_CMD_KEY, LEGACY_SHELL_MENU_CMD_KEY]) {
+  for (const cmdKey of [SHELL_MENU_CMD_KEY, LEGACY_WENSHU_SHELL_MENU_CMD_KEY, LEGACY_SHELL_MENU_CMD_KEY]) {
     const q = querySingleKey(runner, cmdKey);
     if (q.enabled) return { supported: true, enabled: true, command: q.command };
   }
@@ -158,9 +160,14 @@ export function enableShellMenu(opts: ShellMenuOptions = {}): ShellMenuStatus {
       };
     }
   }
-  // Best-effort cleanup of the legacy SukuInbox key so Explorer never shows duplicate items.
-  if (querySingleKey(runner, LEGACY_SHELL_MENU_CMD_KEY).enabled) {
-    runner(buildRegDeleteArgs(LEGACY_SHELL_MENU_KEY));
+  // Best-effort cleanup of legacy WenshuInbox / SukuInbox keys so Explorer never shows duplicate items.
+  for (const [legacyKey, legacyCmdKey] of [
+    [LEGACY_WENSHU_SHELL_MENU_KEY, LEGACY_WENSHU_SHELL_MENU_CMD_KEY],
+    [LEGACY_SHELL_MENU_KEY, LEGACY_SHELL_MENU_CMD_KEY],
+  ] as const) {
+    if (querySingleKey(runner, legacyCmdKey).enabled) {
+      runner(buildRegDeleteArgs(legacyKey));
+    }
   }
   return {
     supported: true,
@@ -178,6 +185,7 @@ export function disableShellMenu(opts: ShellMenuOptions = {}): ShellMenuStatus {
   let lastErr = '';
   for (const [key, cmdKey] of [
     [SHELL_MENU_KEY, SHELL_MENU_CMD_KEY],
+    [LEGACY_WENSHU_SHELL_MENU_KEY, LEGACY_WENSHU_SHELL_MENU_CMD_KEY],
     [LEGACY_SHELL_MENU_KEY, LEGACY_SHELL_MENU_CMD_KEY],
   ] as const) {
     const cur = querySingleKey(runner, cmdKey);

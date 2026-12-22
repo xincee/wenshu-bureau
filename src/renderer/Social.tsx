@@ -175,7 +175,7 @@ export function SocialView({ state, dataVersion, onSelect, onChanged }: { state:
                     <div key={p.id} className="pub-card" draggable onDragStart={() => setDragId(p.id)} onClick={() => setEdit({ ...p })} data-testid="pub-card">
                       <div className="pub-thumb">{mf ? <Thumb f={mf} hover={false} /> : <div className="ph"><Icon name="file" /></div>}</div>
                       <div className="pub-meta">
-                        <div className="pub-name" title={p.fileName}>{p.fileName || bi('（文件已移出文枢）', '(Removed from Bureau)')}</div>
+                        <div className="pub-name" title={p.fileName}>{p.fileName || bi('（文件已移出 Vektor）', '(Removed from Vektor)')}</div>
                         <div className="row gap center small wrap">
                           <span className="pill">{p.platform}</span>
                           {p.brand && <span className="pill">{p.brand}</span>}

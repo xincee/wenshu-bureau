@@ -226,7 +226,7 @@ function QuickSearchApp() {
                     type="button"
                     className="btn btn-xs"
                     onClick={(e) => { e.stopPropagation(); void activateItem(it, true); }}
-                    title={bi('在文枢主窗口中查看详情', 'Reveal in Bureau main window')}
+                    title={bi('在 Vektor 主窗口中查看详情', 'Reveal in Vektor main window')}
                   >
                     {bi('定位', 'Locate')}
                   </button>
@@ -269,7 +269,7 @@ function QuickSearchApp() {
       <div className="v5-quick-foot">
         <span><span className="v5-kbd">↑</span> <span className="v5-kbd">↓</span> {bi('选择', 'Select')}</span>
         <span><span className="v5-kbd">Enter</span> {bi('打开文件 / 跳转知识', 'Open')}</span>
-        <span><span className="v5-kbd">Shift+Enter</span> {bi('文枢中定位', 'Reveal in App')}</span>
+        <span><span className="v5-kbd">Shift+Enter</span> {bi('Vektor 中定位', 'Reveal in App')}</span>
         <span className="spacer" />
         <span className="muted">{bi(`${shortcutHint} 呼出 · Esc 隐藏`, `${shortcutHint} Summon · Esc Hide`)}</span>
       </div>

@@ -35,7 +35,7 @@ try {
   });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1440, height: 900 }).catch(() => undefined);
-  await page.getByText(/欢迎使用(文枢|素库)/).first().waitFor({ timeout: 30000 });
+  await page.getByText(/欢迎使用(\s*Vektor|文枢|素库)/).first().waitFor({ timeout: 30000 });
 
   await page.evaluate(async (dir) => {
     await window.suku.call('addRoot', dir, 'readonly', 'off');

@@ -430,7 +430,7 @@ export function buildContext(files: AiFile[], budget: number, question = ''): { 
   return { text: blocks.join('\n\n---\n\n'), parts };
 }
 
-const SYS_BASE = '你是「文枢 · Bureau」里的文档助手，帮助团队或个人整理与查阅自己的文件（合同、报价、行政单据、视频说明、社媒素材等）。只根据提供的资料回答；资料里没有的就说「资料里没有」，不要编造。回答用简体中文，简洁、分点。';
+const SYS_BASE = '你是「Vektor」里的文档助手，帮助团队或个人整理与查阅自己的文件（合同、报价、行政单据、视频说明、社媒素材等）。只根据提供的资料回答；资料里没有的就说「资料里没有」，不要编造。回答用简体中文，简洁、分点。';
 
 export function askMessages(context: string, question: string, project?: { name: string; note: string }): ChatMessage[] {
   return [

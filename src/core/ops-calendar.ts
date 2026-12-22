@@ -125,11 +125,11 @@ function escapeIcs(raw: string): string {
     .replace(/,/g, '\\,');
 }
 
-export function formatOpsCalendarIcs(events: OpsCalendarEvent[], calName = '文枢 · Bureau 运营日历'): string {
+export function formatOpsCalendarIcs(events: OpsCalendarEvent[], calName = 'Vektor 运营日历'): string {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Wenshu Bureau//Ops Calendar//ZH',
+    'PRODID:-//Vektor//Ops Calendar//ZH',
     'CALSCALE:GREGORIAN',
     `X-WR-CALNAME:${escapeIcs(calName)}`,
   ];
@@ -137,7 +137,7 @@ export function formatOpsCalendarIcs(events: OpsCalendarEvent[], calName = '文�
     if (!isYmd(ev.date)) continue;
     const startCompact = ev.date.replaceAll('-', '');
     const nextDay = addDays(ev.date, 1).replaceAll('-', '');
-    const uid = `${ev.id.replace(/[^A-Za-z0-9._:-]/g, '_')}@wenshu.local`;
+    const uid = `${ev.id.replace(/[^A-Za-z0-9._:-]/g, '_')}@vektor.local`;
     lines.push(
       'BEGIN:VEVENT',
       `UID:${uid}`,

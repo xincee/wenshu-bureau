@@ -722,8 +722,8 @@ export function MindMapView({
       if (r.missing.length) {
         toast(
           bi(
-            `${r.missing.length} 个拖入项未在素库索引中，已跳过（请先在设置中关联对应文件夹）`,
-            `${r.missing.length} dropped item(s) are not indexed in WenShu and were skipped`,
+            `${r.missing.length} 个拖入项未在 Vektor 索引中，已跳过（请先在设置中关联对应文件夹）`,
+            `${r.missing.length} dropped item(s) are not indexed in Vektor and were skipped`,
           ),
           'info',
         );
@@ -909,7 +909,7 @@ export function MindMapView({
     const parts: string[] = [
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${Math.round(minX)} ${Math.round(minY)} ${w} ${h}">`,
       `<rect x="${Math.round(minX)}" y="${Math.round(minY)}" width="${w}" height="${h}" fill="${escapeXml(bgCol)}" />`,
-      `<text x="${Math.round(minX + 18)}" y="${Math.round(minY + 26)}" fill="${escapeXml(mutedCol)}" font-size="12" font-family="system-ui, sans-serif">${escapeXml(record?.name ?? draft.nodes[0]?.title ?? 'WenShu')} · ${escapeXml(bi('文枢文件思维导图', 'WenShu File Mind Map'))}</text>`,
+      `<text x="${Math.round(minX + 18)}" y="${Math.round(minY + 26)}" fill="${escapeXml(mutedCol)}" font-size="12" font-family="system-ui, sans-serif">${escapeXml(record?.name ?? draft.nodes[0]?.title ?? 'Vektor')} · ${escapeXml(bi('Vektor 文件思维导图', 'Vektor File Mind Map'))}</text>`,
     ];
 
     for (const ln of layout.nodes) {

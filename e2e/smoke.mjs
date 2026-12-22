@@ -92,7 +92,7 @@ const waitText = (t, timeout = 30000) => page.getByText(t, { exact: false }).fir
 // SUKU_E2E_THEME=hazard-dark|hazard-light runs the whole flow with that theme on (the theme checks themselves are then skipped).
 const e2eTheme = process.env.SUKU_E2E_THEME;
 try {
-  await waitText(/欢迎使用(文枢|素库)/);
+  await waitText(/欢迎使用(\s*Vektor|文枢|素库)/);
   if (e2eTheme) {
     await page.evaluate((t) => window.suku.call('saveConfig', { theme: t }), e2eTheme);
     await setThemeAttr(page, e2eTheme);

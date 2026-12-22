@@ -105,7 +105,7 @@ export function OrganizeModal({ state, onClose, onDone, initialRoot, fromQueue: 
           <>将新建 <b>{plan.dirsToCreate.length}</b> 个文件夹，改名/移动 <b>{plan.moves.length}</b> 个文件。</>,
           <>Creates <b>{plan.dirsToCreate.length}</b> folder(s) and renames/moves <b>{plan.moves.length}</b> file(s).</>,
         )}</p>
-        <p>{bi('文枢不会删除任何文件；整理完可以在「整理记录」里整批撤销。', 'Bureau never deletes files; every batch can be undone in Organize History.')}</p>
+        <p>{bi('Vektor 不会删除任何文件；整理完可以在「整理记录」里整批撤销。', 'Vektor never deletes files; every batch can be undone in Organize History.')}</p>
       </>
     ), bi('确认执行', 'Run'));
     if (!ok) return;

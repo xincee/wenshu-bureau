@@ -67,7 +67,7 @@ export async function formWord(bytes:Buffer,form:FormDraft) {
   }
   const body=new Table({width:{size:width,type:WidthType.DXA},columnWidths:widths,layout:TableLayoutType.FIXED,borders:borders(edge),
     margins:{top:36,bottom:36,left:66,right:66},rows});
-  const doc=new Document({creator:'文枢',title:form.title,sections:[{properties:{page:{size:{width:11906,height:16838,orientation:landscape?PageOrientation.LANDSCAPE:PageOrientation.PORTRAIT},margin:{top:margin,bottom:margin,left:margin,right:margin}}},children:[
+  const doc=new Document({creator:'Vektor',title:form.title,sections:[{properties:{page:{size:{width:11906,height:16838,orientation:landscape?PageOrientation.LANDSCAPE:PageOrientation.PORTRAIT},margin:{top:margin,bottom:margin,left:margin,right:margin}}},children:[
     ...(header?[header]:headerText),new Paragraph({spacing:{before:0,after:0,line:100},text:''}),body,
   ]}]});
   return Packer.toBuffer(doc);

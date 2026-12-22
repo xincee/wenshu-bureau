@@ -1286,7 +1286,7 @@ function RequisitionModal({
         fileId={draft.fileId}
         fileName={draft.fileName}
         onPick={(f) => setDraft({ ...draft, fileId: f.id, fileName: f.name })}
-        placeholder={bi('搜索文枢内关联文件…', 'Search indexed files…')}
+        placeholder={bi('搜索 Vektor 内关联文件…', 'Search indexed files…')}
       />
       <label className="form-row">
         <span>{bi('备注', 'Notes')}</span>
@@ -1427,7 +1427,7 @@ function QuoteModal({
         fileId={q.fileId}
         fileName={q.fileName}
         onPick={(f) => setQ({ ...q, fileId: f.id, fileName: f.name })}
-        placeholder={bi('搜索文枢内报价单文件…', 'Search quote files…')}
+        placeholder={bi('搜索 Vektor 内报价单文件…', 'Search quote files…')}
       />
       <label className="form-row">
         <span>{bi('备注', 'Note')}</span>
@@ -1812,7 +1812,7 @@ function ReceiveModal({
           setFileId(f.id);
           setFileName(f.name);
         }}
-        placeholder={bi('搜索文枢内送货单/发票…', 'Search receipt or invoice…')}
+        placeholder={bi('搜索 Vektor 内送货单/发票…', 'Search receipt or invoice…')}
       />
       <label className="form-row">
         <span>{bi('验收备注', 'Inspection Note')}</span>

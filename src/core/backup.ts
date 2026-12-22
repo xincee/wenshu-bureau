@@ -29,8 +29,8 @@ export interface DbIntegrityResult {
   bytes: number;
 }
 
-const AUTO_BACKUP_PREFIX = '文枢自动备份-';
-const AUTO_BACKUP_PREFIXES = ['文枢自动备份-', '素库自动备份-'] as const;
+const AUTO_BACKUP_PREFIX = 'Vektor自动备份-';
+const AUTO_BACKUP_PREFIXES = ['Vektor自动备份-', '文枢自动备份-', '素库自动备份-'] as const;
 
 export function makeBackup(dbBytes: Uint8Array, appVersion: string): Buffer {
   const payload: BackupFile = { format: 'suku-backup', version: 1, createdAt: Date.now(), app: appVersion, db: Buffer.from(dbBytes).toString('base64') };
@@ -42,7 +42,7 @@ export function readBackup(buf: Buffer): BackupFile {
   try {
     json = zlib.gunzipSync(buf).toString('utf8');
   } catch {
-    throw new Error('不是有效的文枢备份文件（无法解压）');
+    throw new Error('不是有效的 Vektor 备份文件（无法解压）');
   }
   let data: BackupFile;
   try {
@@ -50,7 +50,7 @@ export function readBackup(buf: Buffer): BackupFile {
   } catch {
     throw new Error('备份文件已损坏');
   }
-  if (data?.format !== 'suku-backup' || !data.db) throw new Error('不是文枢备份文件');
+  if (data?.format !== 'suku-backup' || !data.db) throw new Error('不是 Vektor 备份文件');
   const bytes = Buffer.from(data.db, 'base64');
   if (bytes.subarray(0, 15).toString('ascii') !== 'SQLite format 3') throw new Error('备份里的数据库已损坏');
   return data;

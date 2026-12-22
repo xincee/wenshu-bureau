@@ -106,7 +106,7 @@ function sourceWhere(s: KbSource): string {
 export function handbookMarkdown(h: Handbook): string {
   const out: string[] = [];
   out.push(`# ${h.title}`, '');
-  out.push(`> 导出时间：${h.generatedAt}（文枢 · Bureau 知识库）`);
+  out.push(`> 导出时间：${h.generatedAt}（Vektor 知识库）`);
   out.push(`> 共 ${h.total} 条知识，${h.groups.length} 个类型${h.stale ? `；其中 ${h.stale} 条标为「可能过期」` : ''}${h.missing ? `；${h.missing} 条有出处缺失` : ''}`);
   out.push(`> 范围：${h.scope}`, '');
   out.push('## 目录', '');
@@ -203,7 +203,7 @@ export async function handbookDocx(h: Handbook): Promise<HandbookDocx> {
   // ---- title page
   P({ spacing: { before: 2800 }, children: [] });
   P({ heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER, children: [new TextRun(h.title)] });
-  grey('文枢 · Bureau · 知识库导出');
+  grey('Vektor · 知识库导出');
   grey(`导出时间 ${h.generatedAt}`);
   grey(`共 ${h.total} 条知识，${h.groups.length} 个类型${h.stale ? `；其中 ${h.stale} 条标为「可能过期」` : ''}${h.missing ? `；${h.missing} 条有出处缺失` : ''}`);
   grey(`范围：${h.scope}`);
@@ -251,9 +251,9 @@ export async function handbookDocx(h: Handbook): Promise<HandbookDocx> {
   });
 
   const doc = new Document({
-    creator: '文枢 · Bureau',
+    creator: 'Vektor',
     title: h.title,
-    description: '文枢 · Bureau 知识库导出的岗位手册',
+    description: 'Vektor 知识库导出的岗位手册',
     styles: { default: { document: { run: { font: FONT, size: 21 } } } },
     sections: [{ properties: { page: { margin: { top: 1100, bottom: 1100, left: 1100, right: 1100 } } }, children }],
   });

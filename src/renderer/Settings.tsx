@@ -128,8 +128,8 @@ function FoldersTab({ state, onChanged }: { state: AppState; onChanged: () => vo
       && !(await confirmDialog(
         bi('开启 OCR', 'Enable OCR'),
         bi(
-          <>文枢会在后台、以低优先级识别 <b>{path}</b> 里的图片和扫描版 PDF 中的文字（中文 + 英文），识别结果只存在本机。<br />图片多的文件夹第一次会比较慢，可以随时在状态栏暂停。</>,
-          <>Bureau will run low-priority offline OCR on images and scanned PDFs in <b>{path}</b> (Chinese + English). Extracted text stays local only.<br />The initial pass may take a while for large image folders and can be paused from the status bar.</>,
+          <>Vektor 会在后台、以低优先级识别 <b>{path}</b> 里的图片和扫描版 PDF 中的文字（中文 + 英文），识别结果只存在本机。<br />图片多的文件夹第一次会比较慢，可以随时在状态栏暂停。</>,
+          <>Vektor will run low-priority offline OCR on images and scanned PDFs in <b>{path}</b> (Chinese + English). Extracted text stays local only.<br />The initial pass may take a while for large image folders and can be paused from the status bar.</>,
         ),
         bi('开启', 'Enable'),
       ))
@@ -204,7 +204,7 @@ function FoldersTab({ state, onChanged }: { state: AppState; onChanged: () => vo
                 <button className="btn btn-xs" onClick={() => attempt(() => api.rescan(r.id), bi('扫描完成', 'Scan complete')).then(onChanged)}>{bi('重新扫描', 'Rescan')}</button>{' '}
                 <button className="btn btn-xs" title={bi('文件夹换了位置或盘符（例如换电脑后恢复备份）', 'Relocate when drive letter or path changed (e.g. restored backup on a new PC)')} onClick={() => attempt(() => api.relocateRoot(r.id)).then(onChanged)}>{bi('重新定位', 'Relocate')}</button>{' '}
                 <button className="btn btn-xs" onClick={async () => {
-                  if (!(await confirmDialog(bi('移出文枢', 'Remove from Bureau'), bi(<>只是把 <b>{r.path}</b> 从文枢的索引里移除（标签、字段等信息会一起清掉），<b>硬盘上的文件不会有任何改动</b>。</>, <>Removes <b>{r.path}</b> from the Bureau index along with its tags and fields. <b>Files on disk are never touched.</b></>), bi('移出', 'Remove'), true))) return;
+                  if (!(await confirmDialog(bi('移出 Vektor', 'Remove from Vektor'), bi(<>只是把 <b>{r.path}</b> 从 Vektor 的索引里移除（标签、字段等信息会一起清掉），<b>硬盘上的文件不会有任何改动</b>。</>, <>Removes <b>{r.path}</b> from the Vektor index along with its tags and fields. <b>Files on disk are never touched.</b></>), bi('移出', 'Remove'), true))) return;
                   await attempt(() => api.removeRoot(r.id));
                   onChanged();
                 }}>{bi('移出', 'Remove')}</button>
@@ -505,7 +505,7 @@ function BackupTab({
   };
   const copyDiag = async () => {
     const summary = [
-      `Bureau v${state.version} (${state.platform})`,
+      `Vektor v${state.version} (${state.platform})`,
       `Theme: ${state.config.theme ?? 'standard'} | Locale: ${locale} | Startup: ${state.config.startupView ?? 'home'}`,
       `Roots: ${state.roots.length} | Files: ${state.counts.all} | Inbox: ${state.counts.inbox}`,
       `KB Entries: ${state.kb.total} | Projects: ${state.projects.length} | Admin Items: ${state.admin.itemCount} | Seals: ${state.admin.sealCount}`,
@@ -825,6 +825,7 @@ function BackupTab({
 function AboutTab({ state }: { state: AppState }) {
   const { bi } = useLocale();
   const releases = [
+    ['v0.6.5', bi('品牌焕新为 Vektor；新增外贸单证套件、用印前置合规体检、运营日历（.ics）与文件思维导图 ↔ 知识库闭环。', 'Rebranded to Vektor; added trade doc suite, seal preflight audit, ops calendar (.ics) & mindmap-to-KB loop.')],
     ['v0.4.8', bi('工作台按场景分组、折叠侧栏、深色战术红、分组设置与即时中英文切换。', 'Grouped Workbench, collapsible sidebar, Crimson Dark theme, grouped Settings & instant ZH/EN toggle.')],
     ['v0.4.6–0.4.7', bi('更名「文枢 · Bureau」；行政台账（软件内盖章/骑缝章/白底抠图）、物料与手机号矩阵。', 'Renamed Bureau; Admin ledger with in-app PDF/image seal stamping, supplies inventory & phone/social matrix.')],
     ['v0.4', bi('循证知识库（出处变更预警）、可选 AI 起草/问答、导出岗位手册、画布双色语义连线。', 'Cited Knowledge Base with staleness alerts, optional AI Q&A, handbook export & canvas semantic links.')],
@@ -833,7 +834,7 @@ function AboutTab({ state }: { state: AppState }) {
   ];
   return (
     <div>
-      <div className="set-head"><h3>{bi(`文枢 · Bureau v${state.version}`, `Bureau v${state.version}`)}</h3></div>
+      <div className="set-head"><h3>{`Vektor v${state.version}`}</h3></div>
       <div className="about-list">
         {releases.map(([ver, desc]) => (
           <div key={ver} className="about-item">
@@ -1057,7 +1058,7 @@ function GeneralTab({
       const r = await callEntryApi<ShellMenuState>('setShellMenuEnabled', enabled);
       if (r.error) throw new Error(r.error);
       return r;
-    }, enabled ? bi('已开启资源管理器右键「收进文枢」', 'Enabled Explorer context menu "Add to Bureau"') : bi('已关闭资源管理器右键「收进文枢」', 'Disabled Explorer context menu'));
+    }, enabled ? bi('已开启资源管理器右键「收进 Vektor」', 'Enabled Explorer context menu "Add to Vektor"') : bi('已关闭资源管理器右键「收进 Vektor」', 'Disabled Explorer context menu'));
     if (res) setShellMenu(res);
   };
 
@@ -1106,7 +1107,7 @@ function GeneralTab({
         <label className="set-row">
           <span className="set-row-info">
             <span className="set-row-title">{bi('默认启动页', 'Startup View')}</span>
-            <span className="set-row-desc">{bi('打开文枢时进入的首个页面。', 'Initial view opened on launch.')}</span>
+            <span className="set-row-desc">{bi('打开 Vektor 时进入的首个页面。', 'Initial view opened on launch.')}</span>
           </span>
           <span className="set-row-ctrl">
             <select
@@ -1193,7 +1194,7 @@ function GeneralTab({
 
         <label className="set-row">
           <span className="set-row-info">
-            <span className="set-row-title">{bi('资源管理器右键「收进文枢」', 'Explorer Context Menu')}</span>
+            <span className="set-row-title">{bi('资源管理器右键「收进 Vektor」', 'Explorer Context Menu')}</span>
             <span className="set-row-desc">
               {shellMenu && !shellMenu.supported
                 ? bi('仅支持 Windows 系统。', 'Available on Windows only.')
@@ -1315,8 +1316,8 @@ function AiTab({ onChanged, platform }: { onChanged: () => void; platform: strin
       && !(await confirmDialog(
         bi('打开 AI', 'Enable AI'),
         bi(
-          <>打开后，只有在你点「AI 起草」或「AI 回答」时，文枢才会把<b>相关的文字</b>发送到你填写的地址：<br /><span className="mono">{f.baseUrl || '（还没填）'}</span><br />其它时候不联网。随时可以再关掉。</>,
-          <>When enabled, Bureau sends <b>selected relevant text</b> only when you click AI Analyze, AI Draft, or AI Ask to:<br /><span className="mono">{f.baseUrl || '(not configured)'}</span><br />No background traffic otherwise. You can turn it off anytime.</>,
+          <>打开后，只有在你点「AI 起草」或「AI 回答」时，Vektor 才会把<b>相关的文字</b>发送到你填写的地址：<br /><span className="mono">{f.baseUrl || '（还没填）'}</span><br />其它时候不联网。随时可以再关掉。</>,
+          <>When enabled, Vektor sends <b>selected relevant text</b> only when you click AI Analyze, AI Draft, or AI Ask to:<br /><span className="mono">{f.baseUrl || '(not configured)'}</span><br />No background traffic otherwise. You can turn it off anytime.</>,
         ),
         bi('打开', 'Enable'),
       ))

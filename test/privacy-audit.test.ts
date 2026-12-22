@@ -130,7 +130,7 @@ describe('privacy audit and migration checklist', () => {
     expect(checklist.items.find((i) => i.id === 'privacy')?.status).toBe('warn');
 
     const md = formatMigrationChecklistMarkdown(checklist, full, 'deadbeefcafe');
-    expect(md).toContain('# 文枢 · 换电脑迁移与还电脑检查单');
+    expect(md).toContain('# Vektor · 换电脑迁移与还电脑检查单');
     expect(md).toContain('SHA-256: `deadbeefcafe`');
     expect(md).toContain('vault.kdbx');
     expect(md).not.toContain(rawApiKey);

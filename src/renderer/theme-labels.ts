@@ -103,6 +103,7 @@ const EXACT: Record<string, string> = {
   密码保险箱: 'VAULT',
   欢迎使用素库: 'WELCOME',
   '欢迎使用文枢 · Bureau': 'WELCOME',
+  '欢迎使用 Vektor': 'WELCOME',
   收件箱是空的: 'ALL CLEAR',
   // default categories
   原始视频: 'RAW FOOTAGE',
@@ -215,6 +216,7 @@ const PREFIX: [string, string][] = [
   ['添加提醒', 'ADD REMINDER'],
   ['填字段', 'FILL FIELDS'],
   ['素库 v', 'ABOUT'],
+  ['Vektor', 'ABOUT'],
   ['文枢 · Bureau', 'ABOUT'],
   ['选一段原文', 'PICK TEXT'],
   ['引用它的知识', 'CITED BY'],

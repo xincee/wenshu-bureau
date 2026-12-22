@@ -64,7 +64,7 @@ export function DupesView({ onSelect }: { onSelect: (id: number) => void }) {
   return (
     <div className="page">
       <h2>{bi('查重', 'Duplicates')}</h2>
-      <p className="muted">{bi('按文件指纹（大小 + 开头和结尾的内容）找出的疑似重复。点「核对完整内容」会逐字节计算确认。文枢只提示，不会删除任何文件。', 'Suspected duplicates detected by size + partial hash. Click Verify Full Hash to confirm byte-for-byte matches. Bureau never deletes files.')}</p>
+      <p className="muted">{bi('按文件指纹（大小 + 开头和结尾的内容）找出的疑似重复。点「核对完整内容」会逐字节计算确认。Vektor 只提示，不会删除任何文件。', 'Suspected duplicates detected by size + partial hash. Click Verify Full Hash to confirm byte-for-byte matches. Vektor never deletes files.')}</p>
       {list === null ? <div className="muted">{bi('加载中…', 'Loading…')}</div> : list.length === 0 ? <div className="empty-state">{bi('没有发现重复文件。', 'No duplicate files found.')}</div> : null}
       {list?.map((g) => (
         <div className="proposal" key={g.hash}>

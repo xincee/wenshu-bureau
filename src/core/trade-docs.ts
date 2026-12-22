@@ -250,7 +250,7 @@ export async function buildTradeDocx(order: TradeOrder, opts: TradeDocOptions, p
   );
 
   const doc = new Document({
-    creator: '文枢 · Bureau',
+    creator: 'Vektor',
     title: `${meta.en} - ${order.number || order.id}`,
     styles: { default: { document: { run: { font: { ascii: 'Calibri', hAnsi: 'Calibri', eastAsia: '微软雅黑' }, size: 19 } } } },
     sections: [{ properties: { page: { margin: { top: 960, bottom: 960, left: 960, right: 960 } } }, children }],

@@ -200,5 +200,5 @@ export async function shareDocx(preview: SharePreview, choice: ShareChoice, imag
       children.push(new Paragraph({ spacing: { line: 360, after: 100 }, children: [new TextRun({ text: line, size: 22 })] }));
     }
   }
-  return Packer.toBuffer(new Document({ creator: '文枢', title: preview.title, sections: [{ children }] }));
+  return Packer.toBuffer(new Document({ creator: 'Vektor', title: preview.title, sections: [{ children }] }));
 }

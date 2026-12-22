@@ -729,7 +729,7 @@ export class Api {
     let file = allowAutomatedTarget() ? target : undefined;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-      const r = await dialog.showSaveDialog(win, { title: '导出文枢备份', defaultPath: `文枢备份-${stamp()}.sukubak`, filters: [{ name: '文枢备份', extensions: ['sukubak'] }] });
+      const r = await dialog.showSaveDialog(win, { title: '导出 Vektor 备份', defaultPath: `Vektor备份-${stamp()}.sukubak`, filters: [{ name: 'Vektor 备份', extensions: ['sukubak'] }] });
       if (r.canceled || !r.filePath) return null;
       file = r.filePath;
     }
@@ -744,7 +744,7 @@ export class Api {
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error('找不到指定的备份文件');
     const inBackups = isInside(this.paths.backups, abs);
     if (!inBackups && !abs.toLowerCase().endsWith('.sukubak')) {
-      throw new Error('请选择有效的文枢备份文件（.sukubak）');
+      throw new Error('请选择有效的 Vektor 备份文件（.sukubak）');
     }
     return this.importBackup(abs);
   }
@@ -795,7 +795,7 @@ export class Api {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const r = await dialog.showSaveDialog(win, {
         title: '导出换电脑与敏感体检清单',
-        defaultPath: `文枢换机与体检清单-${stamp()}.md`,
+        defaultPath: `Vektor换机与体检清单-${stamp()}.md`,
         filters: [{ name: 'Markdown 文档', extensions: ['md'] }],
       });
       if (r.canceled || !r.filePath) return null;
@@ -808,7 +808,7 @@ export class Api {
     let file = source;
     if (!file) {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-      const r = await dialog.showOpenDialog(win, { title: '从备份恢复', properties: ['openFile'], filters: [{ name: '文枢备份', extensions: ['sukubak'] }] });
+      const r = await dialog.showOpenDialog(win, { title: '从备份恢复', properties: ['openFile'], filters: [{ name: 'Vektor 备份', extensions: ['sukubak'] }] });
       if (r.canceled || !r.filePaths[0]) return null;
       file = r.filePaths[0];
     }
@@ -945,7 +945,7 @@ export class Api {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
       const r = await dialog.showSaveDialog(win, {
         title: '导出运营日历 (.ics)',
-        defaultPath: `文枢运营日历-${opts.month || stamp().slice(0, 7)}.ics`,
+        defaultPath: `Vektor运营日历-${opts.month || stamp().slice(0, 7)}.ics`,
         filters: [{ name: 'iCalendar 日历', extensions: ['ics'] }],
       });
       if (r.canceled || !r.filePath) return null;
@@ -994,14 +994,14 @@ export class Api {
     if (show.length && notify && cfg.notifyReminders !== false) {
       const first = show[0];
       const isEn = cfg.locale === 'en';
-      const title = isEn ? 'Bureau · Reminders' : '文枢 · 到期提醒';
+      const title = isEn ? 'Vektor · Reminders' : 'Vektor · 到期提醒';
       const body = isEn
         ? (show.length === 1
           ? `${first.title}\n${reminders.reminderText(first, true)}`
-          : `${first.title}, ${reminders.reminderText(first, true)}\n${show.length} reminders due — open Bureau to review`)
+          : `${first.title}, ${reminders.reminderText(first, true)}\n${show.length} reminders due — open Vektor to review`)
         : (show.length === 1
           ? `${first.title}\n${reminders.reminderText(first)}`
-          : `${first.title}，${reminders.reminderText(first)}\n共 ${show.length} 项到期提醒，打开文枢查看`);
+          : `${first.title}，${reminders.reminderText(first)}\n共 ${show.length} 项到期提醒，打开 Vektor 查看`);
       this.hooks.notify?.(title, body);
     }
     if (daily) this.store.setKv('reminders_notified_day', today);
@@ -2008,7 +2008,7 @@ export class Api {
     const raw = String(filePath ?? '').trim();
     if (!raw) throw new Error('文件路径不能为空');
     const abs = path.resolve(raw);
-    if (!fs.existsSync(abs)) throw new Error(`找不到要收进文枢的文件：${abs}`);
+    if (!fs.existsSync(abs)) throw new Error(`找不到要收进 Vektor 的文件：${abs}`);
     const st = fs.statSync(abs);
     if (!st.isFile()) throw new Error('请选择文件（如需关联整个文件夹请点「添加文件夹」）');
 
@@ -2022,7 +2022,7 @@ export class Api {
         : undefined);
     if (existing) {
       if (existing.status !== 'inbox') {
-        this.store.sendToInbox(existing.id, existing.inboxReason || '右键收进文枢');
+        this.store.sendToInbox(existing.id, existing.inboxReason || '右键收进 Vektor');
         this.store.save();
         this.emit({ type: 'index-changed', added: 0 });
       }
@@ -2038,7 +2038,7 @@ export class Api {
       this.afterScan(res.newIds, res.updatedIds);
       const addedRow = this.store.getFileByPath(abs) ?? (res.newIds[0] ? this.store.getFile(res.newIds[0]) : undefined);
       if (addedRow && addedRow.status !== 'inbox') {
-        this.store.sendToInbox(addedRow.id, '右键收进文枢');
+        this.store.sendToInbox(addedRow.id, '右键收进 Vektor');
       }
       this.store.save();
       this.emit({ ...res, type: 'index-changed' });
@@ -2069,7 +2069,7 @@ export class Api {
     const now = Date.now();
     this.store.run(
       `INSERT INTO files (root_id, path, rel_path, name, ext, kind, size, mtime, hash_partial, width, height, suggested_category, status, inbox_reason, original_name, added_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'inbox', '右键收进文枢', ?, ?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'inbox', '右键收进 Vektor', ?, ?)`,
       [extRoot.id, abs, name, name, extOf(name), kind, size, mtime, hash, dims?.width ?? null, dims?.height ?? null, cls.category, name, now],
     );
     const id = this.store.lastId();
@@ -2077,7 +2077,7 @@ export class Api {
     if (sugg.length) this.store.setSuggestions(id, sugg);
     this.afterScan([id], []);
     if (this.store.getFile(id)?.status !== 'inbox') {
-      this.store.sendToInbox(id, '右键收进文枢');
+      this.store.sendToInbox(id, '右键收进 Vektor');
     }
     this.store.save();
     this.emit({ type: 'index-changed', added: 1 });
@@ -2807,7 +2807,7 @@ export class Api {
       return { code: p.code, name: emp?.name, department: emp?.department, pay, result };
     });
     const csv = exportPayrollCsv(month, rows);
-    return saveCsvDialog('导出月度薪资表 CSV', `文枢-薪资表-${month}.csv`, csv, rows.length);
+    return saveCsvDialog('导出月度薪资表 CSV', `Vektor-薪资表-${month}.csv`, csv, rows.length);
   }
 
   async chooseOfficeSheet(){
@@ -3208,7 +3208,7 @@ export class Api {
   async invoiceSaveCsv(): Promise<{ file: string; rows: number } | null> {
     const csv = invoices.exportInvoicesCsv(this.store);
     const rows = invoices.invoiceList(this.store).length;
-    return saveCsvDialog('导出发票档案 CSV', `文枢-发票档案-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+    return saveCsvDialog('导出发票档案 CSV', `Vektor-发票档案-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
   }
   async invoiceImport(file:string,company:string,direction:invoices.InvoiceDirection,ocr='') {
     const ext=path.extname(file).slice(1).toLowerCase();
@@ -3418,10 +3418,10 @@ export class Api {
       kind === 'seals' ? '导出用印审计台账 CSV' : kind === 'phones' ? '导出工作手机号与社媒矩阵 CSV' : '导出行政物料台账 CSV';
     const defaultPath =
       kind === 'seals'
-        ? `文枢-用印台账-${dateTag}.csv`
+        ? `Vektor-用印台账-${dateTag}.csv`
         : kind === 'phones'
-          ? `文枢-手机号与社媒矩阵-${dateTag}.csv`
-          : `文枢-行政物料台账-${dateTag}.csv`;
+          ? `Vektor-手机号与社媒矩阵-${dateTag}.csv`
+          : `Vektor-行政物料台账-${dateTag}.csv`;
     const r = await dialog.showSaveDialog(win, {
       title,
       defaultPath,
@@ -3707,7 +3707,7 @@ export class Api {
   async hrSaveCsv(filter: { q?: string; status?: string; department?: string } = {}): Promise<{ file: string; rows: number } | null> {
     const csv = hr.exportHrRosterCsv(this.store, filter);
     const rows = hr.listHrEmployees(this.store, filter).length;
-    return saveCsvDialog('导出员工花名册 CSV', `文枢-员工花名册-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+    return saveCsvDialog('导出员工花名册 CSV', `Vektor-员工花名册-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
   }
 
   // ------------------------------------------------------------------ recurring commitments, fleet & compliance
@@ -3737,7 +3737,7 @@ export class Api {
   async commitSaveCsv(filter: commitments.CommitmentFilter = {}): Promise<{ file: string; rows: number } | null> {
     const csv = commitments.exportCommitmentsCsv(this.store, filter);
     const rows = commitments.listCommitments(this.store, filter).length;
-    return saveCsvDialog('导出周期与车辆台账 CSV', `文枢-周期与车辆台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+    return saveCsvDialog('导出周期与车辆台账 CSV', `Vektor-周期与车辆台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
   }
 
   // ------------------------------------------------------------------ expense claims & advances
@@ -3784,7 +3784,7 @@ export class Api {
   async expSaveCsv(filter: expenses.ExpenseFilter = {}): Promise<{ file: string; rows: number } | null> {
     const csv = expenses.exportExpensesCsv(this.store, filter);
     const rows = expenses.listExpenses(this.store, filter).length;
-    return saveCsvDialog('导出费用报销台账 CSV', `文枢-费用报销台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+    return saveCsvDialog('导出费用报销台账 CSV', `Vektor-费用报销台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
   }
   async expCreateForm(id: number) {
     const company = this.formCompanies()[0] ?? { name: '', logo: '' };
@@ -3835,7 +3835,7 @@ export class Api {
   async reqSaveCsv(filter: procurement.RequisitionFilter = {}): Promise<{ file: string; rows: number } | null> {
     const csv = procurement.exportRequisitionsCsv(this.store, filter);
     const rows = procurement.listRequisitions(this.store, filter).length;
-    return saveCsvDialog('导出行政请购台账 CSV', `文枢-行政请购台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
+    return saveCsvDialog('导出行政请购台账 CSV', `Vektor-行政请购台账-${reminders.ymd().replace(/-/g, '')}.csv`, csv, rows);
   }
   async reqCreateForm(id: number) {
     const company = this.formCompanies()[0] ?? { name: '', logo: '' };

@@ -36,7 +36,7 @@ export class QuickSearchController {
       skipTaskbar: true,
       show: false,
       backgroundColor: THEME_WINDOW_BG[this.theme],
-      title: '文枢 · Bureau 快捷搜索',
+      title: 'Vektor 快捷搜索',
       icon: WINDOW_ICON,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),

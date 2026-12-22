@@ -174,7 +174,7 @@ describe('Batch A P0 hardening', () => {
     store.close();
   });
 
-  it('blocks sensitive credential files from AI context, gates disk reads, classifies endpoints, and uses Bureau branding', () => {
+  it('blocks sensitive credential files from AI context, gates disk reads, classifies endpoints, and uses Vektor branding', () => {
     const dir = tmpDir('suku-ai-guard-');
     const vaultPath = path.join(dir, 'vault.kdbx');
     const txtPath = path.join(dir, 'notes.txt');
@@ -206,7 +206,8 @@ describe('Batch A P0 hardening', () => {
     expect(classifyAiEndpoint('https://api.openai.com/v1')).toBe('cloud');
 
     const sysPrompt = askMessages('资料', '总结')[0].content as string;
-    expect(sysPrompt).toContain('文枢 · Bureau');
+    expect(sysPrompt).toContain('Vektor');
+    expect(sysPrompt).not.toContain('文枢');
     expect(sysPrompt).not.toContain('素库');
     expect(sysPrompt).not.toContain('锻造轮毂工厂');
   });

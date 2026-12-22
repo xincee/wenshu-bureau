@@ -153,7 +153,7 @@ export function PhoneModal({
           </label>
         )}
       </div>
-      <FilePickerField fileId={p.fileId} fileName={p.fileName} onPick={(f) => setP({ ...p, fileId: f.id, fileName: f.name })} placeholder={bi('搜文枢内办理单/实名图…', 'Search receipts or ID docs in Bureau…')} />
+      <FilePickerField fileId={p.fileId} fileName={p.fileName} onPick={(f) => setP({ ...p, fileId: f.id, fileName: f.name })} placeholder={bi('搜 Vektor 内办理单/实名图…', 'Search receipts or ID docs in Vektor…')} />
       <label className="form-row"><span>{bi('备注', 'Notes')}</span>
         <input className="input" value={p.note ?? ''} onChange={(e) => setP({ ...p, note: e.target.value })} placeholder={bi('PIN 码说明、流量限制、漫游注意事项…', 'PIN notes, data limits, roaming details…')} />
       </label>
@@ -429,7 +429,7 @@ export function ItemModal({
         </div>
       )}
 
-      <FilePickerField fileId={it.fileId} fileName={it.fileName} onPick={(f) => setIt({ ...it, fileId: f.id, fileName: f.name })} placeholder={bi('搜文枢内备案回执/发票/设计源文件…', 'Search filings, invoices, or source files…')} />
+      <FilePickerField fileId={it.fileId} fileName={it.fileName} onPick={(f) => setIt({ ...it, fileId: f.id, fileName: f.name })} placeholder={bi('搜 Vektor 内备案回执/发票/设计源文件…', 'Search filings, invoices, or source files…')} />
       <label className="form-row"><span>{bi('备注', 'Notes')}</span>
         <input className="input" value={it.note ?? ''} onChange={(e) => setIt({ ...it, note: e.target.value })} placeholder={bi('采购日期、序列号、注意事项…', 'Purchase date, serial number, notes…')} />
       </label>
@@ -513,7 +513,7 @@ export function CheckoutModal({ item, onClose, onSaved }: { item: AdminItem; onC
           <input className="input" type="date" value={followUpDate} onChange={(e) => setFollowUpDate(e.target.value)} data-testid="checkout-followup" />
         </label>
       </div>
-      <FilePickerField label={bi('外带审批截图 / 快递面单（可选）', 'Approval Screenshot / Waybill (optional)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜文枢内快递单/审批图…', 'Search waybills or approval screenshots…')} />
+      <FilePickerField label={bi('外带审批截图 / 快递面单（可选）', 'Approval Screenshot / Waybill (optional)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜 Vektor 内快递单/审批图…', 'Search waybills or approval screenshots…')} />
       <label className="form-row"><span>{bi('备注', 'Notes')}</span>
         <input className="input" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
@@ -563,7 +563,7 @@ export function RestockModal({ item, onClose, onSaved }: { item: AdminItem; onCl
           <input className="input" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder={bi('如 ¥16/份', 'e.g. ¥16/unit')} />
         </label>
       </div>
-      <FilePickerField label={bi('采购清单 / 发票文件（可选）', 'Purchase List / Invoice (optional)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜文枢内发票/送货单…', 'Search invoices or delivery notes…')} />
+      <FilePickerField label={bi('采购清单 / 发票文件（可选）', 'Purchase List / Invoice (optional)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜 Vektor 内发票/送货单…', 'Search invoices or delivery notes…')} />
       <label className="form-row"><span>{bi('备注', 'Notes')}</span>
         <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder={bi('采购批次说明', 'Batch notes')} />
       </label>
@@ -598,7 +598,7 @@ export function ReturnModal({ log, onClose, onSaved }: { log: AdminLog; onClose:
       <label className="form-row"><span>{bi(`本次归还数量 (${log.itemUnit}) *`, `Return Quantity (${log.itemUnit}) *`)}</span>
         <input className="input mono" type="number" min={1} max={log.remainingQty} value={qty} onChange={(e) => setQty(Number(e.target.value))} autoFocus data-testid="return-qty" />
       </label>
-      <FilePickerField label={bi('归还验收图 / 外出用印底单（可选）', 'Return Inspection Photo / Seal Receipt (optional)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜文枢内归还回执…', 'Search return receipts…')} />
+      <FilePickerField label={bi('归还验收图 / 外出用印底单（可选）', 'Return Inspection Photo / Seal Receipt (optional)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜 Vektor 内归还回执…', 'Search return receipts…')} />
       <label className="form-row"><span>{bi('归还验收备注', 'Return Inspection Notes')}</span>
         <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder={bi('配件齐全、屏幕完好…', 'All accessories intact, good condition…')} />
       </label>
@@ -700,7 +700,7 @@ export function AdjustModal({
           <input className="input" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder={bi('如 展会现场赠客户 / 丢卡注销', 'e.g. Gifted at trade show / Lost card')} data-testid="adjust-purpose-input" />
         </label>
       </div>
-      <FilePickerField label={bi('报损拍照 / 盘点表（可选）', 'Damage Photo / Stocktake Sheet (optional)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜文枢内盘点照片…', 'Search stocktake photos…')} />
+      <FilePickerField label={bi('报损拍照 / 盘点表（可选）', 'Damage Photo / Stocktake Sheet (optional)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜 Vektor 内盘点照片…', 'Search stocktake photos…')} />
       <label className="form-row"><span>{bi('备注', 'Notes')}</span>
         <input className="input" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
@@ -791,7 +791,7 @@ export function CabinetSealModal({ seal, onClose, onSaved }: { seal: AdminItem; 
           <input className="input" type="password" value={sealPin} onChange={(e) => setSealPin(e.target.value)} placeholder={bi('输入该印章保护口令', 'Enter seal PIN')} data-testid="cabinet-seal-pin" />
         </label>
       )}
-      <FilePickerField label={bi('用印后合同扫描件 / 审批截图（强烈建议关联）', 'Stamped Scan / Approval Screenshot (recommended)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜文枢内盖章扫描件/审批图…', 'Search stamped scans or approvals…')} />
+      <FilePickerField label={bi('用印后合同扫描件 / 审批截图（强烈建议关联）', 'Stamped Scan / Approval Screenshot (recommended)')} fileId={fileId} fileName={fileName} onPick={(f) => { setFileId(f.id); setFileName(f.name); }} placeholder={bi('搜 Vektor 内盖章扫描件/审批图…', 'Search stamped scans or approvals…')} />
       <label className="form-row"><span>{bi('备注', 'Notes')}</span>
         <input className="input" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>

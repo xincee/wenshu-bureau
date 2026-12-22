@@ -11,7 +11,7 @@ export function useWindowsBranding(window: BrowserWindow) {
   const args = app.isPackaged ? '' : ` "${app.getAppPath()}"`;
   window.setAppDetails({
     appId: APP_ID, appIconPath: app.isPackaged ? process.execPath : WINDOW_ICON, appIconIndex: 0,
-    relaunchCommand: `"${process.execPath}"${args}`, relaunchDisplayName: '文枢 · Bureau',
+    relaunchCommand: `"${process.execPath}"${args}`, relaunchDisplayName: 'Vektor',
   });
 }
 
