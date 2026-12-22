@@ -9,6 +9,11 @@ import type { AttendanceLoadOptions, CarryFixedPayResult } from '../core/attenda
 import type { OfficeSheetFile } from '../core/office-sheets';
 import type { TradeKind, FileKind, TradeView, OrderInput } from '../core/trade-types';
 import type { DeliveryPackFilePreview, DeliveryPackManifestItem, DeliveryPackPreview, DeliveryPackRecord, SealVerificationBadge } from '../core/delivery-pack';
+import type {
+  CounterpartyContact, CounterpartyCurrencyLedger, CounterpartyFilter, CounterpartyHubItem,
+  CounterpartyInput, CounterpartyKind, CounterpartyMaster, CounterpartyRisk, CounterpartySoaData,
+  SoaCurrencySummary, SoaInvoiceLine, SoaOrderLine, SoaSampleLine, SoaTransferLine,
+} from '../core/counterparties';
 import type {ExtractedSale} from '../core/trade-ai';
 import type { ArchiveEntry, Company, FormDraft } from '../core/company-form';
 type FormRecord = { entry: ArchiveEntry; form: FormDraft };
@@ -91,6 +96,11 @@ import type {
 import type { TradeDocOptions, TradeDocResult, TradeDocType } from '../core/trade-docs';
 import type { PreflightCheck, PreflightSeverity, SealPreflightReport } from '../core/seal-preflight';
 export type { DeliveryPackFilePreview, DeliveryPackManifestItem, DeliveryPackPreview, DeliveryPackRecord, SealVerificationBadge } from '../core/delivery-pack';
+export type {
+  CounterpartyContact, CounterpartyCurrencyLedger, CounterpartyFilter, CounterpartyHubItem,
+  CounterpartyInput, CounterpartyKind, CounterpartyMaster, CounterpartyRisk, CounterpartySoaData,
+  SoaCurrencySummary, SoaInvoiceLine, SoaOrderLine, SoaSampleLine, SoaTransferLine,
+};
 import type { OpsCalCategory, OpsCalendarEvent } from '../core/ops-calendar';
 import { getCurrentLocale } from './i18n';
 
@@ -673,6 +683,24 @@ export const api = {
     patch: { sampleStatus?: SampleStatus; followUpDate?: string; trackingNo?: string; counterparty?: string; note?: string },
   ) => call<AdminLog>('adminUpdateSample', logId, patch),
   adminCounterparties: (q?: string) => call<CounterpartyDossier[]>('adminCounterparties', q),
+  counterpartyList: (filter: CounterpartyFilter = {}) => call<CounterpartyHubItem[]>('counterpartyList', filter),
+  counterpartySave: (input: CounterpartyInput) => call<CounterpartyMaster>('counterpartySave', input),
+  counterpartyDelete: (id: number) => call<void>('counterpartyDelete', id),
+  counterpartyMergeAlias: (masterId: number, aliasName: string) =>
+    call<CounterpartyMaster>('counterpartyMergeAlias', masterId, aliasName),
+  counterpartyBillingText: (id: number, locale?: 'zh' | 'en') =>
+    call<string>('counterpartyBillingText', id, locale),
+  counterpartySoaPreview: (opts: { partyName: string; masterId?: number; fromDate?: string; toDate?: string }) =>
+    call<CounterpartySoaData>('counterpartySoaPreview', opts),
+  counterpartyExportSoa: (opts: {
+    partyName: string;
+    masterId?: number;
+    fromDate?: string;
+    toDate?: string;
+    format: 'docx' | 'md';
+    locale?: 'zh' | 'en';
+    targetPath?: string;
+  }) => call<{ file: string; format: string; orderCount: number } | null>('counterpartyExportSoa', opts),
   adminListPeople: () => call<string[]>('adminListPeople'),
   adminPersonHandover: (person: string) => call<PersonHandover>('adminPersonHandover', person),
   // ---- HR roster & lifecycle

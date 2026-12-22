@@ -29,6 +29,7 @@ import { changeDecision, decisionReviewContext, decisionView, getDecision, impor
 import { createReviewSheet, MAX_REVIEW_BYTES, summarizeReview } from '../core/decision-review';
 import { MAX_REVIEW_BALLOTS, type DecisionAction } from '../core/decision';
 import * as admin from '../core/admin';
+import * as counterparties from '../core/counterparties';
 import * as hr from '../core/hr';
 import * as commitments from '../core/commitments';
 import * as expenses from '../core/expenses';
@@ -3775,6 +3776,99 @@ export class Api {
   }
   adminCounterparties(q?: string) {
     return admin.listCounterpartyDossiers(this.store, q);
+  }
+  counterpartyList(filter: counterparties.CounterpartyFilter = {}) {
+    const items = counterparties.listCounterparties(this.store, filter);
+    if (!this.privacyMode) return items;
+    return items.map((it) => ({
+      ...it,
+      master: it.master
+        ? {
+            ...it.master,
+            bankAccount: it.master.bankAccount ? `****${it.master.bankAccount.slice(-4)}` : '',
+            contacts: it.master.contacts.map((c) => ({
+              ...c,
+              phone: c.phone ? `****${c.phone.slice(-4)}` : undefined,
+            })),
+          }
+        : null,
+      ledgers: [],
+      tradeOrders: 0,
+      salesOrderCount: 0,
+      purchaseOrderCount: 0,
+      invoices: 0,
+    }));
+  }
+  counterpartySave(input: counterparties.CounterpartyInput) {
+    return counterparties.saveCounterparty(this.store, input);
+  }
+  counterpartyDelete(id: number) {
+    counterparties.deleteCounterparty(this.store, id);
+  }
+  counterpartyMergeAlias(masterId: number, aliasName: string) {
+    return counterparties.mergeCounterpartyAlias(this.store, masterId, aliasName);
+  }
+  counterpartyBillingText(id: number, locale?: 'zh' | 'en') {
+    const cp = counterparties.getCounterparty(this.store, id);
+    if (!cp) throw new Error('往来单位主档不存在');
+    const eff = this.privacyMode
+      ? {
+          ...cp,
+          bankAccount: cp.bankAccount ? `****${cp.bankAccount.slice(-4)}` : '',
+          contacts: cp.contacts.map((c) => ({ ...c, phone: c.phone ? `****${c.phone.slice(-4)}` : undefined })),
+        }
+      : cp;
+    return counterparties.formatBillingInfoText(eff, locale ?? (this.store.getConfig().locale === 'en' ? 'en' : 'zh'));
+  }
+  counterpartySoaPreview(opts: { partyName: string; masterId?: number; fromDate?: string; toDate?: string }) {
+    return counterparties.buildCounterpartySoa(this.store, {
+      ...opts,
+      privacyMode: Boolean(this.privacyMode),
+    });
+  }
+  async counterpartyExportSoa(opts: {
+    partyName: string;
+    masterId?: number;
+    fromDate?: string;
+    toDate?: string;
+    format: 'docx' | 'md';
+    locale?: 'zh' | 'en';
+    targetPath?: string;
+  }) {
+    const loc = opts.locale ?? (this.store.getConfig().locale === 'en' ? 'en' : 'zh');
+    const soa = counterparties.buildCounterpartySoa(this.store, {
+      partyName: opts.partyName,
+      masterId: opts.masterId,
+      fromDate: opts.fromDate,
+      toDate: opts.toDate,
+      privacyMode: Boolean(this.privacyMode),
+    });
+    const cleanParty = (soa.partyName || 'Counterparty').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim().slice(0, 48) || 'Counterparty';
+    const ext = opts.format === 'md' ? 'md' : 'docx';
+    let file = allowAutomatedTarget() ? opts.targetPath : undefined;
+    if (!file) {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const r = await dialog.showSaveDialog(win, {
+        title: loc === 'en' ? `Export Statement of Account (.${ext})` : `导出往来对账单 (.${ext})`,
+        defaultPath: `Vektor-对账单-${cleanParty}-${stamp().slice(0, 8)}.${ext}`,
+        filters: [
+          opts.format === 'md'
+            ? { name: 'Markdown', extensions: ['md'] }
+            : { name: 'Word 文档', extensions: ['docx'] },
+        ],
+      });
+      if (r.canceled || !r.filePath) return null;
+      file = r.filePath;
+    }
+    if (opts.format === 'md') {
+      const md = counterparties.buildCounterpartySoaMarkdown(soa, loc);
+      await fsp.writeFile(file, md, 'utf8');
+    } else {
+      const companyName = this.formCompanies()[0]?.name || '';
+      const buf = await counterparties.buildCounterpartySoaDocx(soa, companyName, loc);
+      await fsp.writeFile(file, buf);
+    }
+    return { file, format: ext, orderCount: soa.orders.length };
   }
   adminListPeople() {
     return admin.listAdminPeople(this.store);

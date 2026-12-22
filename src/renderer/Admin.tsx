@@ -5,9 +5,10 @@ import {
   ADMIN_SOCIAL_STATUS_LABEL, ADMIN_SOCIAL_STATUS_LABEL_EN, SAMPLE_STATUS_LABEL, SAMPLE_STATUS_LABEL_EN,
   adminCategoryLabel, adminPlatformLabel, adminStatusLabel, api, fmtDate, formatAdminLogAction, today,
   type AdminItem, type AdminItemInput, type AdminLog, type AdminPhone, type AdminPhoneInput,
-  type AdminPhoneStatus, type AdminSocialAccountInput, type AppState, type CounterpartyDossier,
+  type AdminPhoneStatus, type AdminSocialAccountInput, type AppState,
   type NewPublishRecord, type PersonHandover, type SampleStatus,
 } from './api';
+import { CounterpartyHub } from './CounterpartyHub';
 import {
   AdjustModal, BatchCheckoutModal, CabinetSealModal, CheckoutModal, ItemModal,
   PhoneModal, RestockModal, ReturnModal, SocialAccountModal,
@@ -197,9 +198,8 @@ export function AdminView({
   const [verifyRes, setVerifyRes] = useState<{ fileName: string; sha256: string; matches: AdminLog[] } | null>(null);
   const [publishDraft, setPublishDraft] = useState<(NewPublishRecord & { fileName?: string }) | null>(null);
 
-  // Counterparty dossiers
+  // Counterparty filter query (preserved for cross-tab deep jumps)
   const [cpQ, setCpQ] = useState('');
-  const [dossiers, setDossiers] = useState<CounterpartyDossier[]>([]);
 
   // Handover
   const [people, setPeople] = useState<string[]>([]);
@@ -239,17 +239,6 @@ export function AdminView({
       alive = false;
     };
   }, [tab, person, dataVersion, phones, allItems, allLogs]);
-
-  useEffect(() => {
-    if (tab !== 'counterparties') return;
-    let alive = true;
-    void api.adminCounterparties(cpQ).then((res) => {
-      if (alive) setDossiers(res);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [tab, cpQ, dataVersion, allLogs]);
 
   const refreshAfterMutation = async () => {
     await loadAll();
@@ -988,168 +977,18 @@ export function AdminView({
           </div>
         </div>
       ) : tab === 'counterparties' ? (
-        <div className="v5-admin-section" data-testid="admin-counterparties-pane">
-          <div className="v5-admin-toolbar">
-            <input
-              className="input input-sm"
-              value={cpQ}
-              onChange={(e) => setCpQ(e.target.value)}
-              placeholder={bi('搜客户 / 达人名称、快递单号、物料、印章…', 'Search customer, creator, tracking no, item…')}
-              data-testid="admin-cp-q"
-            />
-            <span className="pill">{bi(`共 ${dossiers.length} 个往来档案`, `${dossiers.length} dossier(s)`)}</span>
-            <div className="spacer" />
-            <span className="muted small">{bi('按对方单位/达人自动归集寄样、用印、文件与社媒排期', 'Aggregates sample dispatches, seals, indexed files & social schedules')}</span>
-          </div>
-
-          {!dossiers.length ? (
-            <div className="empty-state">
-              <Icon name="clipboard" size={32} />
-              <h3>{bi('暂无外部客户 / 达人往来记录', 'No External Counterparty Records')}</h3>
-              <p>{bi('在“物料借还/领用”或“公章用印”登记时填写“外部收件方 / 对方单位”，这里会自动汇总该对象的全部寄样进度、快递单号、盖章底单与关联文件。', 'Fill in Counterparty / External Recipient during item checkout or seal stamping to track sample status, seal history, linked files, and social schedules in one place.')}</p>
-            </div>
-          ) : (
-            <div className="v5-cp-list">
-              {dossiers.map((d) => (
-                <div key={d.name} className="v5-cp-card" data-testid="admin-cp-card">
-                  <div className="v5-cp-head">
-                    <div className="row center gap wrap">
-                      <b>{d.name}</b>
-                      {d.activeSampleCount > 0 && <span className="v5-status-pill is-warn">{bi(`${d.activeSampleCount} 笔跟进中`, `${d.activeSampleCount} active`)}</span>}
-                      <span className="muted small">
-                        {bi(
-                          `寄样/领用 ${d.sampleLogs.length} · 用印 ${d.sealLogs.length} · 关联文件 ${d.files.length} · 社媒排期 ${d.publishRecords.length}`,
-                          `Samples ${d.sampleLogs.length} · Seals ${d.sealLogs.length} · Files ${d.files.length} · Social ${d.publishRecords.length}`,
-                        )}
-                      </span>
-                      {(d.tradeOrders ?? 0) > 0 && (
-                        <button type="button" className="link small" onClick={() => jumpToTab('sales', { search: d.name })} data-testid="admin-cp-jump-trade">
-                          {bi(`台账订单 ${d.tradeOrders}`, `Orders ${d.tradeOrders}`)}
-                        </button>
-                      )}
-                      {(d.invoices ?? 0) > 0 && (
-                        <button type="button" className="link small" onClick={() => jumpToTab('invoices', { search: d.name })} data-testid="admin-cp-jump-invoices">
-                          {bi(`发票 ${d.invoices}`, `Invoices ${d.invoices}`)}
-                        </button>
-                      )}
-                      {(d.commitments ?? 0) > 0 && (
-                        <button type="button" className="link small" onClick={() => jumpToTab('commitments', { search: d.name })} data-testid="admin-cp-jump-commitments">
-                          {bi(`周期事项 ${d.commitments}`, `Commitments ${d.commitments}`)}
-                        </button>
-                      )}
-                      {(d.quotes ?? 0) > 0 && (
-                        <button type="button" className="link small" onClick={() => jumpToTab('procurement', { search: d.name })} data-testid="admin-cp-jump-quotes">
-                          {bi(`比价报价 ${d.quotes}`, `Quotes ${d.quotes}`)}
-                        </button>
-                      )}
-                    </div>
-                    <button
-                      className="btn btn-sm btn-primary"
-                      onClick={() =>
-                        setPublishDraft({
-                          fileId: d.files[0]?.id ?? null,
-                          fileName: d.files[0]?.name ?? '',
-                          platform: state.platforms[0] ?? 'TikTok',
-                          status: '待剪',
-                          date: '',
-                          note: `客户/达人：${d.name}`,
-                        })
-                      }
-                      data-testid="admin-cp-to-social"
-                    >
-                      <Icon name="share" size={13} /> {bi('转建社媒排期', 'Create Social Plan')}
-                    </button>
-                  </div>
-
-                  {d.sampleLogs.length > 0 && (
-                    <div className="v5-cp-section">
-                      <span className="small muted">{bi('寄样 / 物料往来', 'Samples & Item Transfers')}</span>
-                      <div className="v5-cp-rows">
-                        {d.sampleLogs.map((l) => (
-                          <div key={l.id} className="v5-cp-row">
-                            <span>
-                              <b>{l.itemName}</b> × {l.qty}{l.itemUnit}
-                              {l.trackingNo && <span className="pill mono" style={{ marginLeft: 6 }}>{bi('单号 ', 'Track ')}{l.trackingNo}</span>}
-                              {l.purpose && <span className="muted small"> · {l.purpose}</span>}
-                            </span>
-                            <div className="row center gap wrap">
-                              <select
-                                className="input input-xs"
-                                value={l.sampleStatus}
-                                onChange={async (e) => {
-                                  await attempt(() => api.adminUpdateSample(l.id, { sampleStatus: e.target.value as SampleStatus }), bi('已更新寄样状态', 'Sample status updated'));
-                                  await refreshAfterMutation();
-                                }}
-                                data-testid="admin-cp-sample-status"
-                              >
-                                {(Object.keys(SAMPLE_STATUS_LABEL) as SampleStatus[]).map((k) => (
-                                  <option key={k || 'none'} value={k}>{adminStatusLabel(SAMPLE_STATUS_LABEL, SAMPLE_STATUS_LABEL_EN, k, isEn)}</option>
-                                ))}
-                              </select>
-                              <input
-                                className="input input-xs"
-                                type="date"
-                                value={l.followUpDate}
-                                title={bi('寄样跟进 / 催片提醒日', 'Sample follow-up reminder date')}
-                                onChange={async (e) => {
-                                  await attempt(() => api.adminUpdateSample(l.id, { followUpDate: e.target.value }), bi('已更新跟进日', 'Follow-up date updated'));
-                                  await refreshAfterMutation();
-                                }}
-                                data-testid="admin-cp-followup"
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {d.sealLogs.length > 0 && (
-                    <div className="v5-cp-section">
-                      <span className="small muted">{bi('用印记录', 'Seal History')}</span>
-                      <div className="row gap wrap">
-                        {d.sealLogs.map((s) => (
-                          <span key={s.id} className="pill">
-                            {[s.itemName, ...(s.sealMeta?.extraSeals ?? []).map((x) => x.name)].join(' + ')}
-                            {s.purpose ? ` · ${s.purpose}` : ''}
-                            {s.sealMeta?.auditCode ? ` · ${s.sealMeta.auditCode}` : ''}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {d.files.length > 0 && (
-                    <div className="v5-cp-section">
-                      <span className="small muted">{bi('关联文件', 'Linked Files')}</span>
-                      <div className="row gap wrap">
-                        {d.files.map((f) => (
-                          <button key={f.id} className="link small" onClick={() => onSelectFile(f.id)}>{f.name}</button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {d.publishRecords.length > 0 && (
-                    <div className="v5-cp-section">
-                      <div className="row between center">
-                        <span className="small muted">{bi('关联社媒排期', 'Linked Social Schedules')}</span>
-                        <button className="link small" onClick={onOpenSocial}>{bi('前往社媒看板', 'Open Social Board')}</button>
-                      </div>
-                      <div className="row gap wrap">
-                        {d.publishRecords.map((p) => (
-                          <span key={p.id} className="pill">
-                            【{adminPlatformLabel(p.platform, isEn)}】{p.account || p.brand || bi('未指定账号', 'Unassigned')} · {p.status}{p.date ? ` · ${p.date}` : ''}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <CounterpartyHub
+          state={state}
+          dataVersion={dataVersion}
+          search={cpQ}
+          onSearchChange={setCpQ}
+          privacyMode={privacyMode}
+          onSelectFile={onSelectFile}
+          onOpenSocial={onOpenSocial}
+          onCreateSocialDraft={setPublishDraft}
+          onJumpToTab={jumpToTab}
+          onMutated={refreshAfterMutation}
+        />
       ) : tab === 'handover' && !privacyMode ? (
         <div className="v5-admin-section" data-testid="admin-handover-pane">
           <div className="v5-admin-toolbar">
