@@ -2,141 +2,133 @@
 
 # Vektor
 
-**本地优先的智能办公工作台，支持 Windows 和 macOS。** 从一条客户消息开始，把订单、合同、发货和回款串起来。业务、跟单和财务可以围绕同一笔订单核对进度，减少重复录入。
+**本地优先的全链路桌面办公与业务运营工作台，支持 Windows 和 macOS。**
 
-**[下载 Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-win-x64.zip) · [下载 Mac（Apple 芯片）](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-mac-arm64.zip)** · [上手指南](#第一次使用) · [版本记录](https://github.com/xincee/wenshu-bureau/releases) · [问题反馈](https://github.com/xincee/wenshu-bureau/issues) · [English](#english)
+围绕「本地文件资产 · 知识循证 · 业务与财务台账 · 行政与用印 · 安全外发」打造一体化桌面中枢——数据默认全部留在本机 SQLite 与离线保险箱中，AI 完全可选、隐私模式一键隔离、每次操作皆可预览与撤销。
 
-![Vektor 工作台，左侧五个入口，右侧可查找功能、拖入单据或粘贴订单](docs/screenshots/workbench-010.png)
+**[下载 Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-win-x64.zip) · [下载 Mac（Apple 芯片）](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-mac-arm64.zip)** · [核心亮点](#核心亮点) · [能力总览](#工作台功能) · [从源码运行](#从源码运行) · [English](#english)
 
-## 新版入口在哪
+![Vektor 工作台总览](docs/screenshots/workbench-010.png)
 
-工作台「优先处理」会显示需要跟进的预警。搜索「发票」可直达发票档案，搜索「收件箱」可直接打开文件收件箱。行政台账保留 15 个子页，先选办公、业务与财务、人事与交接或资产与采购，再选具体事项。
+## 核心亮点
+
+- **建筑纸感默认界面 + EVA 主题双擎与中英切换**：采用温润纸白建筑感（Architectural Editorial）默认视觉体系、几何 V 字标识与可切换中英文界面；原有 EVA·深色 / EVA·白色主题独立保留，随时一键切换。
+- **批量单据智能识别与多台账匹配队列（Document Intake Queue）**：支持拖入或多选 PDF、OFD、XML 数电票、Word、Excel 与扫描件；本机提取单号、往来单位（支持 CRM 别名识别）、币种与金额，自动检测重报风险，按置信度推荐入账至**业务订单 / 发票档案 / 费用报销草稿 / 用印底单**。
+- **往来单位 CRM/SRM 主档与对账单（Counterparty Hub & SOA）**：沉淀客户、供应商与达人开票抬头/税号/银行账户与联系人，支持多别名自动归并、寄样转成交统计、多币种 AR/AP 应收应付及 `0-30 / 31-60 / 61-90 / 90天+` 账龄分析，支持一键生成 **Word（`.docx`）与 Markdown 往来对账单（SOA）**。
+- **跨模块业务联动规则引擎（Ops Triggers）**：监听**外贸出货未收尾款**、**寄样发出待催片**、**物料低于安全库存**与**用印未传底单**四类事件，自动生成催款提醒、社媒排期或请购单草稿；支持空跑预览（Dry-Run）、事件幂等去重与一键撤销。
+- **零云端可校验安全交付包（Verifiable Delivery Pack）**：文件批量打包外发前自动拦截密钥/凭证文件（`.env` / `.kdbx` / `.key`）并扫描正文敏感字段，剥离本机磁盘路径，生成含 `VERIFY.txt`（SHA-256 与用印核验印迹）与清单一览的防篡改压缩包。
+- **外贸单证与印前风控（Foreign-Trade Suite & Pre-Stamp Preflight）**：从销售订单一键生成中英双语 **报价单（Quotation）/ 形式发票（PI）/ 商业发票（CI）/ 装箱单（PL）** `.docx`；软件内支持 PDF 多页盖章与骑缝章，盖章前自动比对合同/订单金额、币种、对方名称与风险条款。
+- **文件思维导图 ↔ 知识库闭环与统一运营日历**：支持用逻辑思维导图组织跨文件夹关联文档并导出 Markdown/SVG，与循证知识库条目双向流转；整合到期提醒、社媒排期、发票、周期合规与人事节点为统一日历并支持导出 `.ics`。
 
 ![行政台账分组导航与报销入口](docs/screenshots/office-0101.png)
 
+## 快速直达入口
 
-| 想做什么 | 从这里打开 |
+| 想做什么 | 从这里打开（或 `Ctrl/Cmd + K` 搜索） |
 | --- | --- |
-| 登记订单、联系客户 | 业务管理 → 销售订单或客户跟进 |
-| 找文件、查看导入内容 | 文件中心 → 全部文件、收件箱或文件夹 |
-| 核对工资、报销、比价 | 工作台右上方输入「工资」「报销」或「比价」 |
-| 找依据、比较方案 | 项目看板 → 打开项目。侧栏直接显示最多三个项目，其余可展开查看 |
-| 看统计、查记录 | 数据总览查看统计。更多工具中可查知识库、工作日志和整理记录 |
+| 批量拖入单据、匹配订单/发票/报销 | 行政台账 → 业务与财务 → **批量单据队列**，或文件库多选后点「送单据队列」 |
+| 管理往来主档、复制开票资料与导出对账单 | 行政台账 → 业务与财务 → **客户/达人往来** → 点击「对账单 SOA」 |
+| 配置跨模块自动化与防重复撤销 | **自动规则 → 业务联动（Ops Triggers）** |
+| 检查隐私泄露风险并打包安全交付 ZIP | 文件库勾选文件后点「打包外发」，或在设置中运行「敏感信息体检」 |
+| 外贸单证制作、订单尾款与客户跟进 | 行政台账 → **销售台账 / 供应商付款** → 生成 Quote / PI / CI / PL |
+| 给合同 PDF 盖公章、骑缝章及印前核对 | **工作台 → 软件内盖章**，或文件详情页直达盖章 |
+| 用思维导图梳理文件关系、沉淀知识库 | **工作台 → 文件思维导图 / 知识库 / 项目看板** |
 
 <details>
-<summary>查看单据核对和考勤月历（演练数据）</summary>
+<summary>查看更多界面截图：单据原文核对、考勤月历与办公待办</summary>
 
 ![单据按客户分组，右侧核对原文差异](docs/screenshots/review-010.png)
 
 ![大小周排班与休息日月历](docs/screenshots/attendance-010.png)
 
-</details>
-
-## 从接单到回款
-
-1. **收到消息，先记下来。** 把客户的聊天内容粘贴到「快速记单」，或把报价单、订单表拖进「单据自动归纳」。资料不齐就点「先收下」，补齐后再预览建单。
-2. **核对差异，确认后入账。** 检查型号、数量、单价、首付款和运费。遇到已有订单，先看新单据和原记录哪里不同。发货或收款后，用运单号或流水号核对实际登记。
-3. **每天先看「近期要处理」。** 从临近交期、到期未收和客户跟进提醒进入对应记录，查看下一步该做什么。
-
-## 在决策看板上比较方案
-
-把报价、合同或项目资料放进看板，选择普通分析提取要点，或用「思维格栅」从多个角度交叉分析。
-
-例如，供应商 A 报价低，供应商 B 交付快。按住 **Shift** 选中 2 至 5 张方案卡，点「对比方案」，调整价格和交期的权重，看看什么条件会改变选择。再用「思维格栅找反例」回看原文，标出还要核实的假设。
-
-正式决定由你确认。记录选择理由、跟进人和复盘日期后，工作台会提醒你核对实际结果。关键依据变化时，已跟进的决定也会提醒复查。
-
-## 工作台功能
-
-| 工作 | 在 Vektor 里怎么做 |
-| --- | --- |
-| **业务台账** | 在工作台直接记录自己的订单编号、客户采购单号、产品型号、价格和运费。按成交或发货月份、业务员和回款状态筛选，导出 Excel。 |
-| **客户跟进表** | 成交前独立记录沟通和下一步，成交后关联订单。查看今日、逾期和历史跟进，点单号回查订单。 |
-| **员工花名册** | 跟进入职、转正、调岗和离职交接。在「人事考勤」打开「同步花名册与工资条」，把在职员工带入当月考勤。 |
-| **报销与备用金** | 登记差旅借款和费用报销，核查重复发票，冲抵已借的备用金。 |
-| **请购与比价** | 从请购单收集多家供应商报价，记录选定报价，跟踪到货验收和入库。 |
-| **周期与车辆台账** | 集中查看房租、车检、保险和证照到期日，办完后顺延到下一期。 |
-| **人事考勤** | 在工作台「行政与运营」管理大小周、固定单双休和逐日排班。导入表格后按员工核实缺卡、假别和打卡冲突。 |
-| **财务薪资** | 按月试算固定工资、计件、绩效、提成及五险一金。筛出待复核人员，直接进入相应考勤日期，再返回工资表对账。 |
-| **跟单与合同** | 在看板上拖动卡片更新进度，切到表格核对明细。从销售或供应商付款台账选一笔记录，直接生成可编辑的 Word 合同。公司抬头、客户或供应商、产品及金额自动带入，历史版本可从原单找回。 |
-| **制表、签批与票据归档** | 用公司抬头和 Logo 生成 Word、Excel 表单，可登记签批。拖入多张发票后，本机识别、命名、去重并归档，资料不全的留待核对。 |
-| **整理文件与知识库** | 给文件夹建索引、搜索原文，或在托管目录预览批量改名与移动。整理操作支持撤销，知识条目可追溯到原文。 |
-| **决策与复盘** | 把方案、证据和假设放进画布，按标准加权评分，查看底线、评分依据与优先验证的假设，再记录结案理由和复盘结果。 |
-
-<details>
-<summary>业务员如何记订单和客户跟进</summary>
-
-- 打开「业务管理 → 销售订单」。这里和行政模块中的销售台账共用订单。业务员筛选用于查找记录，没有账号级权限隔离。
-- 自定义订单号在同一公司内不可重复，留空可自动编号。客户采购单号单独保存。每单可登记最多 100 行产品，分别填写型号、规格、单位、数量和单价。不同币种分开统计，混合单位请查看 Excel 的「产品明细」工作表。
-- 订单总额按数量乘单价再加运费计算。约定尾款等于订单总额减约定首付款。登记实收流水后才会改变未收款金额。
-- 成交和实际发货时间均按录入的当地时间保存到分钟，不做时区转换。填写实际发货时间后，除已完成订单外会标为已出货。预计发货日不会作为实际发货时间。
-- 打开「客户跟进表」，填入客户、沟通内容和跟进日期。设置下次日期时也要填写下一步行动。继续跟进会新增一条记录，历史可回查。订单 Excel 不包含客户跟进笔记。
-
-</details>
-
-<details>
-<summary>从考勤表到工资复核</summary>
-
-1. 在「人事考勤」选择工作台独立台账或项目、月份和班制。大小周需核对基准周及该周安排。
-2. 导入考勤表时，普通导入会跳过无薪缺勤。可另选「保留缺勤待核实」，把合格记录连同原表行号加入草稿。重复、已有记录和无效行不会覆盖台账。
-3. 在「财务薪资」打开全员工资表，点「只看待复核」。清单优先显示实发为负和未能计入试算的员工。考勤待核实按人天统计，同一员工同一天只计一次。
-4. 点「核实考勤」逐日确认。默认日薪按固定月工资除以当月自然天数折算。仅截至今天、应出勤且无记录冲突的手动无薪缺勤参与扣款。带薪假、休息日、假别未定和待核实记录均不扣款。
-5. 点「返回工资表」查看试算变化，再点「保存本月」。个税和缴费空白项暂按零试算，发薪前需另行核实。工作台独立台账和各项目台账相互独立。
-
-</details>
-
-例如，收到一笔订单后，可以在看板上跟进生产，从原单生成合同，再归档发票和登记回款。打开「办公待办」就能查看哪些单该发货、哪些回款逾期、哪些付款申请等着签字。
-
-<details>
-<summary>查看办公待办界面（演示数据）</summary>
-
 ![办公待办按回款逾期、发货跟进、付款签批和发票核对分组](docs/screenshots/agenda-010.png)
 
 </details>
 
+## 工作台功能
+
+| 模块 | 在 Vektor 里能完成什么 |
+| --- | --- |
+| **文件资产与思维导图** | 索引全盘文档与媒体、全文/OCR 搜索、层级标签、版本组归并、重复文件查重、批量整理与撤销，以及文件思维导图组织与跨分支关联。 |
+| **知识库与决策看板** | 循证知识条目（支持多来源原文位置追溯与变更过期检测）、项目看板画布、加权方案对比与思维格栅交叉核对。 |
+| **批量单据匹配队列** | 批量解析发票、回单、差旅凭证与合同，自动匹配业务订单、发票档案库、报销单草稿与未回传底单的用印记录。 |
+| **往来单位 CRM/SRM** | 维护客户/供应商/达人标准主档与别名折叠，汇总寄样转化、用印、文件、社媒与多币种 AR/AP 账龄，导出 `.docx` / `.md` 对账单。 |
+| **业务台账与外贸制单** | 销售/采购台账、分期收付款核销、客户跟进表、Word 购销合同生成，以及 Quote / PI / CI / PL 外贸套件输出。 |
+| **报销、备用金与票据** | 差旅/日常备用金管理与冲账、报销审批流、本机多格式发票归档与跨模块发票查重防重报。 |
+| **请购、比价与资产** | 行政请购单、多供应商报价对比、到货验收自动补库、资产/物料借还与盘点、工作手机→社媒账号层级映射与按人离职交接清单。 |
+| **公章管理与软件内盖章** | 在柜实物用印 / 软件内非破坏性 PDF 放章与骑缝章、印前风控核对、印章口令（scrypt 哈希与防暴破锁定）与防伪验真台账。 |
+| **人事花名册、考勤与薪资** | 入转调离清单、30 天签合同与试用期预警、大小周/单双休考勤导入核对、月度实发工资试算与对账。 |
+| **安全守护与加密工具** | 离线 KeePass（`.kdbx`）密码箱、零云端安全交付包（含 SHA-256 校验）、敏感信息与换机交接体检、数据库增量自动备份与隐私模式。 |
+
+## 数据安全与隐私边界
+
+- **本地优先**：所有索引库、台账记录、发票副本与密码保险箱均保存在你自己的电脑磁盘中，不依赖云端账户即可完整运行。
+- **永不擅自删改原文件**：托管目录以外只读索引；安全交付包、PDF 盖章与发票归档均生成独立副本或剥离路径后的打包文件。
+- **隐私模式一键防护**：开启隐私模式后，界面与对应 IPC 自动隐藏人事、薪资、报销、贸易、发票与单据队列等敏感模块，并对往来账户/联系方式进行脱敏掩码。
+- **AI 完全可控**：AI 默认关闭；文件归纳、规则引擎、发票/单据正则抽取、对账单生成等核心功能无需任何云端 API 即可本机运转。
+
 ## 第一次使用
 
-### 下载 v0.10.1 整合版
+### 下载整合版
 
 | 平台 | 下载 | 打开方式 |
 | --- | --- | --- |
-| Windows x64 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-win-x64.zip) | 完整解压到新目录，运行 `Vektor.exe`（旧发布包为 `文枢.exe`）。 |
-| macOS · Apple 芯片 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-mac-arm64.zip) | 解压后打开 `Vektor.app`（旧发布包为 `文枢-整合版.app`）。 |
+| Windows x64 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-win-x64.zip) | 完整解压到新目录，运行主程序 `Vektor.exe`（旧版为 `文枢.exe`）。 |
+| macOS · Apple 芯片 | [下载 ZIP](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-mac-arm64.zip) | 解压后打开 `Vektor.app`。 |
 
-[更新说明](https://github.com/xincee/wenshu-bureau/releases/tag/v0.10.1) · [SHA-256 校验文件](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/SHA256SUMS.txt)
-
-升级前先完整备份并退出旧版。Mac 版使用本地签名，未经 Apple 公证，首次打开时系统可能拦截。Windows 版已校验文件完整性，尚未实机测试。
-
-### 试用第一笔订单
-
-打开压缩包内的演练上手指南，保存并解压演练单据。按指南把单据拖进工作台，试到「预览建单」时点「取消」，就能熟悉流程而不写入正式订单。
-
-AI 默认关闭。文件整理、台账、制表、发票识别和规则化决策分析都可在本机运行。需要文字抽取或辅助分析时，可在「设置 → AI 模型」接入本机模型或兼容接口。使用远程接口时，参与该次 AI 处理的内容会发给你配置的服务。
+[版本发布页](https://github.com/xincee/wenshu-bureau/releases) · [SHA-256 校验文件](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/SHA256SUMS.txt)
 
 ## 从源码运行
 
-Vektor 基于 Electron、React、TypeScript 和 SQLite。Windows 开发环境可使用 Node.js 24 LTS。
+Vektor 基于 Electron、React、TypeScript 与 SQLite（`sql.js`）构建，开发环境推荐使用 Node.js 24 LTS。
 
 ```powershell
 git clone https://github.com/xincee/wenshu-bureau.git
 cd wenshu-bureau
 npm ci
+npm run typecheck
 npm test
 npm start
 ```
 
-运行 `npm run e2e:business` 可验证业务台账、客户跟进及工资对账。运行 Word 导出测试前，请在当前 Python 环境安装 `python-docx`。运行 `npm run e2e:long-document` 可在临时桌面配置中验证长文档预览、同句查找、勾选保留和云端授权边界，无需配置模型。
+常用验证与打包命令：
 
-以上命令启动基础源码版，版本号与导航界面和下载的整合版不同。体验本页所示界面请使用上方的整合包。桌面整合版还需要独立的运行文件，详见[使用说明](scripts/merge090/说明.md)和[整合与验证记录](scripts/merge090/README.md)。
+- `npm run build` — 构建主进程、预加载与渲染层产物到 `dist/`
+- `npm test` — 运行 Vitest 单元测试套件
+- `npm run e2e:all` — 运行桌面端整合 E2E 验证（含 `smoke`、`admin`、`seal` 等场景）
+- `npm run e2e:business` — 验证外贸订单、客户跟进与薪资对账端到端流程
+- `npm run dist:win` — 构建并打包便携版 Windows 压缩包
 
-应用核心逻辑位于 `src/core`，Electron 主进程位于 `src/main`，界面位于 `src/renderer`。
+> 源码目录结构：`src/core`（领域引擎与 SQLite 存储）、`src/main`（Electron 主进程与 IPC API）、`src/renderer`（React 工作台界面）。如需桌面整合包配套依赖，请参考 [整合说明](scripts/merge090/README.md)。
 
 ## 开源许可
 
-Vektor 源码采用 [MIT 许可证](LICENSE)。第三方组件与字体适用各自的许可证。Windows 包包含 `LICENSE` 和 `THIRD-PARTY-LICENSES.txt`。
+Vektor 源码采用 [MIT 许可证](LICENSE)。第三方组件与字体适用各自的许可证（打包产物随附 `LICENSE` 与 `THIRD-PARTY-LICENSES.txt`）。
+
+---
 
 ## English
 
-Vektor is a local-first desktop workspace for Windows x64 and Apple silicon Macs. Turn messages and documents into draft orders, reconcile shipments and payments, and manage procurement, expenses, attendance and payroll. Compare options on a decision board, check the evidence behind each assumption and schedule a review. AI is optional, with local and remote model support.
+**Vektor** is a local-first desktop workspace for Windows and Apple Silicon Macs that unifies **file asset management, mind maps, cited knowledge bases, multi-ledger business operations, in-app seal stamping, and verifiable zero-cloud delivery**.
 
-Download v0.10.1 for [Windows x64](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-win-x64.zip) or [macOS on Apple silicon](https://github.com/xincee/wenshu-bureau/releases/download/v0.10.1/WenShu-mac-arm64.zip). Back up your data and quit the previous version before upgrading. The Mac build is ad hoc signed and not notarized. The Windows archive has been verified but has not been tested on Windows hardware. Source code is available under the [MIT License](LICENSE).
+### Highlights
+
+- **Architectural Editorial UI & Bilingual UX**: Paper-inspired default theme with crisp semantic contrast, switchable English/Chinese interface, plus isolated EVA Dark / White modes.
+- **Batch Document Intake & Multi-Ledger Matching Queue**: Drop or select PDF, OFD, XML invoices, Office docs, or images; parses counterparties (with CRM alias folding), doc numbers, currencies, and amounts locally; detects duplicate invoices/claims; and commits cleanly to **Trade Orders**, **Invoice Archive**, **Expense Drafts**, or **Seal Usage Receipts**.
+- **Counterparty Master Hub (CRM/SRM) & SOA**: Canonical counterparty profiles with alias merging, tax/bank billing copy, sample-to-order tracking, multi-currency AR/AP aging (`Current`, `1-30d`, `31-60d`, `61-90d`, `90d+`), and one-click **Word (`.docx`) / Markdown Statement of Account** exports.
+- **Cross-Module Ops Event Rules Engine (Ops Triggers)**: Automate payment follow-up reminders on shipped sales orders, social content schedules on sample dispatches, draft purchase requisitions on low stock, and seal receipt alerts — featuring **Dry-Run preview**, event deduplication, and one-click **Undo**.
+- **Zero-Cloud Verifiable Delivery Packs**: Screen batches against secret files (`.env`, `.kdbx`, `.key`) and sensitive text patterns, strip local host paths, and generate tamper-evident `.zip` packages with SHA-256 `VERIFY.txt` and seal verification manifests.
+- **Full Operations Suite**: Foreign-trade **Quote / PI / CI / PL** `.docx` generator, non-destructive PDF/split-seal studio with pre-stamp preflight, unified `.ics` operations calendar, procurement comparison, HR checklists, rotating-week attendance & payroll reconciliation, KeePass (`.kdbx`) vault, and one-click Privacy Mode.
+
+### Development
+
+```powershell
+git clone https://github.com/xincee/wenshu-bureau.git
+cd wenshu-bureau
+npm ci
+npm run typecheck
+npm test
+npm start
+```
+
+Source code is licensed under the [MIT License](LICENSE). Downloads and releases are available on the [Releases](https://github.com/xincee/wenshu-bureau/releases) page.
