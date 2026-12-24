@@ -108,7 +108,7 @@ export type {
   IntakeDocKind, IntakeMatchCandidate, IntakeQueueItem, IntakeQueuePatch, IntakeStatus, IntakeTargetLedger, MergedExpenseResult,
 };
 import type { OpsCalCategory, OpsCalendarEvent } from '../core/ops-calendar';
-import { getCurrentLocale } from './i18n';
+import { call } from './api/client';
 
 export type { TradeKind, FileKind, TradeView, OrderInput };
 export type { SpreadsheetPreview, FileRow, QueryFilter, RootRec, SmartFolder, AppConfig, VersionGroupInfo, FieldDef, NewFieldDef, Plan, OpLog, NamingRule, BatchRec, StartupView, InvoiceClaimInfo, AttendanceLoadOptions, CarryFixedPayResult, OfficeSheetFile };
@@ -274,28 +274,6 @@ export interface Proposal {
   name: string;
   fileIds: number[];
   files: FileRow[];
-}
-
-declare global {
-  interface Window {
-    suku: {
-      call: (method: string, ...args: unknown[]) => Promise<any>;
-      on: (cb: (evt: any) => void) => () => void;
-      startDrag: (ids: number[]) => void;
-      pathForFile: (f: File) => string;
-      platform: string;
-    };
-  }
-}
-
-async function call<T = any>(method: string, ...args: unknown[]): Promise<T> {
-  try {
-    return await window.suku.call(method, ...args);
-  } catch (e: any) {
-    // Electron prefixes remote errors; keep only the human message.
-    const msg = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-    throw new Error(msg);
-  }
 }
 
 export const api = {
@@ -823,43 +801,4 @@ export const api = {
   deliveryPackDelete: (id: number) => call<void>('deliveryPackDelete', id),
 };
 
-export const mediaUrl = (id: number) => `suku://app/media/${id}`;
-export const thumbUrl = (id: number, v: number | string = '') => `suku://app/thumb/${id}.jpg?v=${v}`;
-export const stripUrl = (id: number, v: number | string = '') => `suku://app/strip/${id}.jpg?v=${v}`;
-
-export function fmtSize(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(2)} GB`;
-}
-export function fmtDate(ms: number | null | undefined, withTime = false): string {
-  if (!ms) return '';
-  const d = new Date(ms);
-  const p = (x: number) => String(x).padStart(2, '0');
-  const s = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  return withTime ? `${s} ${p(d.getHours())}:${p(d.getMinutes())}` : s;
-}
-/** Today as YYYY-MM-DD (local time). */
-export function today(): string {
-  return fmtDate(Date.now());
-}
-export function daysText(n: number): string {
-  if (getCurrentLocale() === 'en') {
-    if (n < 0) return `${-n}d overdue`;
-    if (n === 0) return 'Due today';
-    return `In ${n}d`;
-  }
-  if (n < 0) return `已过期 ${-n} 天`;
-  if (n === 0) return '今天到期';
-  return `还有 ${n} 天`;
-}
-export function fmtDuration(sec: number | null | undefined): string {
-  if (!sec || !Number.isFinite(sec)) return '';
-  const s = Math.round(sec);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  const p = (x: number) => String(x).padStart(2, '0');
-  return h ? `${h}:${p(m)}:${p(r)}` : `${m}:${p(r)}`;
-}
+export { mediaUrl, thumbUrl, stripUrl, fmtSize, fmtDate, today, daysText, fmtDuration } from './api/formatters';
