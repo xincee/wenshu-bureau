@@ -9,6 +9,7 @@ import { Store, type AppConfig } from '../core/store';
 import { THEME_WINDOW_BG, type ThemeId } from '../core/theme';
 import { normalizeLocale, type Locale } from '../core/i18n';
 import { Api, type ApiHooks, type LoginItemStatus, type Paths } from './api';
+import { createIpcRouter } from './ipc/router';
 import { QuickSearchController } from './quickSearch';
 import { APP_ID, makeTrayIcon, useWindowsBranding, WINDOW_ICON } from './branding';
 import { parseInboxArgs, queryShellMenu, setShellMenuEnabled, type ShellMenuStatus } from './shellMenu';
@@ -612,12 +613,9 @@ if (gotInstanceLock) app.whenReady().then(async () => {
   api.hooks = hooks;
   registerProtocol(paths);
 
-  const methods = new Set(
-    Object.getOwnPropertyNames(Api.prototype).filter((n) => n !== 'constructor' && !['startAll', 'stopAll', 'checkOnline', 'maybeAutoBackup', 'attachContent', 'afterScan', 'onContentIndexed', 'docLoop', 'pendingSql', 'clearClipboardOnQuit', 'vaultIdleCheck', 'watchRoot', 'unwatchRoot', 'applyChanges', 'aiConfig', 'aiKeys', 'aiChat', 'draftFiles', 'cachedClueText', 'readClueText', 'clueChat', 'requireCluePermission', 'queueClueFolderFiles'].includes(n)),
-  );
+  const ipcRouter = createIpcRouter(api);
   ipcMain.handle('suku:call', async (_e, method: string, ...args: unknown[]) => {
-    if (!methods.has(method)) throw new Error(`unknown method ${method}`);
-    return (api as any)[method](...args);
+    return ipcRouter.dispatch(method, ...args);
   });
   ipcMain.on('suku:drag', (e, ids: number[]) => {
     const files = ids.map((id) => api!.store.getFile(id)).filter((f) => f && fs.existsSync(f.path)).map((f) => f!.path);
