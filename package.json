@@ -9,6 +9,7 @@
   "main": "dist/main.js",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "check:arch": "node scripts/check-arch.mjs",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "start": "npm run build && electron .",
