@@ -12,6 +12,7 @@ flowchart TB
     UI["工作台与业务页面（src/renderer/*.tsx）"]
     PROJ_MOD["项目画布子模块（src/renderer/projects/）"]
     MM_MOD["思维导图子模块（src/renderer/mindmap/）"]
+    FIN_MOD["财务与请购子模块（src/renderer/finance/）"]
     API_CLIENT["强类型 IPC 客户端与格式化工具（src/renderer/api/）"]
     API_FACADE["兼容门面（src/renderer/api.ts）"]
   end
@@ -115,18 +116,18 @@ flowchart TB
 
 ---
 
-## 六、渲染层大视图模块化（`src/renderer/projects/` & `src/renderer/mindmap/`）
+## 六、渲染层大视图模块化（`projects/`、`mindmap/`、`finance/`）
 
-为降低核心画布视图的维护负担并提升纯逻辑可测性，两大单体组件已拆解为职责清晰的子模块，同时保留原有顶层导出签名与 `data-testid` 100% 兼容：
+为降低核心工作台视图的维护负担并提升纯逻辑可测性，四大单体组件已拆解为职责清晰的子模块，同时保留原有顶层导出签名与 `data-testid` 100% 兼容：
 
-### `src/renderer/mindmap/`（原 `MindMapView.tsx`：2,452 → 1,871 行）
+### `src/renderer/mindmap/`（原 `MindMapView.tsx`：2,452 → 1,872 行）
 
 | 模块 | 职责 |
 | --- | --- |
 | [layout.ts](../src/renderer/mindmap/layout.ts) | 布局常量（`NODE_W`、`H_GAP`、`V_GAP`、`MM_DRAG_*`）、相对路径显示、XML 转义/截断、节点图标判定、分支相对路径构建及 `computeTreeLayout` 树形排版算法。 |
 | [MindMapModals.tsx](../src/renderer/mindmap/MindMapModals.tsx) | `FileAttachModal`、`LinkModal`、`AutoGenerateModal`、`OrganizePreviewModal` 四个交互弹窗。 |
 
-### `src/renderer/projects/`（原 `Projects.tsx`：3,783 → 2,882 行）
+### `src/renderer/projects/`（原 `Projects.tsx`：3,783 → 2,881 行）
 
 | 模块 | 职责 |
 | --- | --- |
@@ -135,7 +136,17 @@ flowchart TB
 | [ProjectDrawers.tsx](../src/renderer/projects/ProjectDrawers.tsx) | `QuoteList`、`LibraryDrawer`、`KnowledgeDrawer`、`ProjectFiles` 辅助抽屉与文件清单视图。 |
 | [boardSnapshot.ts](../src/renderer/projects/boardSnapshot.ts) | `renderSnapshot` 与 `renderSnapshotFor` 2D Canvas 快照导出引擎。 |
 
-对应纯逻辑单元测试见 [renderer-layout.test.ts](../test/renderer-layout.test.ts)。
+### `src/renderer/finance/`（原 `ExpenseDesk.tsx`：2,204 → 1,208 行；`ProcurementDesk.tsx`：1,829 → 764 行）
+
+| 模块 | 职责 |
+| --- | --- |
+| [money.ts](../src/renderer/finance/money.ts) | 跨模块共享金额与日期纯函数：`currencySym`、`fmtMoney`、`fmtCurrencyKpi`、`fmtBreakdownTotals`、`centsToYuanInput`、`parseYuanToCents`、`parseUnitPriceHintCents`、`addDaysYmd`、`daysDiff`、`daysUntil`。 |
+| [expense/helpers.ts](../src/renderer/finance/expense/helpers.ts) | 报销/备用金状态枚举、草稿类型、`EMPTY_SUMMARY`、`normalizeInvoiceNo`、`emptyItemRow` 及状态徽标样式映射。 |
+| [expense/ExpenseModals.tsx](../src/renderer/finance/expense/ExpenseModals.tsx) | `ExpenseEditorModal` 与 `AdvanceEditorModal` 报销/备用金编辑弹窗。 |
+| [procurement/helpers.ts](../src/renderer/finance/procurement/helpers.ts) | 请购单状态枚举、草稿类型、`EMPTY_SUMMARY`、`makeBlankRow`、`draftFromPrefill`、`draftFromExisting` 及状态徽标映射。 |
+| [procurement/ProcurementModals.tsx](../src/renderer/finance/procurement/ProcurementModals.tsx) | `RequisitionModal`、`QuoteModal`、`ApproveModal`、`OrderModal`、`ReceiveModal` 五个请购流程弹窗。 |
+
+对应纯逻辑单元测试见 [renderer-layout.test.ts](../test/renderer-layout.test.ts) 与 [finance-helpers.test.ts](../test/finance-helpers.test.ts)。
 
 ---
 
