@@ -10,6 +10,8 @@
 flowchart TB
   subgraph RENDERER["5. 渲染层（Electron Renderer / React）"]
     UI["工作台与业务页面（src/renderer/*.tsx）"]
+    PROJ_MOD["项目画布子模块（src/renderer/projects/）"]
+    MM_MOD["思维导图子模块（src/renderer/mindmap/）"]
     API_CLIENT["强类型 IPC 客户端与格式化工具（src/renderer/api/）"]
     API_FACADE["兼容门面（src/renderer/api.ts）"]
   end
@@ -113,7 +115,31 @@ flowchart TB
 
 ---
 
-## 六、自动化架构守卫（`npm run check:arch`）
+## 六、渲染层大视图模块化（`src/renderer/projects/` & `src/renderer/mindmap/`）
+
+为降低核心画布视图的维护负担并提升纯逻辑可测性，两大单体组件已拆解为职责清晰的子模块，同时保留原有顶层导出签名与 `data-testid` 100% 兼容：
+
+### `src/renderer/mindmap/`（原 `MindMapView.tsx`：2,452 → 1,871 行）
+
+| 模块 | 职责 |
+| --- | --- |
+| [layout.ts](../src/renderer/mindmap/layout.ts) | 布局常量（`NODE_W`、`H_GAP`、`V_GAP`、`MM_DRAG_*`）、相对路径显示、XML 转义/截断、节点图标判定、分支相对路径构建及 `computeTreeLayout` 树形排版算法。 |
+| [MindMapModals.tsx](../src/renderer/mindmap/MindMapModals.tsx) | `FileAttachModal`、`LinkModal`、`AutoGenerateModal`、`OrganizePreviewModal` 四个交互弹窗。 |
+
+### `src/renderer/projects/`（原 `Projects.tsx`：3,783 → 2,882 行）
+
+| 模块 | 职责 |
+| --- | --- |
+| [boardGeometry.ts](../src/renderer/projects/boardGeometry.ts) | `BoardKb`/`Snap`/`Tool` 类型、色板常量、`bendThread`、`newId`、`clone`、`center`、`edgePoint`、`synthPath`、`bbox`、`fieldText` 等纯函数工具。 |
+| [BoardItemView.tsx](../src/renderer/projects/BoardItemView.tsx) | `CardSummary` 与 `BoardItemView` 画布卡片渲染器（含衍生洞察卡、线索证据卡、比对卡、订单决策卡与核查卡）。 |
+| [ProjectDrawers.tsx](../src/renderer/projects/ProjectDrawers.tsx) | `QuoteList`、`LibraryDrawer`、`KnowledgeDrawer`、`ProjectFiles` 辅助抽屉与文件清单视图。 |
+| [boardSnapshot.ts](../src/renderer/projects/boardSnapshot.ts) | `renderSnapshot` 与 `renderSnapshotFor` 2D Canvas 快照导出引擎。 |
+
+对应纯逻辑单元测试见 [renderer-layout.test.ts](../test/renderer-layout.test.ts)。
+
+---
+
+## 七、自动化架构守卫（`npm run check:arch`）
 
 运行 [check-arch.mjs](../scripts/check-arch.mjs) 校验 5 条依赖红线：
 
